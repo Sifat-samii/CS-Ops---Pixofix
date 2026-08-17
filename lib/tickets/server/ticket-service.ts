@@ -1,0 +1,444 @@
+import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import type { AppRole } from "../../auth/authorization";
+import { DEFAULT_SLA_POLICIES, type TicketPriority } from "../domain/priority";
+import {
+  applySlaStatusChange,
+  createSlaClock,
+  recordFirstResponse,
+} from "../domain/sla";
+import {
+  assertTransition,
+  statusAfterCustomerReply,
+  type TicketStatus,
+} from "../domain/status";
+import { formatTicketNumber } from "../domain/ticket-number";
+import { ensureSlaPolicies } from "./sla-policies";
+
+export type TicketActor = {
+  id: string;
+  role: AppRole;
+};
+
+export type InboundEmailInput = {
+  mailboxId: string;
+  gmailThreadId: string;
+  gmailMessageId: string;
+  subject: string;
+  customerEmail: string;
+  customerName?: string;
+  fromAddress: string;
+  toAddresses: string[];
+  textBody: string;
+  htmlBody?: string;
+  inReplyTo?: string;
+  referencesHeader?: string;
+  sentAt: Date;
+  priority?: TicketPriority;
+};
+
+export type TicketListFilter = {
+  status?: TicketStatus;
+  search?: string;
+};
+
+export async function ingestInboundEmail(
+  prisma: PrismaClient,
+  input: InboundEmailInput,
+) {
+  return prisma.$transaction(async (transaction) => {
+    const existingMessage = await transaction.ticketMessage.findFirst({
+      where: {
+        gmailMessageId: input.gmailMessageId,
+        ticket: { mailboxId: input.mailboxId },
+      },
+      include: { ticket: true },
+    });
+    if (existingMessage) {
+      return {
+        ticket: existingMessage.ticket,
+        created: false as const,
+        messageCreated: false as const,
+      };
+    }
+
+    const existingTicket = await transaction.ticket.findUnique({
+      where: {
+        mailboxId_gmailThreadId: {
+          mailboxId: input.mailboxId,
+          gmailThreadId: input.gmailThreadId,
+        },
+      },
+    });
+
+    if (existingTicket) {
+      const nextStatus = statusAfterCustomerReply(existingTicket.status);
+      if (nextStatus !== existingTicket.status) {
+        await transitionTicket(transaction, {
+          ticketId: existingTicket.id,
+          toStatus: nextStatus,
+          reason: "Customer reply reopened the ticket",
+        });
+      }
+      await transaction.ticketMessage.create({
+        data: inboundMessageUnchecked(existingTicket.id, input),
+      });
+      const ticket = await transaction.ticket.findUniqueOrThrow({
+        where: { id: existingTicket.id },
+      });
+      return { ticket, created: false as const, messageCreated: true as const };
+    }
+
+    const priority = input.priority ?? "MEDIUM";
+    await ensureSlaPolicies(transaction);
+    const policy = await transaction.slaPolicy.findUniqueOrThrow({
+      where: { priority },
+    });
+    const clock = createSlaClock(priority, input.sentAt, {
+      ...DEFAULT_SLA_POLICIES,
+      [priority]: {
+        firstResponseMinutes: policy.firstResponseMinutes,
+        resolutionMinutes: policy.resolutionMinutes,
+      },
+    });
+    const sequence = await nextTicketSequence(transaction);
+    const ticket = await transaction.ticket.create({
+      data: {
+        number: formatTicketNumber(sequence),
+        mailboxId: input.mailboxId,
+        gmailThreadId: input.gmailThreadId,
+        subject: input.subject,
+        customerEmail: input.customerEmail,
+        customerName: input.customerName,
+        status: "NEW",
+        priority,
+        slaPolicyId: policy.id,
+        firstResponseDueAt: clock.firstResponseDueAt,
+        resolutionDueAt: clock.resolutionDueAt,
+        messages: {
+          create: {
+            gmailMessageId: input.gmailMessageId,
+            direction: "INBOUND",
+            fromAddress: input.fromAddress,
+            toAddresses: input.toAddresses,
+            subject: input.subject,
+            textBody: input.textBody,
+            htmlBody: input.htmlBody,
+            inReplyTo: input.inReplyTo,
+            referencesHeader: input.referencesHeader,
+            sentAt: input.sentAt,
+          },
+        },
+        statusEvents: {
+          create: {
+            toStatus: "NEW",
+            reason: "Created from inbound support email",
+          },
+        },
+      },
+    });
+    return { ticket, created: true as const, messageCreated: true as const };
+  });
+}
+
+export async function assignTicket(
+  prisma: PrismaClient,
+  input: { ticketId: string; assigneeId: string; actor: TicketActor },
+) {
+  if (input.actor.role !== "ADMIN") {
+    throw new Error("Only an Admin can assign tickets");
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const assignee = await transaction.user.findFirst({
+      where: {
+        id: input.assigneeId,
+        role: "CS_EXECUTIVE",
+        accountStatus: "ACTIVE",
+      },
+    });
+    if (!assignee) {
+      throw new Error("Assignee must be an active CS Executive");
+    }
+
+    const ticket = await transaction.ticket.findUniqueOrThrow({
+      where: { id: input.ticketId },
+    });
+
+    await transaction.ticketAssignment.upsert({
+      where: { ticketId: ticket.id },
+      create: { ticketId: ticket.id, assigneeId: assignee.id },
+      update: { assigneeId: assignee.id, assignedAt: new Date() },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: assignee.id,
+        action: "TICKET_ASSIGNED",
+        details: { ticketId: ticket.id, ticketNumber: ticket.number },
+      },
+    });
+    if (ticket.status === "NEW") {
+      await transitionTicket(transaction, {
+        ticketId: ticket.id,
+        actorId: input.actor.id,
+        toStatus: "OPEN",
+        reason: "Assigned to a CS Executive",
+      });
+    }
+    return transaction.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+      include: { assignment: true },
+    });
+  });
+}
+
+export async function changeTicketStatus(
+  prisma: PrismaClient,
+  input: {
+    ticketId: string;
+    toStatus: TicketStatus;
+    actor: TicketActor;
+    reason: string;
+  },
+) {
+  return prisma.$transaction(async (transaction) => {
+    await assertTicketAccess(transaction, input.ticketId, input.actor);
+    return transitionTicket(transaction, {
+      ticketId: input.ticketId,
+      actorId: input.actor.id,
+      toStatus: input.toStatus,
+      reason: input.reason,
+    });
+  });
+}
+
+export async function recordAgentReply(
+  prisma: PrismaClient,
+  input: {
+    ticketId: string;
+    actor: TicketActor;
+    gmailMessageId: string;
+    fromAddress: string;
+    toAddresses: string[];
+    subject: string;
+    textBody: string;
+    htmlBody?: string;
+    inReplyTo?: string;
+    referencesHeader?: string;
+    sentAt: Date;
+  },
+) {
+  return prisma.$transaction(async (transaction) => {
+    const ticket = await assertTicketAccess(
+      transaction,
+      input.ticketId,
+      input.actor,
+    );
+    await transaction.ticketMessage.create({
+      data: {
+        ticketId: ticket.id,
+        gmailMessageId: input.gmailMessageId,
+        direction: "OUTBOUND",
+        fromAddress: input.fromAddress,
+        toAddresses: input.toAddresses,
+        subject: input.subject,
+        textBody: input.textBody,
+        htmlBody: input.htmlBody,
+        inReplyTo: input.inReplyTo,
+        referencesHeader: input.referencesHeader,
+        sentAt: input.sentAt,
+        createdById: input.actor.id,
+      },
+    });
+
+    const now = input.sentAt;
+    const clock = recordFirstResponse(
+      {
+        firstResponseDueAt: ticket.firstResponseDueAt,
+        resolutionDueAt: ticket.resolutionDueAt,
+        firstRespondedAt: ticket.firstRespondedAt,
+        resolvedAt: ticket.resolvedAt,
+        pausedAt: ticket.slaPausedAt,
+        pausedMs: ticket.slaPausedMs,
+      },
+      now,
+    );
+    await transaction.ticket.update({
+      where: { id: ticket.id },
+      data: { firstRespondedAt: clock.firstRespondedAt },
+    });
+    if (ticket.status === "NEW" || ticket.status === "OPEN") {
+      return transitionTicket(transaction, {
+        ticketId: ticket.id,
+        actorId: input.actor.id,
+        toStatus: "IN_PROGRESS",
+        reason: "Agent replied to the customer",
+      });
+    }
+    return transaction.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+  });
+}
+
+export async function listTicketsForUser(
+  prisma: PrismaClient,
+  actor: TicketActor,
+  filter: TicketListFilter = {},
+) {
+  return prisma.ticket.findMany({
+    where: {
+      status: filter.status,
+      ...(filter.search
+        ? {
+            OR: [
+              { number: { contains: filter.search, mode: "insensitive" } },
+              { subject: { contains: filter.search, mode: "insensitive" } },
+              {
+                customerEmail: {
+                  contains: filter.search,
+                  mode: "insensitive",
+                },
+              },
+            ],
+          }
+        : {}),
+      ...(actor.role === "CS_EXECUTIVE"
+        ? { assignment: { assigneeId: actor.id } }
+        : {}),
+    },
+    include: { assignment: { include: { assignee: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+const ticketDetailInclude = {
+  assignment: true,
+  messages: { orderBy: { sentAt: "asc" as const } },
+  statusEvents: { orderBy: { createdAt: "asc" as const } },
+  attachments: true,
+  aiInsights: { orderBy: { createdAt: "desc" as const } },
+} satisfies Prisma.TicketInclude;
+
+export async function getTicketForUser(
+  prisma: PrismaClient,
+  ticketId: string,
+  actor: TicketActor,
+) {
+  return prisma.$transaction(async (transaction) => {
+    await assertTicketAccess(transaction, ticketId, actor);
+    return transaction.ticket.findUniqueOrThrow({
+      where: { id: ticketId },
+      include: ticketDetailInclude,
+    });
+  });
+}
+
+async function assertTicketAccess(
+  transaction: Prisma.TransactionClient,
+  ticketId: string,
+  actor: TicketActor,
+  include?: Prisma.TicketInclude,
+) {
+  const ticket = await transaction.ticket.findUnique({
+    where: { id: ticketId },
+    include: include ?? { assignment: true },
+  });
+  if (!ticket) {
+    throw new Error("Ticket not found");
+  }
+  if (actor.role === "CS_EXECUTIVE") {
+    const assignment = "assignment" in ticket ? ticket.assignment : null;
+    const assigneeId =
+      assignment && typeof assignment === "object" && "assigneeId" in assignment
+        ? assignment.assigneeId
+        : (
+            await transaction.ticketAssignment.findUnique({
+              where: { ticketId },
+            })
+          )?.assigneeId;
+    if (assigneeId !== actor.id) {
+      throw new Error("Ticket is not assigned to this CS Executive");
+    }
+  }
+  return ticket;
+}
+
+async function transitionTicket(
+  transaction: Prisma.TransactionClient,
+  input: {
+    ticketId: string;
+    actorId?: string;
+    toStatus: TicketStatus;
+    reason: string;
+  },
+) {
+  const ticket = await transaction.ticket.findUniqueOrThrow({
+    where: { id: input.ticketId },
+  });
+  assertTransition(ticket.status, input.toStatus);
+  const now = new Date();
+  const clock = applySlaStatusChange(
+    {
+      firstResponseDueAt: ticket.firstResponseDueAt,
+      resolutionDueAt: ticket.resolutionDueAt,
+      firstRespondedAt: ticket.firstRespondedAt,
+      resolvedAt: ticket.resolvedAt,
+      pausedAt: ticket.slaPausedAt,
+      pausedMs: ticket.slaPausedMs,
+    },
+    ticket.status,
+    input.toStatus,
+    now,
+  );
+
+  await transaction.ticket.update({
+    where: { id: ticket.id },
+    data: {
+      status: input.toStatus,
+      firstResponseDueAt: clock.firstResponseDueAt,
+      resolutionDueAt: clock.resolutionDueAt,
+      firstRespondedAt: clock.firstRespondedAt,
+      resolvedAt: clock.resolvedAt,
+      slaPausedAt: clock.pausedAt,
+      slaPausedMs: clock.pausedMs,
+    },
+  });
+  await transaction.ticketStatusEvent.create({
+    data: {
+      ticketId: ticket.id,
+      actorId: input.actorId,
+      fromStatus: ticket.status,
+      toStatus: input.toStatus,
+      reason: input.reason,
+    },
+  });
+  return transaction.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+}
+
+async function nextTicketSequence(transaction: Prisma.TransactionClient) {
+  await transaction.$executeRawUnsafe(
+    "CREATE SEQUENCE IF NOT EXISTS ticket_number_seq START WITH 1",
+  );
+  const rows = await transaction.$queryRaw<Array<{ next: bigint | number }>>`
+    SELECT nextval('ticket_number_seq') AS next
+  `;
+  return Number(rows[0]?.next ?? 0);
+}
+
+function inboundMessageUnchecked(
+  ticketId: string,
+  input: InboundEmailInput,
+): Prisma.TicketMessageUncheckedCreateInput {
+  return {
+    ticketId,
+    gmailMessageId: input.gmailMessageId,
+    direction: "INBOUND",
+    fromAddress: input.fromAddress,
+    toAddresses: input.toAddresses,
+    subject: input.subject,
+    textBody: input.textBody,
+    htmlBody: input.htmlBody,
+    inReplyTo: input.inReplyTo,
+    referencesHeader: input.referencesHeader,
+    sentAt: input.sentAt,
+  };
+}

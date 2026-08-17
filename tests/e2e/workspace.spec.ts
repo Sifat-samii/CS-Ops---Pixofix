@@ -1,0 +1,287 @@
+import { expect, test } from "@playwright/test";
+
+import {
+  E2E_ADMIN_EMPLOYEE_ID,
+  E2E_EXECUTIVE_EMPLOYEE_ID,
+  E2E_PASSWORD,
+} from "./test-credentials";
+
+test.describe.configure({ mode: "serial" });
+
+test("Executive sees only assigned tickets, can reply, and gets AI/attachment fallbacks", async ({
+  page,
+}) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await expect(page.getByText("Invoice copy")).toBeVisible();
+  await expect(page.getByText("VPN access request")).toHaveCount(0);
+
+  await page.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
+  await expect(page.getByText("Please send the latest invoice.")).toBeVisible();
+  await expect(
+    page.getByText("Advisory AI is unavailable. Ticketing continues without it."),
+  ).toBeVisible();
+  await expect(page.getByText("payload.pdf · INFECTED")).toBeVisible();
+  await expect(page.getByText("Download denied until the file is clean.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
+
+  await page.getByPlaceholder("Write a reply").fill("We will send the invoice shortly.");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(page.getByText("We will send the invoice shortly.")).toBeVisible();
+});
+
+test("Admin sees email-created tickets and can assign one", async ({ page }) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByText("VPN access request")).toBeVisible();
+  await expect(page.getByText("Invoice copy")).toBeVisible();
+  await expect(page.getByText("Printer jam")).toBeVisible();
+
+  await page.goto("/workspace/assignment");
+  await expect(page.getByRole("heading", { name: "Assignment" })).toBeVisible();
+  await expect(page.getByText("Printer jam")).toBeVisible();
+  const printerCard = page.locator("li").filter({ hasText: "Printer jam" });
+  await printerCard.locator("select[name='assigneeId']").selectOption({
+    label: "E2E Executive",
+  });
+  await printerCard.getByRole("button", { name: "Assign" }).click();
+  await expect(printerCard).toHaveCount(0);
+});
+
+test("File manager stays local and shows the backend-disabled empty state", async ({
+  page,
+}) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.goto("/workspace/files");
+  await expect(
+    page.getByRole("heading", { name: "Upload / Download Manager" }),
+  ).toBeVisible();
+  await expect(page.getByText("Backend integration not enabled")).toBeVisible();
+  await expect(page.getByText("No local files selected yet.")).toBeVisible();
+});
+
+test("later modules keep a coming-later empty state", async ({ page }) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.getByRole("button", { name: "Account menu for E2E Admin" }).click();
+  await page.getByRole("menuitem", { name: "SOP" }).click();
+  await expect(page).toHaveURL(/\/sop$/);
+  await expect(page.getByRole("heading", { name: "SOP" })).toBeVisible();
+  await expect(page.getByText("Coming later")).toBeVisible();
+});
+
+test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.goto("/roster");
+  await expect(page.getByRole("heading", { name: "Current Roster" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start this week" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New shift" })).toBeVisible();
+  await page.getByRole("button", { name: "Start this week" }).click();
+  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(page.getByText("Now", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Next week" }).click();
+  await expect(page.getByText("Now", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "This week" }).click();
+
+  await page.goto("/roster/overtime");
+  await expect(page.getByRole("heading", { name: "Overtime", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Assign overtime" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review overtime" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No overtime recorded yet" })).toBeVisible();
+  await page.getByRole("button", { name: "Assign overtime" }).click();
+  await expect(page.getByRole("heading", { name: "Assign overtime" })).toBeVisible();
+  await expect(page.getByLabel("Executive")).toBeVisible();
+  await expect(page.getByLabel("Extra hours")).toHaveCount(0);
+  await page.getByLabel("Executive").selectOption({
+    label: `E2E Executive · ${E2E_EXECUTIVE_EMPLOYEE_ID}`,
+  });
+  await expect(
+    page.getByText("This week's roster has no assignments yet"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.goto("/leave");
+  await expect(page.getByRole("heading", { name: "Review Requests" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Submit request" })).toHaveCount(0);
+  await page.goto("/leave/balances");
+  await expect(page.getByRole("heading", { name: "Balance + Holidays" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Holidays", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create holiday" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Casual Leave" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Early Leave" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Edit leave limits for / }).first()).toBeVisible();
+  await page.goto("/leave/history");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+  await expect(page.getByRole("link", { name: "History", exact: true })).toHaveCount(0);
+
+  await page.goto("/attendance");
+  await expect(page.getByRole("heading", { name: "Attendance" })).toBeVisible();
+  await expect(page.getByText(/Present \d+/)).toBeVisible();
+});
+
+test("CS Executive can view roster and request leave, but not attendance", async ({
+  page,
+}) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await page.goto("/roster/current");
+  await expect(page.getByRole("heading", { name: "Current Roster" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New shift" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "People" })).toHaveCount(0);
+  await expect(page.getByText("Drop here to unassign")).toHaveCount(0);
+  await page.goto("/leave/requests");
+  await expect(page.getByRole("heading", { name: "My requests" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Submit request" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "History", exact: true })).toHaveCount(0);
+  await page.goto("/leave/history");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+  await page.goto("/leave/balances");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+  await page.goto("/attendance");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+  await page.goto("/roster/overtime");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+});
+
+test("Admin can browse Team profiles and open User Management", async ({
+  page,
+}) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.goto("/team/profile");
+  await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "E2E Executive" })).toBeVisible();
+  await page.getByRole("link", { name: "E2E Executive" }).click();
+  await expect(page).toHaveURL(new RegExp(`/team/profile/${E2E_EXECUTIVE_EMPLOYEE_ID}$`));
+  await expect(page.getByRole("heading", { name: "E2E Executive" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Personal Information" })).toBeVisible();
+  await expect(page.getByText("Security Settings")).toHaveCount(0);
+  await expect(page.getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
+
+  await page.goto("/team/user-management");
+  await expect(page.getByRole("heading", { name: "User Management" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add New User" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Active sessions" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Last active" })).toBeVisible();
+  await expect(page.getByText("1 session")).toBeVisible();
+  await page.getByRole("button", { name: "Change role" }).first().click();
+  await expect(page.getByRole("heading", { name: "Change role" })).toBeVisible();
+  await expect(page.getByLabel("New role")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Reset password" }).first().click();
+  await expect(page.getByRole("heading", { name: "Reset password" })).toBeVisible();
+  await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Confirm new password")).toBeVisible();
+  await expect(page.getByText(/Last changed|Never changed/)).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Deactivate" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Deactivate" }).first().click();
+  await expect(page.getByRole("heading", { name: "Deactivate account" })).toBeVisible();
+  await expect(
+    page.getByLabel("Type Deactivate to confirm"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Deactivate this account" }),
+  ).toBeDisabled();
+  await page.getByLabel("Type Deactivate to confirm").fill("Deactivate");
+  await expect(
+    page.getByRole("button", { name: "Deactivate this account" }),
+  ).toBeEnabled();
+});
+
+test("CS Executive cannot open Team", async ({ page }) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await page.goto("/team/profile");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+  await page.goto(`/team/profile/${E2E_ADMIN_EMPLOYEE_ID}`);
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+});
+
+test("CS Executive sees only their own profile", async ({ page }) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await page.goto("/profile");
+  await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "E2E Executive" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Personal Information" })).toBeVisible();
+  await expect(page.getByRole("main").getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
+  await expect(page.getByText("Coming later")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Profile" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to list" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "E2E Admin" })).toHaveCount(0);
+});
+
+test("Admin cannot open the executive profile route", async ({ page }) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.goto("/profile");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+});
+
+test("Admin can browse Clients and add an account", async ({ page }) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.goto("/clients");
+  await expect(page.getByRole("heading", { name: "Clients" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "BG" })).toBeVisible();
+  await expect(page.getByText("Incomplete 1")).toBeVisible();
+  await page.getByRole("link", { name: "Incomplete 1" }).click();
+  await expect(page.getByRole("link", { name: "Hunny" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "BG" })).toHaveCount(0);
+
+  await page.goto("/clients");
+  await page.getByRole("link", { name: "BG" }).click();
+  await expect(page.getByRole("heading", { name: "BG", level: 1 })).toBeVisible();
+  await expect(page.getByText("Eve O'Connor")).toBeVisible();
+  await expect(page.getByRole("link", { name: "eve.oconnor@birdygrey.com" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit client" })).toBeVisible();
+
+  await page.goto("/clients/new");
+  await page.getByLabel("Internal name").fill("E2E Studio");
+  await page.getByLabel("Company name").fill("E2E Studio Ltd");
+  await page.getByPlaceholder("Name").fill("Ada Example");
+  await page.getByPlaceholder("Email").fill("ada@e2estudio.test");
+  await page.getByRole("button", { name: "Create client" }).click();
+  await expect(page.getByRole("heading", { name: "E2E Studio", level: 1 })).toBeVisible();
+  await expect(page.getByText("Ada Example")).toBeVisible();
+});
+
+test("CS Executive can browse Clients but cannot add or edit", async ({ page }) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await page.goto("/clients");
+  await expect(page.getByRole("heading", { name: "Clients" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "BG" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add client" })).toHaveCount(0);
+  await page.getByRole("link", { name: "BG" }).click();
+  await expect(page.getByRole("heading", { name: "BG", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit client" })).toHaveCount(0);
+  await page.goto("/clients/new");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+});
+
+test("CS Executive clocks in from the header identity chip when not rostered shows no shift", async ({
+  page,
+}) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await page
+    .getByRole("button", {
+      name: `E2E Executive, CS Executive, ${E2E_EXECUTIVE_EMPLOYEE_ID}`,
+    })
+    .click();
+  await expect(page.getByText("No shift to clock in.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Present" })).toHaveCount(0);
+});
+
+test("Admin header identity is not a clock control", async ({ page }) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await expect(
+    page.getByRole("button", {
+      name: `E2E Admin, Administrator, ${E2E_ADMIN_EMPLOYEE_ID}`,
+    }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Present" })).toHaveCount(0);
+});
+
+async function signIn(
+  page: import("@playwright/test").Page,
+  employeeId: string,
+) {
+  await page.goto("/login");
+  await page.getByLabel("Employee ID").fill(employeeId);
+  await page.getByLabel("Password").fill(E2E_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/workspace\/support-desk$/);
+}

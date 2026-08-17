@@ -1,0 +1,105 @@
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+# TUUO CS Ops
+
+Last updated: 2026-08-18
+
+Single Next.js App Router app for TUUO customer-support operations. Roles are contract values: `ADMIN` and `CS_EXECUTIVE`. Authorization is enforced on the server (`proxy.ts`, `lib/auth/guards.ts`, `lib/auth/authorization.ts`); hiding UI is not authorization. Visible brand is TUUO (`app/components/brand-logo.tsx`, `public/tuuo-logo.png`). Compose database name `pixofix_cs_ops`, npm package `pixofix-cs-ops`, and test mailbox `support@pixofix.test` are leftover identifiers — do not rename them as part of UI work.
+
+## Start here
+
+- [docs/authentication-and-database-security.md](docs/authentication-and-database-security.md) — Auth.js, principals, Prisma CLI URL, local host trust
+- [docs/superpowers/specs/2026-08-16-cs-ops-foundation-workspace-design.md](docs/superpowers/specs/2026-08-16-cs-ops-foundation-workspace-design.md) — approved architecture and current implementation notes
+- [docs/superpowers/specs/2026-08-16-team-module-design.md](docs/superpowers/specs/2026-08-16-team-module-design.md) — Admin Team directory, profiles, and account admin
+- [docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md](docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md) — Team member profile view polish (approved, not shipped)
+- [docs/superpowers/specs/2026-08-17-roster-leave-attendance-design.md](docs/superpowers/specs/2026-08-17-roster-leave-attendance-design.md) — Roster, Leave, and Attendance
+- [docs/superpowers/specs/2026-08-18-roster-now-shift-badge-design.md](docs/superpowers/specs/2026-08-18-roster-now-shift-badge-design.md) — Current Roster this-week **Now** badge on the running shift header
+- [docs/superpowers/specs/2026-08-17-attendance-clock-design.md](docs/superpowers/specs/2026-08-17-attendance-clock-design.md) — CS executive Present / Sign off
+- [docs/superpowers/specs/2026-08-17-overtime-design.md](docs/superpowers/specs/2026-08-17-overtime-design.md) — Admin Overtime (assign immediately; pending auto OT shows on the roster until rejected)
+- [docs/superpowers/specs/2026-08-17-company-holiday-design.md](docs/superpowers/specs/2026-08-17-company-holiday-design.md) — Admin company holidays (create, year grid, non-working day)
+- [docs/superpowers/specs/2026-08-17-clients-module-design.md](docs/superpowers/specs/2026-08-17-clients-module-design.md) — Client directory, account cards, Admin add/edit
+- [docs/runbooks/office-server.md](docs/runbooks/office-server.md) — office-server start/stop
+- [docs/runbooks/gmail-pubsub.md](docs/runbooks/gmail-pubsub.md) — inbound mail
+- [CONTEXT.md](CONTEXT.md) — product language
+- `.env.example` — local template (copy to gitignored `.env`)
+
+## Routes
+
+| Path | Who | Notes |
+|------|-----|--------|
+| `/` | public | Redirects to `/login` |
+| `/login` | public | Employee ID + password |
+| `/change-password` | signed-in | Forced when `mustChangePassword` |
+| `/workspace/support-desk` | both | Default post-login landing |
+| `/workspace/tickets`, `/workspace/tickets/[ticketId]` | both | Ticket list and detail |
+| `/workspace/files` | both | Local-only upload/download preview |
+| `/workspace/assignment` | ADMIN | Assign unassigned tickets |
+| `/workspace/assigned-task` | CS_EXECUTIVE | Assignee's tickets |
+| `/roster` | both | Redirects to `/roster/current` |
+| `/roster/current`, `/roster/history` | both | Dates left as compact weekday cards (**Today** / **Holiday** badges). Morning 07:00–15:00 / Evening 15:00–23:00 / Night 23:00–07:00 across the top; this-week column headers use a **Today**-style current-state card (**Now** pill, matching border/fill/title) on every shift type covering the current `Asia/Dhaka` clock, in that column’s existing shift color (start inclusive, end exclusive; overnight Night wraps). Next week and History do not. **People** rail on the right for Admin only (drop there to unassign). Executives see the published grid without the People list. Extra Admin-added shift types can be removed from the column header; the three base shifts cannot. Company-holiday cells are Closed. Assigned and pending auto overtime hours show as **OT 2.5h** only on that executive’s chip in the assigned shift cell; reject removes auto OT from the board. Admin assigns active CS executives only |
+| `/roster/overtime` | ADMIN | Assign overtime on a current-week rostered shift (approved immediately); review auto overtime. Pending auto hours show on the roster until rejected. |
+| `/leave` | both | Redirects to `/leave/requests` |
+| `/leave/requests` | both | Admin reviews only (approve/reject). Executives submit and cancel their own. Request types Casual / Sick / Unpaid / Early only (`ANNUAL` retired) |
+| `/leave/balances` | ADMIN | Year holiday columns (public catalog + company holidays) above leave balances; current month marked **Now**. Types Casual / Sick / Unpaid / Early, default 5 days each; Admin can edit a person’s limit. Admin can create a company holiday |
+| `/leave/history` | — | Disabled for now; both roles are redirected as forbidden |
+| `/sop` | both | Coming-later placeholder. Opened from the sidebar account menu, not primary nav |
+| `/team` | ADMIN | Redirects to `/team/profile` |
+| `/team/profile`, `/team/profile/[employeeId]`, `/team/user-management` | ADMIN | Team directory, member profile, account admin |
+| `/employee`, `/employee/...` | ADMIN | Redirects to the matching `/team/...` path |
+| `/attendance`, `/attendance/history` | ADMIN | Day board of active CS executives: status-count pills; Employee / Shift / read-only Status (no Off, no filter bar, no date column). Rostered people start **Absent** until they press **Present** on the header chip; Login / Sign-off / Late / Left early / Working fill from clock-in; Idle and OT stay blank/0. History lists past day counts and opens that day |
+| `/clients` | both | Directory of support accounts. Search; filters for country, completeness, and House. Incomplete means no contact email. |
+| `/clients/new` | ADMIN | Create an account |
+| `/clients/[clientId]` | both | Account card (contacts, notes, timezone). Admin can edit. |
+| `/analytics`, `/notice` | ADMIN | Coming-later placeholders |
+| `/notifications` | CS_EXECUTIVE | Coming-later placeholder |
+| `/profile` | CS_EXECUTIVE | Read-only own profile (same layout as Team member profile; no directory, no edit, no other people) |
+| `/api/auth/[...nextauth]` | Auth.js | Credentials provider |
+| `/api/webhooks/gmail` | Pub/Sub | OIDC-validated ingest |
+| `/api/health` | public | Ready when database answers; AI may be `degraded` |
+
+Unknown or forbidden protected paths redirect to `/workspace/support-desk?notice=forbidden`.
+
+## Critical code paths
+
+- **Auth**: `auth.ts` → `lib/auth/credentials.ts` → `lib/auth/sessions.ts` (`UserSession`) → `lib/prisma.ts` (`APP_DATABASE_URL`)
+- **Route guard**: `proxy.ts` matcher → `userCanAccessPath`
+- **Shell chrome**: `app/components/app-shell.tsx` — header identity chip shows initials avatar, `name`, `designation`, and `employeeId` (not `AppRole`; no uploaded photo yet). CS executives click the chip for **Present** / **Sign off**. Sidebar footer is an account chip (avatar, name, chevron) that opens SOP, dark/light appearance, and Sign out. Shared page title: `app/components/page-header.tsx`
+- **Ticket domain**: `lib/tickets/domain/status.ts` (`NEW`, `OPEN`, `IN_PROGRESS`, `PENDING_CUSTOMER`, `RESOLVED`, `CLOSED`)
+- **Ticket APIs**: `lib/tickets/server/ticket-service.ts`, `app/(protected)/tickets/actions.ts`
+- **Team**: `lib/team/domain`, `lib/team/server/team-service.ts`, `lib/team/server/presenters.ts`, `app/(protected)/team/actions.ts`, `app/components/team-profile.tsx`. Member-profile optional fields and unavailable performance metrics still render blank (`displayBlank`); directory email already uses `Not set`. View polish is approved in [2026-08-17-team-profile-view-polish-design.md](docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md) and is not shipped. CS Executive `/profile` reuses `TeamProfileView` for the signed-in person only (`canManage={false}`).
+- **Clients**: `lib/clients/domain`, `lib/clients/server/client-service.ts`, `lib/clients/server/presenters.ts`, `app/(protected)/clients`, `app/components/client-directory.tsx`. `Client` + `ClientContact` (`POC` / `CC` / `INTERNAL`). CSV seed `pnpm db:import-clients` inserts by `internalName` and skips existing. Not linked to ticket `customerEmail`.
+- **Roster / leave / attendance**: `lib/hr/calendar.ts`, `lib/roster`, `lib/leave`, `lib/attendance`, `lib/overtime`, `app/(protected)/roster`, `leave`, `attendance`. Current roster board: `app/components/roster-board.tsx`. Overtime: `OvertimeEntry` + `assignOvertime` / `reviewOvertime` (assign requires a current-week `RosterSlot`; roster shows **OT** hours on that shift cell for `PENDING` and `APPROVED`; reject removes auto OT from the roster). Company holidays: `CompanyHoliday` + `createCompanyHoliday`. Leave limits: `LeaveEntitlement` + `updateLeaveLimits` (`CASUAL`, `SICK`, `UNPAID`, `EARLY`; default 5 days). Attendance: rostered people start `ABSENT`; CS executives clock in with **Present** (`clockInAt`) and **Sign off** (`signOffAt`); first shift login is `firstLoginAt`. Idle stays blank.
+- **Mail ingest**: `POST /api/webhooks/gmail` → `EmailEvent` upsert → `gmailSyncQueue` / `worker.ts` poll of `QUEUED` → `lib/gmail/sync.ts` → Prisma
+- **Prisma CLI**: `prisma.config.ts` (not the app runtime URL)
+- **Schema**: `prisma/schema.prisma`
+
+## Local setup (operators)
+
+1. Copy `.env.example` to `.env` and replace every `replace-with-...` value. Do not commit `.env`.
+2. Prisma migrate deploy (`pnpm db:migrate`) loads `.env` and reads **`TEST_DATABASE_URL`**, then **`MIGRATION_DATABASE_URL`**, then **`DATABASE_URL`** from `prisma.config.ts`. It does **not** use `APP_DATABASE_URL`. The example file includes `TEST_DATABASE_URL` for integration tests; comment it out or leave it empty in `.env` when migrating the app database, unless a separate test database exists.
+3. Runtime (`next dev`, login, worker) uses **`APP_DATABASE_URL`**.
+4. Set `AUTH_TRUST_HOST=true` for local Auth.js. `pnpm dev` listens on **0.0.0.0:3002** so office PCs can use `http://<lan-ip>:3002`. Leave `AUTH_URL` unset locally; Auth.js then trusts the browser Host (localhost or that LAN IP). Pin `AUTH_URL` only for a single canonical origin (production HTTPS, Playwright). A mismatched origin or missing trust flag surfaces as `UntrustedHost`. Next.js `allowedDevOrigins` already allows private IPv4 ranges; add `ALLOWED_DEV_ORIGINS` for extra hostnames. Allow inbound TCP **3002** on the host firewall. Playwright e2e uses `127.0.0.1:3000` by default (`E2E_PORT` overrides).
+5. Seed: `pnpm db:import-employees`, then `pnpm db:bootstrap-admin`. Optional client directory: `pnpm db:import-clients`.
+6. Optional **local-only**: `pnpm db:activate-all '<password>'` sets every imported user `ACTIVE` with that shared password and does not force a password change. Do not run this against production.
+7. Checks: `pnpm release:check` (`lint`, `typecheck`, `prisma:validate`, unit, integration, e2e, build).
+
+The compose template uses database name `pixofix_cs_ops` and separate app/worker/migration principals. A single local PostgreSQL user and a differently named database work only if every URL in `.env` points at that same reachable instance.
+
+## Known gaps
+
+- Queues are in-process (`lib/jobs/queue.ts`). Redis is composed and `REDIS_URL` is passed in prod, but BullMQ is not wired.
+- `getGmailAdapter()` always returns `FakeGmailAdapter`. Worker does not call `renewWatch`.
+- Object store and antivirus factories are in-memory, not MinIO/ClamAV.
+- No RLS policies yet (`withDatabaseIdentity()` is prepared only).
+- Upload/Download Manager is frontend-only.
+- Analytics, notice, notifications, and SOP remain unrelated coming-later shells.
+- Team profile view polish is approved and not shipped.
+- Leave History (`/leave/history`) is disabled for now: hidden from nested Leave nav and denied for both roles.

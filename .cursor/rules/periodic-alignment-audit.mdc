@@ -1,0 +1,23 @@
+---
+description: Every 5 user prompts, run the codebase-alignment-auditor subagent and keep docs in sync
+alwaysApply: true
+---
+
+# Periodic codebase alignment audit
+
+After every **5 user prompts** in this conversation (count only messages from the user since the last alignment audit, or since the conversation started), invoke the **codebase-alignment-auditor** subagent.
+
+Also invoke it when the user asks to audit alignment, sync docs, or verify implementation status.
+
+## How to invoke
+
+Use the Task tool / subagent with:
+
+- Agent: `codebase-alignment-auditor` (project agent at `.cursor/agents/codebase-alignment-auditor.md`)
+- Prompt: summarize recent work in this conversation, list files touched if known, and ask for a full alignment pass plus necessary `.md` updates
+
+## After the audit
+
+- Surface the auditor’s verdict briefly to the user
+- Do not skip scheduled audits because the session feels “busy”
+- Do not run the audit on every single prompt — only on the 5-prompt cadence or explicit request

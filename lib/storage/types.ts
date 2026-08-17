@@ -1,0 +1,32 @@
+export interface ObjectStore {
+  put(input: {
+    bucket: "quarantine" | "private";
+    key: string;
+    body: Buffer;
+    mimeType: string;
+  }): Promise<void>;
+  move(input: {
+    fromBucket: "quarantine" | "private";
+    toBucket: "quarantine" | "private";
+    key: string;
+  }): Promise<void>;
+  signedUrl(input: {
+    bucket: "private";
+    key: string;
+    expiresInSeconds: number;
+  }): Promise<string>;
+}
+
+export interface AntivirusScanner {
+  scan(body: Buffer): Promise<"CLEAN" | "INFECTED" | "FAILED">;
+}
+
+export const ALLOWED_ATTACHMENT_MIME_TYPES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "text/plain",
+  "application/zip",
+] as const;
+
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;

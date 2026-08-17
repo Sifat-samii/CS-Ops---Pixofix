@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Next.js and test output
+.next/
+.next-e2e/
+out/
+coverage/
+playwright-report/
+test-results/
+
+# Local environment files; keep the documented template.
+.env
+.env.*
+!.env.example
+
+# Local logs and operating-system files
+*.log
+.DS_Store
+Thumbs.db
+
+# TypeScript incremental state
+*.tsbuildinfo
+
+# Generated Prisma client
+generated/prisma/

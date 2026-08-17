@@ -1,0 +1,55 @@
+# TUUO CS Ops
+
+Last updated: 2026-08-17
+
+Customer-support operations for TUUO. Roles are `ADMIN` and `CS_EXECUTIVE`.
+
+## Language
+
+**Clock-in**:
+The moment a CS executive presses **Present**. It sets attendance status to Present and is the start of Working time. Only a rostered CS executive who is not on approved leave and has not signed off may clock in. Admins do not clock in.
+_Avoid_: Login, sign-in, auto-present
+
+**Login** (attendance):
+The first sign-in during that shift. Later sign-ins in the same shift do not change it.
+_Avoid_: Clock-in, last active, session touch
+
+**Sign-off**:
+The moment a CS executive presses **Sign off**. It is clock-out and the end of Working time. One Present and one Sign off per shift; the day is then closed.
+
+**Late**:
+A flag after clock-in when Present is more than 15 minutes after shift start. The Late column stores the clock-in time. The tag includes duration (for example `Late 22m`). Until they clock in they stay Absent, not Late.
+_Avoid_: Late as a status, marking Late before clock-in
+
+**Absent**:
+The default for a rostered CS executive who has not clocked in. Not auto-Present from the roster.
+
+**Left early**:
+A flag after sign-off when Sign off is more than 15 minutes before shift end. The Left early column stores the sign-off time. The tag includes duration (for example `Left early 20m`).
+_Avoid_: Early leave as a status, Left early before sign-off
+
+**Working**:
+Elapsed time from clock-in to sign-off. Blank until they sign off.
+
+**Idle**:
+Not tracked yet. The Idle column stays blank.
+
+**Client**:
+A TUUO support account (brand or studio) with contacts CS uses for mail. Identified by its internal name.
+_Avoid_: Customer, ticket sender
+
+**Internal name**:
+The working name of a Client, unique in the directory (FN, Celtic, DD Ranchwear).
+_Avoid_: Account ID, slug, company name
+
+**Contact**:
+A person on a Client. Kind is Point of contact, CC, or Internal CC.
+_Avoid_: Customer, user
+
+**House account**:
+A Client flagged as a house account. Shown as a **House** pill.
+_Avoid_: Internal account, VIP
+
+**Customer** (ticket):
+The person who emailed the support mailbox. Stored as `customerEmail` on a ticket. Not a Client record.
+_Avoid_: Client

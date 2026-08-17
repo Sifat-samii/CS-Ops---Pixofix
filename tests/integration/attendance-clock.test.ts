@@ -1,0 +1,174 @@
+import argon2 from "argon2";
+import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { PrismaClient } from "../../generated/prisma/client";
+import { ATTENDANCE_ERRORS } from "../../lib/attendance/domain/errors";
+import {
+  clockIn,
+  getAttendanceBoard,
+  signOff,
+  snapshotFirstAttendanceLogin,
+} from "../../lib/attendance/server/attendance-service";
+import { assignRosterSlot, startCurrentWeek } from "../../lib/roster/server/roster-service";
+
+const tempPassword = "TempPassw0rd12";
+const onTime = new Date("2026-08-17T01:05:00.000Z");
+const late = new Date("2026-08-17T01:22:00.000Z");
+const leftEarly = new Date("2026-08-17T08:30:00.000Z");
+
+describe("attendance clock-in and sign-off", () => {
+  let bridge: PGliteBridge;
+  let prisma: PrismaClient;
+
+  beforeAll(async () => {
+    bridge = new PGliteBridge();
+    await pushMigrations(bridge.pglite, {
+      migrationsPath: "prisma/migrations",
+    });
+    prisma = new PrismaClient({ adapter: bridge.adapter });
+  });
+
+  beforeEach(async () => {
+    await bridge.resetDb();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await bridge.close();
+  });
+
+  it("clocks in on time without a Late tag, then records working time on sign-off", async () => {
+    const { admin, executive } = await seedRosteredMorning(prisma);
+
+    await expect(
+      clockIn(prisma, { actorId: admin.id, now: onTime }),
+    ).rejects.toThrow(ATTENDANCE_ERRORS.NOT_EXECUTIVE);
+
+    const present = await clockIn(prisma, { actorId: executive.id, now: onTime });
+    expect(present).toMatchObject({
+      status: "PRESENT",
+      clockInAt: onTime,
+    });
+
+    await expect(
+      clockIn(prisma, { actorId: executive.id, now: late }),
+    ).rejects.toThrow(ATTENDANCE_ERRORS.ALREADY_CLOCKED_IN);
+
+    const board = await getAttendanceBoard(prisma, {
+      workDate: "2026-08-17",
+      now: onTime,
+    });
+    const row = board.rows.find((item) => item.userId === executive.id);
+    expect(row).toMatchObject({
+      status: "PRESENT",
+      lateAt: null,
+      working: null,
+      tags: [],
+    });
+    expect(row?.loginAt).toBeNull();
+    expect(board.counts.present).toBe(1);
+    expect(board.counts.late).toBe(0);
+
+    const closed = await signOff(prisma, {
+      actorId: executive.id,
+      now: new Date("2026-08-17T09:00:00.000Z"),
+    });
+    expect(closed.signOffAt?.toISOString()).toBe("2026-08-17T09:00:00.000Z");
+
+    await expect(
+      signOff(prisma, { actorId: executive.id, now: leftEarly }),
+    ).rejects.toThrow(ATTENDANCE_ERRORS.ALREADY_SIGNED_OFF);
+
+    const after = await getAttendanceBoard(prisma, {
+      workDate: "2026-08-17",
+      now: onTime,
+    });
+    expect(after.rows.find((item) => item.userId === executive.id)).toMatchObject({
+      status: "PRESENT",
+      working: "7h 55m",
+      leftEarlyAt: null,
+      tags: [],
+    });
+  });
+
+  it("marks Late after the grace window and Left early before the last 15 minutes", async () => {
+    const { executive } = await seedRosteredMorning(prisma);
+    await clockIn(prisma, { actorId: executive.id, now: late });
+    await signOff(prisma, { actorId: executive.id, now: leftEarly });
+
+    const board = await getAttendanceBoard(prisma, {
+      workDate: "2026-08-17",
+      now: late,
+    });
+    expect(board.rows.find((item) => item.userId === executive.id)).toMatchObject({
+      status: "PRESENT",
+      lateAt: "07:22",
+      leftEarlyAt: "14:30",
+      working: "7h 8m",
+      tags: ["Late 22m", "Left early 30m"],
+    });
+    expect(board.counts.late).toBe(1);
+    expect(board.counts.earlyLeave).toBe(1);
+  });
+
+  it("snapshots the first sign-in in the shift and ignores later logins", async () => {
+    const { executive } = await seedRosteredMorning(prisma);
+    const first = new Date("2026-08-17T01:02:00.000Z");
+    await snapshotFirstAttendanceLogin(prisma, {
+      userId: executive.id,
+      at: first,
+    });
+    await snapshotFirstAttendanceLogin(prisma, {
+      userId: executive.id,
+      at: late,
+    });
+
+    const board = await getAttendanceBoard(prisma, {
+      workDate: "2026-08-17",
+      now: onTime,
+    });
+    expect(board.rows.find((item) => item.userId === executive.id)).toMatchObject({
+      status: "ABSENT",
+      loginAt: "07:02",
+    });
+  });
+});
+
+async function seedRosteredMorning(prisma: PrismaClient) {
+  const passwordHash = await argon2.hash(tempPassword, {
+    type: argon2.argon2id,
+    memoryCost: 65_536,
+    timeCost: 3,
+    parallelism: 4,
+  });
+  const admin = await prisma.user.create({
+    data: {
+      employeeId: "2061",
+      name: "Admin User",
+      designation: "Administrator",
+      role: "ADMIN",
+      accountStatus: "ACTIVE",
+      credential: { create: { passwordHash } },
+    },
+  });
+  const executive = await prisma.user.create({
+    data: {
+      employeeId: "1510",
+      name: "CS Executive",
+      designation: "Executive",
+      role: "CS_EXECUTIVE",
+      accountStatus: "ACTIVE",
+      credential: { create: { passwordHash } },
+    },
+  });
+  const week = await startCurrentWeek(prisma, { actorId: admin.id, now: onTime });
+  await assignRosterSlot(prisma, {
+    actorId: admin.id,
+    weekId: week.id,
+    userId: executive.id,
+    shiftId: "shift-morning",
+    workDate: "2026-08-17",
+  });
+  return { admin, executive };
+}

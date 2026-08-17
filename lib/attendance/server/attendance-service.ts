@@ -1,0 +1,660 @@
+import {
+  addUtcDays,
+  calendarDateInTimeZone,
+  dateKey,
+  eachDayInclusive,
+  parseDateKey,
+} from "../../hr/calendar";
+import { listShifts } from "../../roster/server/roster-service";
+import {
+  attendanceTags,
+  formatClockTime,
+  formatDurationMinutes,
+  isLate,
+  isLeftEarly,
+  isWithinPresentWindow,
+  shiftWindow,
+  workingMinutes,
+  type ShiftWindow,
+} from "../domain/clock";
+import { ATTENDANCE_ERRORS } from "../domain/errors";
+import {
+  ATTENDANCE_RANGE_MAX_DAYS,
+  matchesAttendanceSearch,
+  matchesShiftFilter,
+  summarizeAttendance,
+  type AttendanceCounts,
+} from "../domain/filters";
+import {
+  suggestAttendanceStatus,
+  type AttendanceStatus,
+} from "../domain/status";
+import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+type SlotClock = {
+  shiftId: string;
+  shiftName: string;
+  startTime: string;
+  endTime: string;
+};
+
+export type AttendancePersonRow = {
+  userId: string;
+  name: string;
+  employeeId: string;
+  role: "ADMIN" | "CS_EXECUTIVE";
+  workDate: string;
+  status: AttendanceStatus;
+  source: "AUTO" | "ADMIN";
+  suggestedStatus: AttendanceStatus;
+  isRostered: boolean;
+  hasApprovedLeave: boolean;
+  shiftId: string | null;
+  shiftName: string | null;
+  loginAt: string | null;
+  signOffAt: string | null;
+  lateAt: string | null;
+  leftEarlyAt: string | null;
+  working: string | null;
+  tags: string[];
+};
+
+export type AttendanceBoardCounts = AttendanceCounts & {
+  late: number;
+  earlyLeave: number;
+  ot: number;
+};
+
+export type AttendanceBoard = {
+  today: string;
+  from: string;
+  to: string;
+  search: string;
+  shiftFilter: string;
+  shifts: Array<{ id: string; name: string }>;
+  rows: AttendancePersonRow[];
+  counts: AttendanceBoardCounts;
+  companyHolidayName: string | null;
+};
+
+export type AttendanceHistoryDay = {
+  workDate: string;
+  present: number;
+  absent: number;
+  leave: number;
+};
+
+export type ClockMenuState = {
+  action: "hidden" | "present" | "signOff" | "signedOff" | "unavailable";
+  shiftName: string | null;
+  message: string | null;
+};
+
+export type AttendanceDayRecord = {
+  userId: string;
+  workDate: string;
+  status: AttendanceStatus;
+  firstLoginAt: Date | null;
+  clockInAt: Date | null;
+  signOffAt: Date | null;
+};
+
+export async function getAttendanceBoard(
+  db: Db,
+  input: {
+    workDate?: string;
+    from?: string;
+    to?: string;
+    search?: string;
+    shiftFilter?: string;
+    now?: Date;
+  },
+): Promise<AttendanceBoard> {
+  const today = calendarDateInTimeZone(input.now ?? new Date());
+  const singleDay = input.workDate?.trim()
+    ? parseDateKey(input.workDate)
+    : today;
+  const from = input.from?.trim() ? parseDateKey(input.from) : singleDay;
+  const to = input.to?.trim() ? parseDateKey(input.to) : singleDay;
+  if (to.getTime() < from.getTime()) {
+    throw new Error(ATTENDANCE_ERRORS.INVALID_RANGE);
+  }
+  const days = eachDayInclusive(from, to);
+  if (days.length > ATTENDANCE_RANGE_MAX_DAYS) {
+    throw new Error(ATTENDANCE_ERRORS.RANGE_TOO_LONG);
+  }
+  const search = input.search?.trim() ?? "";
+  const shiftFilter = input.shiftFilter?.trim() || "all";
+  const people = await db.user.findMany({
+    where: { accountStatus: "ACTIVE", role: "CS_EXECUTIVE" },
+    select: { id: true, name: true, employeeId: true, role: true },
+    orderBy: [{ name: "asc" }, { employeeId: "asc" }],
+  });
+  const [slots, leaves, saved, shifts, companyHolidays] = await Promise.all([
+    db.rosterSlot.findMany({
+      where: { workDate: { gte: from, lte: to } },
+      select: {
+        userId: true,
+        workDate: true,
+        shiftId: true,
+        shift: { select: { name: true, startTime: true, endTime: true } },
+      },
+    }),
+    db.leaveRequest.findMany({
+      where: {
+        status: "APPROVED",
+        startDate: { lte: to },
+        endDate: { gte: from },
+      },
+      select: { userId: true, startDate: true, endDate: true },
+    }),
+    db.attendanceDay.findMany({
+      where: { workDate: { gte: from, lte: to } },
+    }),
+    listShifts(db),
+    db.companyHoliday.findMany({
+      where: { date: { gte: from, lte: to } },
+      select: { date: true, name: true },
+    }),
+  ]);
+  const holidayNameByDate = new Map(
+    companyHolidays.map((holiday) => [dateKey(holiday.date), holiday.name]),
+  );
+  const slotByUserDate = new Map(
+    slots.map((slot) => [
+      `${slot.userId}:${dateKey(slot.workDate)}`,
+      {
+        shiftId: slot.shiftId,
+        shiftName: slot.shift.name,
+        startTime: slot.shift.startTime,
+        endTime: slot.shift.endTime,
+      } satisfies SlotClock,
+    ]),
+  );
+  const savedByUserDate = new Map(
+    saved.map((row) => [`${row.userId}:${dateKey(row.workDate)}`, row]),
+  );
+  const missing: Array<{
+    userId: string;
+    workDate: Date;
+    status: AttendanceStatus;
+  }> = [];
+  const rows: AttendancePersonRow[] = [];
+
+  for (const day of days) {
+    const dayKey = dateKey(day);
+    if (holidayNameByDate.has(dayKey)) {
+      continue;
+    }
+    for (const person of people) {
+      const key = `${person.id}:${dayKey}`;
+      const slot = slotByUserDate.get(key);
+      const hasApprovedLeave = leaves.some(
+        (request) =>
+          request.userId === person.id &&
+          request.startDate.getTime() <= day.getTime() &&
+          request.endDate.getTime() >= day.getTime(),
+      );
+      const suggestedStatus = suggestAttendanceStatus({
+        hasApprovedLeave,
+        isRostered: Boolean(slot),
+      });
+      if (!suggestedStatus) {
+        continue;
+      }
+      const existing = savedByUserDate.get(key);
+      if (!existing) {
+        missing.push({
+          userId: person.id,
+          workDate: day,
+          status: suggestedStatus,
+        });
+      }
+      const status = existing?.status ?? suggestedStatus;
+      if (
+        !matchesAttendanceSearch(person.name, person.employeeId, search) ||
+        !matchesShiftFilter(slot?.shiftId ?? null, shiftFilter)
+      ) {
+        continue;
+      }
+      const window = slot ? shiftWindow(day, slot.startTime, slot.endTime) : null;
+      rows.push({
+        userId: person.id,
+        name: person.name,
+        employeeId: person.employeeId,
+        role: person.role,
+        workDate: dayKey,
+        status,
+        source: existing?.source ?? "AUTO",
+        suggestedStatus,
+        isRostered: Boolean(slot),
+        hasApprovedLeave,
+        shiftId: slot?.shiftId ?? null,
+        shiftName: slot?.shiftName ?? null,
+        ...clockDisplay(existing ?? null, window, hasApprovedLeave),
+      });
+    }
+  }
+
+  if (missing.length > 0) {
+    await db.attendanceDay.createMany({
+      data: missing.map((row) => ({
+        userId: row.userId,
+        workDate: row.workDate,
+        status: row.status,
+        source: "AUTO",
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  const statusCounts = summarizeAttendance(rows.map((row) => row.status));
+  return {
+    today: dateKey(today),
+    from: dateKey(from),
+    to: dateKey(to),
+    search,
+    shiftFilter,
+    shifts: shifts.map((shift) => ({ id: shift.id, name: shift.name })),
+    rows,
+    counts: {
+      ...statusCounts,
+      late: rows.filter((row) => row.tags.some((tag) => tag.startsWith("Late ")))
+        .length,
+      earlyLeave: rows.filter((row) =>
+        row.tags.some((tag) => tag.startsWith("Left early ")),
+      ).length,
+      ot: 0,
+    },
+    companyHolidayName:
+      from.getTime() === to.getTime()
+        ? holidayNameByDate.get(dateKey(from)) ?? null
+        : null,
+  };
+}
+
+export async function listAttendanceHistory(
+  db: Db,
+  input: { now?: Date; days?: number } = {},
+): Promise<AttendanceHistoryDay[]> {
+  const today = calendarDateInTimeZone(input.now ?? new Date());
+  const days = input.days ?? 14;
+  const start = addUtcDays(today, -(days - 1));
+  const rows = await db.attendanceDay.findMany({
+    where: { workDate: { gte: start, lt: today } },
+  });
+  const byDate = new Map<string, AttendanceHistoryDay>();
+  for (let cursor = start; cursor.getTime() < today.getTime(); cursor = addUtcDays(cursor, 1)) {
+    byDate.set(dateKey(cursor), {
+      workDate: dateKey(cursor),
+      present: 0,
+      absent: 0,
+      leave: 0,
+    });
+  }
+  for (const row of rows) {
+    const summary = byDate.get(dateKey(row.workDate));
+    if (!summary) {
+      continue;
+    }
+    if (row.status === "PRESENT") summary.present += 1;
+    if (row.status === "ABSENT") summary.absent += 1;
+    if (row.status === "LEAVE") summary.leave += 1;
+  }
+  return [...byDate.values()]
+    .reverse()
+    .filter((day) => day.present + day.absent + day.leave > 0);
+}
+
+export async function clockIn(
+  db: Db,
+  input: { actorId: string; now?: Date },
+): Promise<AttendanceDayRecord> {
+  const now = input.now ?? new Date();
+  const actor = await requireExecutive(db, input.actorId);
+  const open = await findOpenAttendance(db, actor.id);
+  if (open) {
+    throw new Error(ATTENDANCE_ERRORS.ALREADY_CLOCKED_IN);
+  }
+  const candidate = await resolveClockCandidate(db, actor.id, now);
+  if (candidate.kind === "leave") {
+    throw new Error(ATTENDANCE_ERRORS.ON_LEAVE);
+  }
+  if (candidate.kind === "outside") {
+    throw new Error(ATTENDANCE_ERRORS.OUTSIDE_SHIFT);
+  }
+  if (candidate.kind === "none") {
+    throw new Error(ATTENDANCE_ERRORS.NOT_ROSTERED);
+  }
+  const existing = await db.attendanceDay.findUnique({
+    where: {
+      userId_workDate: { userId: actor.id, workDate: candidate.workDate },
+    },
+  });
+  if (existing?.signOffAt) {
+    throw new Error(ATTENDANCE_ERRORS.ALREADY_SIGNED_OFF);
+  }
+  if (existing?.clockInAt) {
+    throw new Error(ATTENDANCE_ERRORS.ALREADY_CLOCKED_IN);
+  }
+  const row = existing
+    ? await db.attendanceDay.update({
+        where: { id: existing.id },
+        data: { status: "PRESENT", clockInAt: now, updatedById: actor.id },
+      })
+    : await db.attendanceDay.create({
+        data: {
+          userId: actor.id,
+          workDate: candidate.workDate,
+          status: "PRESENT",
+          source: "AUTO",
+          clockInAt: now,
+          updatedById: actor.id,
+        },
+      });
+  await db.auditLog.create({
+    data: {
+      actorId: actor.id,
+      targetId: actor.id,
+      action: "ATTENDANCE_CLOCK_IN",
+      details: { workDate: dateKey(candidate.workDate) },
+    },
+  });
+  return toDayRecord(row);
+}
+
+export async function signOff(
+  db: Db,
+  input: { actorId: string; now?: Date },
+): Promise<AttendanceDayRecord> {
+  const now = input.now ?? new Date();
+  const actor = await requireExecutive(db, input.actorId);
+  const latest = await db.attendanceDay.findFirst({
+    where: { userId: actor.id, clockInAt: { not: null } },
+    orderBy: { workDate: "desc" },
+  });
+  if (!latest) {
+    throw new Error(ATTENDANCE_ERRORS.NOT_CLOCKED_IN);
+  }
+  if (latest.signOffAt) {
+    throw new Error(ATTENDANCE_ERRORS.ALREADY_SIGNED_OFF);
+  }
+  const row = await db.attendanceDay.update({
+    where: { id: latest.id },
+    data: { signOffAt: now, updatedById: actor.id },
+  });
+  await db.auditLog.create({
+    data: {
+      actorId: actor.id,
+      targetId: actor.id,
+      action: "ATTENDANCE_SIGN_OFF",
+      details: { workDate: dateKey(latest.workDate) },
+    },
+  });
+  return toDayRecord(row);
+}
+
+export async function snapshotFirstAttendanceLogin(
+  db: Db,
+  input: { userId: string; at: Date },
+): Promise<void> {
+  const user = await db.user.findUnique({
+    where: { id: input.userId },
+    select: { id: true, role: true },
+  });
+  if (!user || user.role !== "CS_EXECUTIVE") {
+    return;
+  }
+  const candidate = await resolveClockCandidate(db, user.id, input.at);
+  if (candidate.kind !== "present") {
+    return;
+  }
+  const existing = await db.attendanceDay.findUnique({
+    where: {
+      userId_workDate: { userId: user.id, workDate: candidate.workDate },
+    },
+  });
+  if (existing?.firstLoginAt) {
+    return;
+  }
+  if (existing) {
+    await db.attendanceDay.update({
+      where: { id: existing.id },
+      data: { firstLoginAt: input.at },
+    });
+    return;
+  }
+  await db.attendanceDay.create({
+    data: {
+      userId: user.id,
+      workDate: candidate.workDate,
+      status: "ABSENT",
+      source: "AUTO",
+      firstLoginAt: input.at,
+    },
+  });
+}
+
+export async function getClockMenuState(
+  db: Db,
+  input: { userId: string; now?: Date },
+): Promise<ClockMenuState> {
+  const user = await db.user.findUnique({
+    where: { id: input.userId },
+    select: { id: true, role: true },
+  });
+  if (!user || user.role !== "CS_EXECUTIVE") {
+    return { action: "hidden", shiftName: null, message: null };
+  }
+  const now = input.now ?? new Date();
+  const open = await findOpenAttendance(db, user.id);
+  if (open) {
+    return {
+      action: "signOff",
+      shiftName: null,
+      message: null,
+    };
+  }
+  const candidate = await resolveClockCandidate(db, user.id, now);
+  if (candidate.kind === "present") {
+    const existing = await db.attendanceDay.findUnique({
+      where: {
+        userId_workDate: { userId: user.id, workDate: candidate.workDate },
+      },
+    });
+    if (existing?.signOffAt) {
+      return {
+        action: "signedOff",
+        shiftName: candidate.shiftName,
+        message: "Signed off",
+      };
+    }
+    return {
+      action: "present",
+      shiftName: candidate.shiftName,
+      message: null,
+    };
+  }
+  return {
+    action: "unavailable",
+    shiftName: null,
+    message: "No shift to clock in.",
+  };
+}
+
+function clockDisplay(
+  existing: {
+    firstLoginAt: Date | null;
+    clockInAt: Date | null;
+    signOffAt: Date | null;
+  } | null,
+  window: ShiftWindow | null,
+  hasApprovedLeave: boolean,
+): Pick<
+  AttendancePersonRow,
+  "loginAt" | "signOffAt" | "lateAt" | "leftEarlyAt" | "working" | "tags"
+> {
+  const clockInAt = existing?.clockInAt ?? null;
+  const signedOffAt = existing?.signOffAt ?? null;
+  const tags = window
+    ? attendanceTags({
+        clockInAt,
+        signOffAt: signedOffAt,
+        hasApprovedLeave,
+        window,
+      })
+    : hasApprovedLeave
+      ? ["On leave"]
+      : [];
+  return {
+    loginAt: existing?.firstLoginAt ? formatClockTime(existing.firstLoginAt) : null,
+    signOffAt: signedOffAt ? formatClockTime(signedOffAt) : null,
+    lateAt:
+      window && clockInAt && isLate(clockInAt, window)
+        ? formatClockTime(clockInAt)
+        : null,
+    leftEarlyAt:
+      window && signedOffAt && isLeftEarly(signedOffAt, window)
+        ? formatClockTime(signedOffAt)
+        : null,
+    working:
+      clockInAt && signedOffAt
+        ? formatDurationMinutes(workingMinutes(clockInAt, signedOffAt))
+        : null,
+    tags,
+  };
+}
+
+async function requireExecutive(db: Db, actorId: string) {
+  const actor = await db.user.findUnique({
+    where: { id: actorId },
+    select: { id: true, role: true },
+  });
+  if (!actor || actor.role !== "CS_EXECUTIVE") {
+    throw new Error(ATTENDANCE_ERRORS.NOT_EXECUTIVE);
+  }
+  return actor;
+}
+
+async function findOpenAttendance(db: Db, userId: string) {
+  return db.attendanceDay.findFirst({
+    where: { userId, clockInAt: { not: null }, signOffAt: null },
+    orderBy: { workDate: "desc" },
+  });
+}
+
+type ClockCandidate =
+  | { kind: "present"; workDate: Date; shiftName: string; window: ShiftWindow }
+  | { kind: "leave" }
+  | { kind: "outside" }
+  | { kind: "none" };
+
+async function resolveClockCandidate(
+  db: Db,
+  userId: string,
+  now: Date,
+): Promise<ClockCandidate> {
+  const today = calendarDateInTimeZone(now);
+  const from = addUtcDays(today, -1);
+  const slots = await db.rosterSlot.findMany({
+    where: { userId, workDate: { gte: from, lte: today } },
+    select: {
+      workDate: true,
+      shift: { select: { name: true, startTime: true, endTime: true } },
+    },
+  });
+  if (slots.length === 0) {
+    return { kind: "none" };
+  }
+  const holidays = await db.companyHoliday.findMany({
+    where: { date: { gte: from, lte: today } },
+    select: { date: true },
+  });
+  const holidayKeys = new Set(holidays.map((holiday) => dateKey(holiday.date)));
+  const leaves = await db.leaveRequest.findMany({
+    where: {
+      userId,
+      status: "APPROVED",
+      startDate: { lte: today },
+      endDate: { gte: from },
+    },
+    select: { startDate: true, endDate: true },
+  });
+  const inWindow: Array<{
+    workDate: Date;
+    shiftName: string;
+    window: ShiftWindow;
+    inProgress: boolean;
+  }> = [];
+  let sawOutside = false;
+  let sawLeave = false;
+  for (const slot of slots) {
+    if (holidayKeys.has(dateKey(slot.workDate))) {
+      continue;
+    }
+    const onLeave = leaves.some(
+      (request) =>
+        request.startDate.getTime() <= slot.workDate.getTime() &&
+        request.endDate.getTime() >= slot.workDate.getTime(),
+    );
+    const window = shiftWindow(
+      slot.workDate,
+      slot.shift.startTime,
+      slot.shift.endTime,
+    );
+    if (onLeave && isWithinPresentWindow(now, window)) {
+      sawLeave = true;
+      continue;
+    }
+    if (isWithinPresentWindow(now, window)) {
+      inWindow.push({
+        workDate: slot.workDate,
+        shiftName: slot.shift.name,
+        window,
+        inProgress: now.getTime() >= window.start.getTime(),
+      });
+      continue;
+    }
+    sawOutside = true;
+  }
+  if (inWindow.length > 0) {
+    inWindow.sort((left, right) => Number(right.inProgress) - Number(left.inProgress));
+    const chosen = inWindow[0];
+    if (!chosen) {
+      return { kind: "none" };
+    }
+    return {
+      kind: "present",
+      workDate: chosen.workDate,
+      shiftName: chosen.shiftName,
+      window: chosen.window,
+    };
+  }
+  if (sawLeave) {
+    return { kind: "leave" };
+  }
+  if (sawOutside) {
+    return { kind: "outside" };
+  }
+  return { kind: "none" };
+}
+
+function toDayRecord(row: {
+  userId: string;
+  workDate: Date;
+  status: AttendanceStatus;
+  firstLoginAt: Date | null;
+  clockInAt: Date | null;
+  signOffAt: Date | null;
+}): AttendanceDayRecord {
+  return {
+    userId: row.userId,
+    workDate: dateKey(row.workDate),
+    status: row.status,
+    firstLoginAt: row.firstLoginAt,
+    clockInAt: row.clockInAt,
+    signOffAt: row.signOffAt,
+  };
+}

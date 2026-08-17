@@ -1,0 +1,8 @@
+# Copy to the office Cloudflare Tunnel host. Do not commit the real token.
+tunnel: replace-with-tunnel-id
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  - hostname: csops.example.com
+    service: http://app:3000
+  - service: http_status:404
