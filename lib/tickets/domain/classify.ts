@@ -22,8 +22,18 @@ function combinedText(input: ClassifyInboundInput): string {
 }
 
 function hasFileHostUrl(text: string): boolean {
-  const lower = text.toLowerCase();
-  return FILE_LINK_HOSTS.some((host) => lower.includes(host));
+  const urls = text.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
+
+  return urls.some((candidate) => {
+    try {
+      const hostname = new URL(candidate).hostname.toLowerCase();
+      return FILE_LINK_HOSTS.some(
+        (host) => hostname === host || hostname.endsWith(`.${host}`),
+      );
+    } catch {
+      return false;
+    }
+  });
 }
 
 function isOooOrBounce(input: ClassifyInboundInput): boolean {
@@ -65,12 +75,22 @@ function hasMondayItemPayload(input: ClassifyInboundInput): boolean {
   return text.includes("assigned") && text.includes("item");
 }
 
-function isMarketingNoreply(fromAddress: string): boolean {
-  const from = fromAddress.toLowerCase();
-  return (
+function isMarketingNoreply(input: ClassifyInboundInput): boolean {
+  const from = input.fromAddress.toLowerCase();
+  const isNoreply =
     from.includes("noreply") ||
     from.includes("no-reply") ||
-    from.includes("no_reply")
+    from.includes("no_reply");
+  if (!isNoreply) {
+    return false;
+  }
+
+  const text = combinedText(input).toLowerCase();
+  return (
+    text.includes("unsubscribe") ||
+    text.includes("newsletter") ||
+    text.includes("promotional") ||
+    text.includes("special offer")
   );
 }
 
@@ -99,7 +119,7 @@ function isNonActionableSystemNotification(
   ) {
     return true;
   }
-  if (isMarketingNoreply(input.fromAddress)) {
+  if (isMarketingNoreply(input)) {
     return true;
   }
 

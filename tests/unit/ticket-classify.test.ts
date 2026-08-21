@@ -54,6 +54,36 @@ describe("classifyInboundEmail", () => {
     });
   });
 
+  it("keeps operational mail from a noreply sender actionable", () => {
+    expect(
+      classifyInboundEmail({
+        ...client,
+        fromAddress: "noreply@vendor.example",
+        subject: "Production schedule updated",
+        textBody: "The overnight production window now starts at 11 PM.",
+      }),
+    ).toEqual({
+      category: "COMMUNICATION",
+      intakeChannel: "EMAIL",
+      actionable: true,
+    });
+  });
+
+  it("does not treat a plain Dropbox mention as a file-host URL", () => {
+    expect(
+      classifyInboundEmail({
+        ...client,
+        fromAddress: "noreply@marketing.example",
+        subject: "Special storage offer",
+        textBody: "Dropbox.com is unavailable on your plan. Unsubscribe anytime.",
+      }),
+    ).toEqual({
+      category: "SYSTEM_NOTIFICATION",
+      intakeChannel: "EMAIL",
+      actionable: false,
+    });
+  });
+
   it("classifies portal mailbox as NEW_ORDER PORTAL", () => {
     expect(
       classifyInboundEmail({
