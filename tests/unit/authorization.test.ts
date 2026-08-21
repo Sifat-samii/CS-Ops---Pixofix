@@ -88,6 +88,7 @@ describe("role route matrix and navigation", () => {
   it("enforces the complete protected route matrix", () => {
     const shared = [
       "/workspace/support-desk",
+      "/workspace/messages",
       "/workspace/tickets",
       "/workspace/files",
       "/roster",
@@ -138,6 +139,7 @@ describe("role route matrix and navigation", () => {
 
     expect(adminLabels).toEqual([
       "Support Desk",
+      "Messages",
       "Upload/Download",
       "Current Roster",
       "Roster History",
@@ -154,6 +156,7 @@ describe("role route matrix and navigation", () => {
     ]);
     expect(executiveLabels).toEqual([
       "Support Desk",
+      "Messages",
       "Upload/Download",
       "Clients",
       "Current Roster",

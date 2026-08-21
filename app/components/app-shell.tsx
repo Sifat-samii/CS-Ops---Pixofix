@@ -15,6 +15,7 @@ import {
   ListChecks,
   Menu,
   Megaphone,
+  MessageSquare,
   Palmtree,
   Search,
   Shield,
@@ -44,6 +45,7 @@ import { ClientTimeZones } from "./client-time-zones";
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/workspace/support-desk": LayoutDashboard,
+  "/workspace/messages": MessageSquare,
   "/workspace/assignment": UserPlus,
   "/workspace/assigned-task": ListChecks,
   "/workspace/tickets": Ticket,

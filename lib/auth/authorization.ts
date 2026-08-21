@@ -15,6 +15,7 @@ const BOTH_ROLES: readonly AppRole[] = ["ADMIN", "CS_EXECUTIVE"];
 
 const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
   "/workspace/support-desk": BOTH_ROLES,
+  "/workspace/messages": BOTH_ROLES,
   "/workspace/tickets": BOTH_ROLES,
   "/workspace/files": BOTH_ROLES,
   "/workspace/assignment": ["ADMIN"],
@@ -34,6 +35,7 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
 
 const SHARED_WORKSPACE: NavigationItem[] = [
   { href: "/workspace/support-desk", label: "Support Desk" },
+  { href: "/workspace/messages", label: "Messages" },
   { href: "/workspace/files", label: "Upload/Download" },
 ];
 
