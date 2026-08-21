@@ -57,6 +57,7 @@ model User {
   overtimeEntries        OvertimeEntry[]    @relation("OvertimeSubject")
   createdOvertime        OvertimeEntry[]    @relation("OvertimeCreator")
   reviewedOvertime       OvertimeEntry[]    @relation("OvertimeReviewer")
+  ticketPresence         TicketPresence[]
 }
 
 enum RosterWeekStatus {
@@ -297,6 +298,38 @@ enum TicketPriority {
 enum TicketMessageDirection {
   INBOUND
   OUTBOUND
+  INTERNAL
+}
+
+enum TicketCategory {
+  NEW_ORDER
+  REVISION
+  APPROVAL
+  FEEDBACK
+  COMMUNICATION
+  SYSTEM_NOTIFICATION
+  OOO_BOUNCE
+}
+
+enum IntakeChannel {
+  EMAIL
+  PORTAL
+  EXTERNAL_LINK
+}
+
+enum FileLinkProvider {
+  DROPBOX
+  DRIVE
+  WETRANSFER
+  CANTO
+  FILECAMP
+  FRAME_IO
+  OTHER
+}
+
+enum TicketPresenceState {
+  VIEWING
+  REPLYING
 }
 
 enum AttachmentScanStatus {
@@ -320,10 +353,11 @@ model EmailMailbox {
   googleUserId String
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
-  tickets      Ticket[]
-  events       EmailEvent[]
-  cursor       EmailSyncCursor?
-  attachments  Attachment[]
+  tickets        Ticket[]
+  events         EmailEvent[]
+  cursor         EmailSyncCursor?
+  attachments    Attachment[]
+  replyTemplates ReplyTemplate[]
 }
 
 model EmailSyncCursor {
@@ -373,10 +407,18 @@ model Ticket {
   resolvedAt          DateTime?
   slaPausedAt         DateTime?
   slaPausedMs         Int                @default(0)
+  category            TicketCategory     @default(COMMUNICATION)
+  intakeChannel       IntakeChannel      @default(EMAIL)
+  actionable          Boolean            @default(true)
+  projectReference    String?
+  clientDueAt         DateTime?
+  clientDueLabel      String?
+  clientId            String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   mailbox             EmailMailbox       @relation(fields: [mailboxId], references: [id], onDelete: Restrict)
   slaPolicy           SlaPolicy          @relation(fields: [slaPolicyId], references: [id], onDelete: Restrict)
+  client              Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
   assignment          TicketAssignment?
   messages            TicketMessage[]
   statusEvents        TicketStatusEvent[]
@@ -384,10 +426,17 @@ model Ticket {
   attachments         Attachment[]
   notifications       Notification[]
   aiInsights          AiInsight[]
+  fileLinks           TicketFileLink[]
+  presence            TicketPresence[]
 
   @@unique([mailboxId, gmailThreadId])
   @@index([status, priority])
   @@index([customerEmail])
+  @@index([mailboxId])
+  @@index([category])
+  @@index([actionable])
+  @@index([projectReference])
+  @@index([status])
 }
 
 model TicketAssignment {
@@ -517,6 +566,7 @@ model Client {
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   contacts     ClientContact[]
+  tickets      Ticket[]
 
   @@index([country])
   @@index([houseAccount])
@@ -535,4 +585,41 @@ model ClientContact {
 
   @@index([clientId])
   @@index([email])
+}
+
+model TicketFileLink {
+  id        String           @id @default(cuid())
+  ticketId  String
+  url       String
+  host      String
+  provider  FileLinkProvider
+  createdAt DateTime         @default(now())
+  ticket    Ticket           @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+}
+
+model ReplyTemplate {
+  id        String        @id @default(cuid())
+  title     String
+  body      String
+  mailboxId String?
+  sortOrder Int           @default(0)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  mailbox   EmailMailbox? @relation(fields: [mailboxId], references: [id], onDelete: SetNull)
+
+  @@index([mailboxId, sortOrder])
+}
+
+model TicketPresence {
+  id        String              @id @default(cuid())
+  ticketId  String
+  userId    String
+  state     TicketPresenceState
+  updatedAt DateTime            @updatedAt
+  ticket    Ticket              @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, userId])
 }
