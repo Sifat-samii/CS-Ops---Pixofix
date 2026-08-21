@@ -24,16 +24,29 @@ export function parseMentions(input: {
       continue;
     }
 
-    const needle = token.toLowerCase();
-    const byName = input.members.filter(
-      (member) => member.name.toLowerCase() === needle,
-    );
-    if (byName.length === 1) {
-      pushUnique(userIds, seen, byName[0].id);
+    const slug = mentionSlug(token);
+    const bySlug = input.members.filter((member) => mentionSlug(member.name) === slug);
+    if (bySlug.length === 1) {
+      pushUnique(userIds, seen, bySlug[0].id);
+      continue;
+    }
+
+    const first = token.toLowerCase();
+    const byFirst = input.members.filter((member) => firstWord(member.name) === first);
+    if (byFirst.length === 1) {
+      pushUnique(userIds, seen, byFirst[0].id);
     }
   }
 
   return { mentionAll, userIds };
+}
+
+function mentionSlug(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s_]+/g, "-");
+}
+
+function firstWord(name: string): string {
+  return name.trim().split(/[\s_]+/)[0]?.toLowerCase() ?? "";
 }
 
 function pushUnique(userIds: string[], seen: Set<string>, userId: string) {

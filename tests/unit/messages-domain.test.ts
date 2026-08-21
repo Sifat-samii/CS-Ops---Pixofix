@@ -36,6 +36,23 @@ describe("mentions", () => {
     const parsed = parseMentions({ body: "see @2061 and @nobody", members, allowAll: false });
     expect(parsed.userIds).toEqual(["u2"]);
   });
+  it("matches hyphenated unique names", () => {
+    const parsed = parseMentions({ body: "ping @Ada-Admin", members, allowAll: false });
+    expect(parsed.userIds).toEqual(["u1"]);
+  });
+  it("matches unique first names", () => {
+    const parsed = parseMentions({ body: "ping @Ada", members, allowAll: false });
+    expect(parsed.userIds).toEqual(["u1"]);
+  });
+  it("skips ambiguous first names", () => {
+    const withTwoAdas = [...members, { id: "u3", name: "Ada Other", employeeId: "3001" }];
+    const parsed = parseMentions({
+      body: "ping @Ada and @nobody",
+      members: withTwoAdas,
+      allowAll: false,
+    });
+    expect(parsed.userIds).toEqual([]);
+  });
 });
 
 describe("unread", () => {
