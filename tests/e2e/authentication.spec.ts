@@ -23,16 +23,19 @@ test("Admin can open Assignment while Executive is denied", async ({ page }) => 
   ).toBeVisible();
   await expect(page.getByRole("banner").getByText("9001", { exact: true })).toBeVisible();
   await page.goto("/workspace/assignment");
-  await expect(page.getByRole("heading", { name: "Assignment" })).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?view=unassigned/);
+  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Unassigned" })).toBeVisible();
   await logout(page);
 
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
   await page.goto("/workspace/assignment");
   await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden$/);
   await expect(page.getByRole("link", { name: "Assignment" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Unassigned" })).toHaveCount(0);
 });
 
-test("Executive sees Assigned Task navigation", async ({ page }) => {
+test("Executive Support Desk has no Assignment navigation", async ({ page }) => {
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
   await expect(
     page.getByRole("banner").getByText("E2E Executive", { exact: true }),
@@ -41,8 +44,10 @@ test("Executive sees Assigned Task navigation", async ({ page }) => {
     page.getByRole("banner").getByText("CS Executive", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("banner").getByText("9002", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Assigned Task" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Assigned Task" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Assignment" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Ticket Management" })).toHaveCount(0);
 });
 
 test("logout invalidates the authenticated session", async ({ page }) => {

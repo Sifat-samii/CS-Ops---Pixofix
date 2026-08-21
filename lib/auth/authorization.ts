@@ -34,10 +34,6 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
 
 const SHARED_WORKSPACE: NavigationItem[] = [
   { href: "/workspace/support-desk", label: "Support Desk" },
-];
-
-const SHARED_WORKSPACE_END: NavigationItem[] = [
-  { href: "/workspace/tickets", label: "Ticket Management" },
   { href: "/workspace/files", label: "Upload/Download" },
 ];
 
@@ -62,11 +58,7 @@ const ADMIN_ROSTER_NAV: NavigationItem = {
 const ADMIN_NAVIGATION: NavigationGroup[] = [
   {
     label: "Workspace",
-    items: [
-      ...SHARED_WORKSPACE,
-      { href: "/workspace/assignment", label: "Assignment" },
-      ...SHARED_WORKSPACE_END,
-    ],
+    items: [...SHARED_WORKSPACE],
   },
   {
     label: "Operations",
@@ -106,12 +98,7 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
 const EXECUTIVE_NAVIGATION: NavigationGroup[] = [
   {
     label: "Workspace",
-    items: [
-      ...SHARED_WORKSPACE,
-      { href: "/workspace/assigned-task", label: "Assigned Task" },
-      ...SHARED_WORKSPACE_END,
-      { href: "/clients", label: "Clients" },
-    ],
+    items: [...SHARED_WORKSPACE, { href: "/clients", label: "Clients" }],
   },
   {
     label: "My work",

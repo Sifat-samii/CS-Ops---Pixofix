@@ -398,12 +398,11 @@ const ticketListInclude = {
   mailbox: true,
 } satisfies Prisma.TicketInclude;
 
-export async function listTicketsForUser(
-  prisma: PrismaClient,
+export function buildTicketListWhere(
   actor: TicketActor,
-  filter: TicketListFilter = {},
-) {
-  const take = Math.min(Math.max(filter.take ?? 50, 1), 50);
+  filter: TicketListFilter,
+  cursorTicket?: { id: string; createdAt: Date } | null,
+): Prisma.TicketWhereInput {
   const actionable = filter.actionable ?? true;
   const view = actor.role === "CS_EXECUTIVE" ? "mine" : (filter.view ?? "all");
   const assignmentFilter =
@@ -412,13 +411,6 @@ export async function listTicketsForUser(
       : view === "unassigned"
         ? { assignment: null }
         : {};
-
-  const cursorTicket = filter.cursor
-    ? await prisma.ticket.findUnique({
-        where: { id: filter.cursor },
-        select: { id: true, createdAt: true },
-      })
-    : null;
 
   const extraFilters: Prisma.TicketWhereInput[] = [];
   if (filter.search) {
@@ -449,15 +441,31 @@ export async function listTicketsForUser(
     });
   }
 
+  return {
+    status: filter.status,
+    mailboxId: filter.mailboxId,
+    actionable,
+    category: filter.category,
+    ...assignmentFilter,
+    AND: extraFilters.length > 0 ? extraFilters : undefined,
+  };
+}
+
+export async function listTicketsForUser(
+  prisma: PrismaClient,
+  actor: TicketActor,
+  filter: TicketListFilter = {},
+) {
+  const take = Math.min(Math.max(filter.take ?? 50, 1), 50);
+  const cursorTicket = filter.cursor
+    ? await prisma.ticket.findUnique({
+        where: { id: filter.cursor },
+        select: { id: true, createdAt: true },
+      })
+    : null;
+
   const rows = await prisma.ticket.findMany({
-    where: {
-      status: filter.status,
-      mailboxId: filter.mailboxId,
-      actionable,
-      category: filter.category,
-      ...assignmentFilter,
-      AND: extraFilters.length > 0 ? extraFilters : undefined,
-    },
+    where: buildTicketListWhere(actor, filter, cursorTicket),
     include: ticketListInclude,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: take + 1,

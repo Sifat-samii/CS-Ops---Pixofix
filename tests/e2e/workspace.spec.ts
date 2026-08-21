@@ -37,8 +37,12 @@ test("Admin sees email-created tickets and can assign one", async ({ page }) => 
   await expect(page.getByText("Invoice copy")).toBeVisible();
   await expect(page.getByText("Printer jam")).toBeVisible();
 
+  await expect(page.getByRole("link", { name: "Client mail" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Portal mail" })).toBeVisible();
+
   await page.goto("/workspace/assignment");
-  await expect(page.getByRole("heading", { name: "Assignment" })).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?view=unassigned/);
+  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
   await expect(page.getByText("Printer jam")).toBeVisible();
   const printerCard = page.locator("li").filter({ hasText: "Printer jam" });
   await printerCard.locator("select[name='assigneeId']").selectOption({

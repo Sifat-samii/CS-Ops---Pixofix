@@ -138,8 +138,6 @@ describe("role route matrix and navigation", () => {
 
     expect(adminLabels).toEqual([
       "Support Desk",
-      "Assignment",
-      "Ticket Management",
       "Upload/Download",
       "Current Roster",
       "Roster History",
@@ -156,8 +154,6 @@ describe("role route matrix and navigation", () => {
     ]);
     expect(executiveLabels).toEqual([
       "Support Desk",
-      "Assigned Task",
-      "Ticket Management",
       "Upload/Download",
       "Clients",
       "Current Roster",
