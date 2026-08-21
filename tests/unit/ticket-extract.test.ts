@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+
+import { extractFileLinks } from "../../lib/tickets/domain/extract-assets";
+import { extractClientDue } from "../../lib/tickets/domain/extract-due";
+import { extractProjectReference } from "../../lib/tickets/domain/extract-reference";
+
+describe("extractFileLinks", () => {
+  it("extracts Dropbox and Frame.io links with providers", () => {
+    const links = extractFileLinks(
+      "files https://www.dropbox.com/s/abc/pack.zip and https://app.frame.io/reviews/xyz",
+    );
+    expect(links.map((l) => l.provider).sort()).toEqual(["DROPBOX", "FRAME_IO"]);
+  });
+});
+
+describe("extractProjectReference", () => {
+  it("reads Pixofix Ref and Order tokens", () => {
+    expect(extractProjectReference("YETI", "Pixofix Ref: 30554")).toBe("30554");
+    expect(extractProjectReference("Order: 25033 ready", "")).toBe("25033");
+  });
+});
+
+describe("extractClientDue", () => {
+  it("parses an explicit PST due date and keeps unlabeled local times as labels only", () => {
+    const sentAt = new Date("2026-08-01T00:00:00.000Z");
+    const parsed = extractClientDue("Due Date: 8/21 by 12 PM PST", sentAt);
+    expect(parsed.clientDueAt).toBeInstanceOf(Date);
+    expect(parsed.clientDueAt?.toISOString()).toContain("2026-08-21");
+    const labeled = extractClientDue("please deliver by tomorrow at 9 AM", sentAt);
+    expect(labeled.clientDueAt).toBeNull();
+    expect(labeled.clientDueLabel).toMatch(/9 AM/i);
+  });
+});
