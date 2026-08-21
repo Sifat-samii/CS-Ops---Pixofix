@@ -21,13 +21,25 @@ describe("extractProjectReference", () => {
 });
 
 describe("extractClientDue", () => {
-  it("parses an explicit PST due date and keeps unlabeled local times as labels only", () => {
+  it("parses an explicit PST due date", () => {
     const sentAt = new Date("2026-08-01T00:00:00.000Z");
     const parsed = extractClientDue("Due Date: 8/21 by 12 PM PST", sentAt);
     expect(parsed.clientDueAt).toBeInstanceOf(Date);
     expect(parsed.clientDueAt?.toISOString()).toContain("2026-08-21");
+  });
+
+  it("keeps the raw due phrase as the label when timezone is missing", () => {
+    const sentAt = new Date("2026-08-01T00:00:00.000Z");
     const labeled = extractClientDue("please deliver by tomorrow at 9 AM", sentAt);
     expect(labeled.clientDueAt).toBeNull();
-    expect(labeled.clientDueLabel).toMatch(/9 AM/i);
+    expect(labeled.clientDueLabel).toBe("please deliver by tomorrow at 9 AM");
+  });
+
+  it("ignores unrelated meeting times", () => {
+    const sentAt = new Date("2026-08-01T00:00:00.000Z");
+    expect(extractClientDue("Meeting at 9 AM", sentAt)).toEqual({
+      clientDueAt: null,
+      clientDueLabel: null,
+    });
   });
 });

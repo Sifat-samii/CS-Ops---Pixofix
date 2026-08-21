@@ -2,10 +2,10 @@ const EXPLICIT_TZ_PATTERN =
   /(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\s*(?:by\s+)?(\d{1,2})\s*(AM|PM)\s*(PST|PDT|EST|EDT|UTC|GMT)\b/i;
 
 const DUE_LABEL_PATTERN =
-  /\b(?:due\s*date|deliver\s*by|due\s*by|needed\s*by|please\s+deliver\s+by)[:\s]*([^.!?\n]+)/i;
+  /\b(?:please\s+deliver\s+by|due\s*date|deliver\s*by|due\s*by|needed\s*by|deadline)[:\s]*[^.!?\n]+/i;
 
 const DUE_CUE_PATTERN =
-  /\b(?:due\s*date|deliver\s*by|due\s*by|needed\s*by|please\s+deliver\s+by)\b|\b(?:tomorrow\s+)?at\s+\d{1,2}\s*(?:AM|PM)\b/i;
+  /\b(?:please\s+deliver\s+by|due\s*date|deliver\s*by|due\s*by|needed\s*by|deadline)\b/i;
 
 const TZ_OFFSET_HOURS: Record<string, number> = {
   PST: -8,
@@ -49,28 +49,29 @@ function parseExplicitDue(text: string, sentAt: Date): Date | null {
 
 function extractDueLabel(text: string): string | null {
   const dueMatch = DUE_LABEL_PATTERN.exec(text);
-  if (dueMatch?.[1]) {
-    return dueMatch[1].trim();
+  if (dueMatch?.[0]) {
+    return dueMatch[0].trim();
   }
 
-  const timeMatch = text.match(/[^.!?\n]*\d{1,2}\s*(?:AM|PM)[^.!?\n]*/i);
-  return timeMatch?.[0].trim() ?? null;
+  return null;
 }
 
 export function extractClientDue(
   text: string,
   sentAt: Date,
 ): { clientDueAt: Date | null; clientDueLabel: string | null } {
+  if (!DUE_CUE_PATTERN.test(text)) {
+    return { clientDueAt: null, clientDueLabel: null };
+  }
+
   const clientDueAt = parseExplicitDue(text, sentAt);
   if (clientDueAt) {
     return { clientDueAt, clientDueLabel: null };
   }
 
-  if (DUE_CUE_PATTERN.test(text)) {
-    const clientDueLabel = extractDueLabel(text);
-    if (clientDueLabel) {
-      return { clientDueAt: null, clientDueLabel };
-    }
+  const clientDueLabel = extractDueLabel(text);
+  if (clientDueLabel) {
+    return { clientDueAt: null, clientDueLabel };
   }
 
   return { clientDueAt: null, clientDueLabel: null };
