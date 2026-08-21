@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-17
 
-TUUO CS Ops runs on the office server. Cloudflare Tunnel is the only public ingress.
+TUUO CS Ops runs on the office server. Cloudflare Tunnel is the only public ingress. 99.9% availability is an operations SLO for this host, not an in-app dashboard.
 
 ## Topology
 

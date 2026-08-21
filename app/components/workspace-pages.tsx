@@ -11,11 +11,14 @@ import { TicketTable, type TicketRow } from "./ticket-table";
 import { PriorityBadge, StatusBadge } from "./ticket-table";
 import {
   AssignTicketForm,
+  InternalNoteForm,
   ReplyForm,
   StatusForm,
+  TriageForm,
 } from "./ticket-forms";
 import { AttachmentDownloadForm } from "./attachment-download";
 import { PageHeader } from "./page-header";
+import type { IntakeChannel, TicketCategory } from "../../lib/tickets/domain/category";
 import type { TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
 
@@ -157,8 +160,12 @@ export function AssignmentView({
 }
 
 export function TicketDetailView({
+  related,
+  templates,
   ticket,
 }: {
+  related: Array<{ id: string; number: string; subject: string }>;
+  templates: Array<{ id: string; title: string; body: string }>;
   ticket: {
     id: string;
     number: string;
@@ -166,6 +173,13 @@ export function TicketDetailView({
     customerEmail: string;
     status: TicketStatus;
     priority: TicketPriority;
+    category: TicketCategory;
+    intakeChannel: IntakeChannel;
+    actionable: boolean;
+    projectReference: string | null;
+    clientDueAt: Date | null;
+    clientDueLabel: string | null;
+    mailboxAddress: string;
     messages: Array<{
       id: string;
       direction: "INBOUND" | "OUTBOUND" | "INTERNAL";
@@ -179,6 +193,12 @@ export function TicketDetailView({
       fileName: string;
       scanStatus: string;
     }>;
+    fileLinks: Array<{
+      id: string;
+      url: string;
+      host: string;
+      provider: string;
+    }>;
     aiInsights: Array<{
       id: string;
       status: string;
@@ -188,6 +208,7 @@ export function TicketDetailView({
   };
 }) {
   const latestInsight = ticket.aiInsights[0];
+  const clientDueDanger = isClientDueSoon(ticket.clientDueAt);
   return (
     <section className="space-y-6">
       <PageHeader subtitle={ticket.subject} title={ticket.number} />
@@ -196,6 +217,9 @@ export function TicketDetailView({
         <PriorityBadge priority={ticket.priority} />
         <span className="text-sm text-muted">{ticket.customerEmail}</span>
       </div>
+      <p className="text-sm text-muted">
+        Replies send as {ticket.mailboxAddress}
+      </p>
       <div className="grid gap-5 xl:grid-cols-[1.4fr_0.8fr]">
         <div className="space-y-4 ui-panel p-4">
           <h2 className="text-sm font-semibold">Conversation</h2>
@@ -220,12 +244,71 @@ export function TicketDetailView({
               </article>
             ))
           )}
-          <ReplyForm ticketId={ticket.id} />
+          <ReplyForm templates={templates} ticketId={ticket.id} />
+          <InternalNoteForm ticketId={ticket.id} />
         </div>
         <div className="space-y-5">
           <div className="ui-panel p-4">
             <h2 className="mb-3 text-sm font-semibold">Status</h2>
             <StatusForm status={ticket.status} ticketId={ticket.id} />
+            <div className="mt-3 text-sm">
+              <p className="text-muted">Org SLA uses the ticket priority clock.</p>
+              <p className={clientDueDanger ? "text-danger" : "text-muted"}>
+                Client due:{" "}
+                {ticket.clientDueAt
+                  ? ticket.clientDueAt.toISOString()
+                  : (ticket.clientDueLabel ?? "Not set")}
+              </p>
+            </div>
+          </div>
+          <div className="ui-panel p-4">
+            <h2 className="mb-3 text-sm font-semibold">Triage</h2>
+            <TriageForm
+              actionable={ticket.actionable}
+              category={ticket.category}
+              clientDueLabel={ticket.clientDueLabel}
+              intakeChannel={ticket.intakeChannel}
+              projectReference={ticket.projectReference}
+              ticketId={ticket.id}
+            />
+          </div>
+          <div className="ui-panel p-4">
+            <h2 className="mb-3 text-sm font-semibold">Assets</h2>
+            {ticket.fileLinks.length === 0 ? (
+              <p className="text-sm text-muted">No file links on this ticket</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {ticket.fileLinks.map((link) => (
+                  <li key={link.id}>
+                    <a
+                      className="text-accent hover:underline"
+                      href={link.url}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      {link.provider} · {link.host}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="ui-panel p-4">
+            <h2 className="mb-3 text-sm font-semibold">Related tickets</h2>
+            {related.length === 0 ? (
+              <p className="text-sm text-muted">No related tickets.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {related.map((item) => (
+                  <li key={item.id}>
+                    <Link className="text-accent hover:underline" href={`/workspace/tickets/${item.id}`}>
+                      {item.number}
+                    </Link>
+                    <span className="text-muted"> · {item.subject}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <div className="ui-panel p-4">
             <h2 className="mb-3 text-sm font-semibold">AI suggestion</h2>
@@ -287,6 +370,13 @@ export function TicketDetailView({
       </div>
     </section>
   );
+}
+
+function isClientDueSoon(dueAt: Date | null): boolean {
+  if (!dueAt) {
+    return false;
+  }
+  return dueAt.getTime() <= new Date().getTime() + 2 * 60 * 60 * 1000;
 }
 
 function TicketFilters({

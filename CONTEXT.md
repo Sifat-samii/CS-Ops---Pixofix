@@ -1,6 +1,6 @@
 # TUUO CS Ops
 
-Last updated: 2026-08-17
+Last updated: 2026-08-21
 
 Customer-support operations for TUUO. Roles are `ADMIN` and `CS_EXECUTIVE`.
 
@@ -53,3 +53,23 @@ _Avoid_: Internal account, VIP
 **Customer** (ticket):
 The person who emailed the support mailbox. Stored as `customerEmail` on a ticket. Not a Client record.
 _Avoid_: Client
+
+**Client mail**:
+Mailbox `support@pixofix.com` (tests `support@pixofix.test`). Client communication and external order intake (Dropbox, Drive, and similar share links).
+_Avoid_: Calling this the only support inbox
+
+**Portal mail**:
+Mailbox `orderdatadesh@gmail.com` (tests `orderdata@pixofix.test`). Pixofix portal orders and internal mail about those orders.
+_Avoid_: Mixing portal senders into Client mail
+
+**Work / Noise**:
+Work is actionable tickets. Noise is auto-closed OOO, bounces, and empty receipts. Share/delivery mail is Work.
+_Avoid_: Auto-closing Dropbox share mail
+
+**Project reference**:
+Token from `Pixofix Ref:` / `Ref:` / `Order:` on a ticket. Related tickets share it. Not a merge of Gmail threads.
+_Avoid_: Combining two Gmail threads into one ticket
+
+**Internal note**:
+A ticket message that is never sent via Gmail.
+_Avoid_: Treating notes as customer replies

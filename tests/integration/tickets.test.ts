@@ -3,12 +3,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
 import {
+  addInternalNote,
   assignTicket,
   changeTicketStatus,
   ingestInboundEmail,
+  listRelatedTickets,
   listTicketsForUser,
   recordAgentReply,
+  updateTicketTriage,
 } from "../../lib/tickets/server/ticket-service";
+import { listReplyTemplates } from "../../lib/tickets/server/reply-templates";
 
 describe("ticket persistence and authorization", () => {
   let bridge: PGliteBridge;
@@ -362,6 +366,132 @@ describe("ticket persistence and authorization", () => {
     });
     expect(secondPage.rows).toHaveLength(1);
     expect(secondPage.nextCursor).toBeNull();
+  });
+
+  it("stores an internal note without creating an outbound Gmail message", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-note", "m-note"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+
+    await addInternalNote(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      body: "  Called the client  ",
+    });
+
+    const messages = await prisma.ticketMessage.findMany({
+      where: { ticketId: ticket.id },
+      orderBy: { sentAt: "asc" },
+    });
+    expect(messages.map((message) => message.direction)).toEqual([
+      "INBOUND",
+      "INTERNAL",
+    ]);
+    expect(messages[1]?.textBody).toBe("Called the client");
+    expect(messages[1]?.gmailMessageId.startsWith("internal:")).toBe(true);
+
+    const other = await createUser(prisma, "CS_EXECUTIVE", "1350");
+    await expect(
+      addInternalNote(prisma, {
+        ticketId: ticket.id,
+        actor: other,
+        body: "Should fail",
+      }),
+    ).rejects.toThrow(/not assigned/);
+  });
+
+  it("seeds four shared reply templates and links related tickets by project ref", async () => {
+    const mailbox = await createMailbox(prisma);
+    const first = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-ref-1", "m-ref-1", {
+        subject: "YETI pack",
+        textBody: "Pixofix Ref: 30554",
+      }),
+    );
+    const second = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-ref-2", "m-ref-2", {
+        subject: "YETI follow-up",
+        textBody: "Pixofix Ref: 30554",
+      }),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const templates = await listReplyTemplates(prisma, mailbox.id);
+    expect(templates.map((template) => template.title)).toEqual([
+      "Files received",
+      "Revision in progress",
+      "Awaiting approval",
+      "Files needed",
+    ]);
+
+    const related = await listRelatedTickets(prisma, {
+      ticketId: first.ticket.id,
+      actor: admin,
+    });
+    expect(related.map((ticket) => ticket.id)).toEqual([second.ticket.id]);
+  });
+
+  it("lets the assignee update triage and forbids another executive", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-triage", "m-triage"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const executive = await createUser(prisma, "CS_EXECUTIVE");
+    const other = await createUser(prisma, "CS_EXECUTIVE", "1351");
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+
+    const updated = await updateTicketTriage(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      category: "REVISION",
+      projectReference: "30554",
+    });
+    expect(updated.category).toBe("REVISION");
+    expect(updated.projectReference).toBe("30554");
+
+    await expect(
+      updateTicketTriage(prisma, {
+        ticketId: ticket.id,
+        actor: other,
+        category: "FEEDBACK",
+      }),
+    ).rejects.toThrow(/not assigned/);
+  });
+
+  it("matches a known Client contact email onto the ticket", async () => {
+    const mailbox = await createMailbox(prisma);
+    const client = await prisma.client.create({
+      data: {
+        internalName: "YETI",
+        contacts: {
+          create: {
+            email: "customer@example.com",
+            kind: "POC",
+          },
+        },
+      },
+    });
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-client", "m-client"),
+    );
+    expect(ticket.clientId).toBe(client.id);
   });
 });
 

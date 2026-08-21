@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { TicketDetailView } from "../../../../components/workspace-pages";
 import { requireUser } from "../../../../../lib/auth/guards";
 import { getPrismaClient } from "../../../../../lib/prisma";
-import { getTicketForUser } from "../../../../../lib/tickets/server/ticket-service";
+import { listReplyTemplates } from "../../../../../lib/tickets/server/reply-templates";
+import {
+  getTicketForUser,
+  listRelatedTickets,
+} from "../../../../../lib/tickets/server/ticket-service";
 
 export default async function TicketDetailPage({
   params,
@@ -12,16 +16,25 @@ export default async function TicketDetailPage({
 }) {
   const { ticketId } = await params;
   const user = await requireUser();
-  const ticket = await getTicketForUser(
-    getPrismaClient(),
-    ticketId,
-    user,
-  ).catch(() => null);
+  const prisma = getPrismaClient();
+  const ticket = await getTicketForUser(prisma, ticketId, user).catch(
+    () => null,
+  );
   if (!ticket) {
     notFound();
   }
+  const [related, templates] = await Promise.all([
+    listRelatedTickets(prisma, { ticketId, actor: user }),
+    listReplyTemplates(prisma, ticket.mailboxId),
+  ]);
   return (
     <TicketDetailView
+      related={related}
+      templates={templates.map((template) => ({
+        id: template.id,
+        title: template.title,
+        body: template.body,
+      }))}
       ticket={{
         id: ticket.id,
         number: ticket.number,
@@ -29,9 +42,17 @@ export default async function TicketDetailPage({
         customerEmail: ticket.customerEmail,
         status: ticket.status,
         priority: ticket.priority,
+        category: ticket.category,
+        intakeChannel: ticket.intakeChannel,
+        actionable: ticket.actionable,
+        projectReference: ticket.projectReference,
+        clientDueAt: ticket.clientDueAt,
+        clientDueLabel: ticket.clientDueLabel,
+        mailboxAddress: ticket.mailbox.address,
         messages: ticket.messages,
         statusEvents: ticket.statusEvents,
         attachments: ticket.attachments,
+        fileLinks: ticket.fileLinks,
         aiInsights: ticket.aiInsights,
       }}
     />

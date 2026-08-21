@@ -9,9 +9,12 @@ import { getPrismaClient } from "../../../lib/prisma";
 import { getObjectStore } from "../../../lib/storage/factory";
 import {
   assignTicket,
+  addInternalNote,
   changeTicketStatus,
   recordAgentReply,
+  updateTicketTriage,
 } from "../../../lib/tickets/server/ticket-service";
+import type { IntakeChannel, TicketCategory } from "../../../lib/tickets/domain/category";
 import type { TicketStatus } from "../../../lib/tickets/domain/status";
 
 export type TicketActionState = {
@@ -91,7 +94,7 @@ export async function replyToTicketAction(
     const lastInbound = [...ticket.messages]
       .reverse()
       .find((message) => message.direction === "INBOUND");
-    const gmail = getGmailAdapter();
+    const gmail = getGmailAdapter(ticket.mailboxId);
     const sent = await gmail.sendReply({
       threadId: ticket.gmailThreadId,
       subject: ticket.subject.startsWith("Re:")
@@ -120,6 +123,53 @@ export async function replyToTicketAction(
     revalidatePath(`/workspace/tickets/${ticketId}`);
     revalidatePath("/workspace/support-desk");
     revalidatePath("/workspace/assigned-task");
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function addInternalNoteAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    const actor = await requireUser();
+    const ticketId = String(formData.get("ticketId") ?? "");
+    await addInternalNote(getPrismaClient(), {
+      ticketId,
+      actor,
+      body: String(formData.get("body") ?? ""),
+    });
+    revalidatePath(`/workspace/tickets/${ticketId}`);
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function updateTicketTriageAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    const actor = await requireUser();
+    const ticketId = String(formData.get("ticketId") ?? "");
+    const projectReference = String(formData.get("projectReference") ?? "").trim();
+    const clientDueLabel = String(formData.get("clientDueLabel") ?? "").trim();
+    await updateTicketTriage(getPrismaClient(), {
+      ticketId,
+      actor,
+      category: String(formData.get("category") ?? "") as TicketCategory,
+      intakeChannel: String(
+        formData.get("intakeChannel") ?? "",
+      ) as IntakeChannel,
+      projectReference: projectReference || null,
+      clientDueLabel: clientDueLabel || null,
+      actionable: String(formData.get("actionable") ?? "true") === "true",
+    });
+    revalidatePath(`/workspace/tickets/${ticketId}`);
+    revalidatePath("/workspace/support-desk");
     return {};
   } catch (error) {
     return fail(error);

@@ -25,6 +25,13 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   await expect(page.getByText("Download denied until the file is clean.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
 
+  await expect(page.getByRole("button", { name: "Files received" })).toBeVisible();
+  await page.getByRole("button", { name: "Files received" }).click();
+  await expect(page.getByPlaceholder("Write a reply")).toHaveValue(
+    "Well noted. We have received the files.",
+  );
+  await expect(page.getByRole("button", { name: "Add note" })).toBeVisible();
+
   await page.getByPlaceholder("Write a reply").fill("We will send the invoice shortly.");
   await page.getByRole("button", { name: "Send reply" }).click();
   await expect(page.getByText("We will send the invoice shortly.")).toBeVisible();

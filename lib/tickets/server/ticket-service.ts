@@ -1,7 +1,8 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import { randomUUID } from "node:crypto";
 import type { AppRole } from "../../auth/authorization";
 import { classifyInboundEmail } from "../domain/classify";
-import type { TicketCategory } from "../domain/category";
+import type { IntakeChannel, TicketCategory } from "../domain/category";
 import { extractFileLinks } from "../domain/extract-assets";
 import { extractClientDue } from "../domain/extract-due";
 import { extractProjectReference } from "../domain/extract-reference";
@@ -130,6 +131,12 @@ export async function ingestInboundEmail(
       },
     });
     const sequence = await nextTicketSequence(transaction);
+    const matchedContact = await transaction.clientContact.findFirst({
+      where: {
+        email: { equals: input.customerEmail, mode: "insensitive" },
+      },
+      select: { clientId: true },
+    });
     const ticket = await transaction.ticket.create({
       data: {
         number: formatTicketNumber(sequence),
@@ -149,6 +156,7 @@ export async function ingestInboundEmail(
         projectReference: triage.projectReference,
         clientDueAt: triage.due.clientDueAt,
         clientDueLabel: triage.due.clientDueLabel,
+        clientId: matchedContact?.clientId,
         messages: {
           create: {
             gmailMessageId: input.gmailMessageId,
@@ -393,6 +401,106 @@ export async function recordAgentReply(
   });
 }
 
+export async function addInternalNote(
+  prisma: PrismaClient,
+  input: { ticketId: string; actor: TicketActor; body: string },
+) {
+  const textBody = input.body.trim();
+  if (!textBody) {
+    throw new Error("Note cannot be empty");
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const ticket = await assertTicketAccess(
+      transaction,
+      input.ticketId,
+      input.actor,
+    );
+    await transaction.ticketMessage.create({
+      data: {
+        ticketId: ticket.id,
+        gmailMessageId: `internal:${randomUUID()}`,
+        direction: "INTERNAL",
+        fromAddress: "internal",
+        toAddresses: [],
+        subject: ticket.subject,
+        textBody,
+        sentAt: new Date(),
+        createdById: input.actor.id,
+      },
+    });
+    return transaction.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+  });
+}
+
+export async function updateTicketTriage(
+  prisma: PrismaClient,
+  input: {
+    ticketId: string;
+    actor: TicketActor;
+    category?: TicketCategory;
+    intakeChannel?: IntakeChannel;
+    projectReference?: string | null;
+    clientDueAt?: Date | null;
+    clientDueLabel?: string | null;
+    actionable?: boolean;
+  },
+) {
+  return prisma.$transaction(async (transaction) => {
+    await assertTicketAccess(transaction, input.ticketId, input.actor);
+    const ticket = await transaction.ticket.update({
+      where: { id: input.ticketId },
+      data: {
+        category: input.category,
+        intakeChannel: input.intakeChannel,
+        projectReference: input.projectReference,
+        clientDueAt: input.clientDueAt,
+        clientDueLabel: input.clientDueLabel,
+        actionable: input.actionable,
+      },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "TICKET_TRIAGE_UPDATED",
+        details: { ticketId: ticket.id, ticketNumber: ticket.number },
+      },
+    });
+    return ticket;
+  });
+}
+
+export async function listRelatedTickets(
+  prisma: PrismaClient,
+  input: { ticketId: string; actor: TicketActor },
+) {
+  return prisma.$transaction(async (transaction) => {
+    const ticket = await assertTicketAccess(
+      transaction,
+      input.ticketId,
+      input.actor,
+    );
+    if (!ticket.projectReference) {
+      return [];
+    }
+
+    const related = await transaction.ticket.findMany({
+      where: {
+        projectReference: ticket.projectReference,
+        id: { not: ticket.id },
+        ...(input.actor.role === "CS_EXECUTIVE"
+          ? { assignment: { assigneeId: input.actor.id } }
+          : {}),
+      },
+      select: { id: true, number: true, subject: true },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    });
+    return related;
+  });
+}
+
 const ticketListInclude = {
   assignment: { include: { assignee: true } },
   mailbox: true,
@@ -481,10 +589,12 @@ export async function listTicketsForUser(
 
 const ticketDetailInclude = {
   assignment: true,
+  mailbox: true,
   messages: { orderBy: { sentAt: "asc" as const } },
   statusEvents: { orderBy: { createdAt: "asc" as const } },
   attachments: true,
   aiInsights: { orderBy: { createdAt: "desc" as const } },
+  fileLinks: { orderBy: { createdAt: "asc" as const } },
 } satisfies Prisma.TicketInclude;
 
 export async function getTicketForUser(

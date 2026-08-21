@@ -8,7 +8,9 @@ Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-
 
 ## Implementation status (2026-08-21)
 
-Not shipped. Today Support Desk is a thin ticket list. Assignment, Assigned Task, and Ticket Management are separate pages. One test mailbox (`support@pixofix.test`). Ingest treats every Gmail history row as inbound. `analyzeTicket` uses only the first message.
+Shipped: Support Desk as the only email workspace (mailbox facets, Work vs Noise, Admin Unassigned assign, executive Mine, redirects from Assignment / Assigned Task / Ticket Management). Dual-mailbox classify/extract, noise auto-close, mailbox-authored outbound ingest, paged lists, ticket detail notes/templates/assets/triage, advisory AI uses recent thread text and skips noise, optional `clientId` match.
+
+Not shipped: live ticket presence banners, real dual Gmail OAuth/watch (adapter still fake), fetching Dropbox/Drive files.
 
 ## Goal
 

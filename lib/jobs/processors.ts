@@ -26,7 +26,7 @@ export async function processGmailSyncJob(payload: {
   try {
     const result = await syncMailbox(
       prisma,
-      getGmailAdapter(),
+      getGmailAdapter(payload.mailboxId),
       payload.mailboxId,
     );
     await prisma.emailEvent.updateMany({
@@ -51,13 +51,25 @@ export async function processGmailSyncJob(payload: {
   }
 }
 
-export async function processAiInsightJob(payload: { ticketId: string }) {
+export async function processAiInsightJob(payload: {
+  ticketId: string;
+  force?: boolean;
+}) {
   const prisma = getPrismaClient();
-  const existing = await prisma.aiInsight.findFirst({
-    where: { ticketId: payload.ticketId },
+  const ticket = await prisma.ticket.findUnique({
+    where: { id: payload.ticketId },
+    select: { actionable: true },
   });
-  if (existing) {
+  if (!ticket?.actionable) {
     return;
+  }
+  if (!payload.force) {
+    const existing = await prisma.aiInsight.findFirst({
+      where: { ticketId: payload.ticketId },
+    });
+    if (existing) {
+      return;
+    }
   }
   await analyzeTicket(prisma, getAiProvider(), payload.ticketId);
 }

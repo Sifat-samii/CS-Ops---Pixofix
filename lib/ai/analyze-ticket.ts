@@ -8,8 +8,11 @@ export async function analyzeTicket(
 ) {
   const ticket = await prisma.ticket.findUniqueOrThrow({
     where: { id: ticketId },
-    include: { messages: { orderBy: { sentAt: "asc" }, take: 1 } },
+    include: { messages: { orderBy: { sentAt: "asc" }, take: 20 } },
   });
+  if (!ticket.actionable) {
+    return null;
+  }
   const first = ticket.messages[0];
   if (!first) {
     return prisma.aiInsight.create({
@@ -21,10 +24,15 @@ export async function analyzeTicket(
     });
   }
 
+  const thread = ticket.messages
+    .map((message) => `${message.fromAddress}\n${message.textBody}`)
+    .join("\n\n")
+    .slice(0, 12_000);
+
   try {
     const result = await provider.analyze({
       subject: ticket.subject,
-      textBody: first.textBody,
+      textBody: thread,
     });
     return prisma.aiInsight.create({
       data: {
