@@ -114,13 +114,13 @@ describe("ticket persistence and authorization", () => {
     expect(assigned.assignment?.assigneeId).toBe(executive.id);
     expect(assigned.status).toBe("OPEN");
 
-    await expect(
-      listTicketsForUser(prisma, executive),
-    ).resolves.toHaveLength(1);
+    expect((await listTicketsForUser(prisma, executive)).rows).toHaveLength(1);
     await expect(
       listTicketsForUser(prisma, otherExecutive),
-    ).resolves.toHaveLength(0);
-    await expect(listTicketsForUser(prisma, admin)).resolves.toHaveLength(1);
+    ).resolves.toMatchObject({ rows: [] });
+    await expect(listTicketsForUser(prisma, admin)).resolves.toMatchObject({
+      rows: [{ id: ticket.id }],
+    });
     await expect(
       prisma.auditLog.findFirst({
         where: { action: "TICKET_ASSIGNED", actorId: admin.id },
@@ -278,6 +278,90 @@ describe("ticket persistence and authorization", () => {
     );
 
     expect(followUp.ticket.status).toBe("OPEN");
+  });
+
+  it("lets Admin list unassigned tickets and ignores that view for executives", async () => {
+    const mailbox = await createMailbox(prisma);
+    const unassigned = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-unassigned", "m-unassigned"),
+    );
+    const assigned = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-assigned", "m-assigned", {
+        subject: "Assigned later",
+      }),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await assignTicket(prisma, {
+      ticketId: assigned.ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+
+    const adminUnassigned = await listTicketsForUser(prisma, admin, {
+      view: "unassigned",
+    });
+    expect(adminUnassigned.rows.map((row) => row.id)).toEqual([
+      unassigned.ticket.id,
+    ]);
+
+    const executiveUnassigned = await listTicketsForUser(prisma, executive, {
+      view: "unassigned",
+    });
+    expect(executiveUnassigned.rows.map((row) => row.id)).toEqual([
+      assigned.ticket.id,
+    ]);
+  });
+
+  it("excludes noise from the default Work list", async () => {
+    const mailbox = await createMailbox(prisma);
+    const work = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-work", "m-work"),
+    );
+    await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-noise", "m-noise", {
+        subject: "Out of Office",
+        textBody: "I am away",
+        autoSubmitted: "auto-replied",
+      }),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+
+    const workList = await listTicketsForUser(prisma, admin);
+    expect(workList.rows.map((row) => row.id)).toEqual([work.ticket.id]);
+
+    const noiseList = await listTicketsForUser(prisma, admin, {
+      actionable: false,
+    });
+    expect(noiseList.rows).toHaveLength(1);
+    expect(noiseList.rows[0]?.actionable).toBe(false);
+  });
+
+  it("pages ticket lists at 50 and returns a next cursor", async () => {
+    const mailbox = await createMailbox(prisma);
+    const admin = await createUser(prisma, "ADMIN");
+    for (let index = 0; index < 51; index += 1) {
+      await ingestInboundEmail(
+        prisma,
+        inbound(mailbox.id, `th-page-${index}`, `m-page-${index}`, {
+          subject: `Ticket ${index}`,
+        }),
+      );
+    }
+
+    const firstPage = await listTicketsForUser(prisma, admin);
+    expect(firstPage.rows).toHaveLength(50);
+    expect(firstPage.nextCursor).toEqual(firstPage.rows[49]?.id);
+
+    const secondPage = await listTicketsForUser(prisma, admin, {
+      cursor: firstPage.nextCursor ?? undefined,
+    });
+    expect(secondPage.rows).toHaveLength(1);
+    expect(secondPage.nextCursor).toBeNull();
   });
 });
 

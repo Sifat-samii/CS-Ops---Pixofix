@@ -168,7 +168,7 @@ export function TicketDetailView({
     priority: TicketPriority;
     messages: Array<{
       id: string;
-      direction: "INBOUND" | "OUTBOUND";
+      direction: "INBOUND" | "OUTBOUND" | "INTERNAL";
       fromAddress: string;
       textBody: string;
       sentAt: Date;
@@ -203,7 +203,14 @@ export function TicketDetailView({
             <p className="text-sm text-muted">No messages yet.</p>
           ) : (
             ticket.messages.map((message) => (
-              <article className="rounded-xl bg-white/[0.03] p-4" key={message.id}>
+              <article
+                className={
+                  message.direction === "INTERNAL"
+                    ? "rounded-xl bg-white/[0.02] p-4 text-muted"
+                    : "rounded-xl bg-white/[0.03] p-4"
+                }
+                key={message.id}
+              >
                 <p className="text-xs text-muted">
                   {message.direction} · {message.fromAddress}
                 </p>

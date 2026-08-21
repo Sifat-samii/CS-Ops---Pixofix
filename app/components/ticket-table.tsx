@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import type { TicketCategory } from "../../lib/tickets/domain/category";
 import type { TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
 
@@ -14,6 +15,13 @@ export type TicketRow = {
   createdAt: Date;
   slaLabel: string;
   slaBreached: boolean;
+  mailboxAddress: string;
+  mailboxLabel: string;
+  category: TicketCategory;
+  projectReference: string | null;
+  clientDueAt: Date | null;
+  clientDueLabel: string | null;
+  actionable: boolean;
 };
 
 export function TicketTable({
@@ -44,12 +52,16 @@ export function TicketTable({
         <thead>
           <tr>
             <th>Ticket ID</th>
-            <th>Customer</th>
+            <th>Mailbox</th>
+            <th>From</th>
             <th>Subject</th>
+            <th>Category</th>
+            <th>Ref</th>
             <th>Status</th>
             <th>Priority</th>
             <th>Agent</th>
             <th>SLA Remaining</th>
+            <th>Client due</th>
           </tr>
         </thead>
         <tbody>
@@ -60,8 +72,13 @@ export function TicketTable({
                   {row.number}
                 </Link>
               </td>
+              <td className="text-muted">{row.mailboxLabel}</td>
               <td className="font-medium">{row.customerEmail}</td>
               <td className="max-w-xs truncate text-muted">{row.subject}</td>
+              <td className="text-muted">{row.category.replaceAll("_", " ")}</td>
+              <td className="font-mono text-xs text-muted">
+                {row.projectReference ?? "—"}
+              </td>
               <td>
                 <StatusBadge status={row.status} />
               </td>
@@ -77,6 +94,11 @@ export function TicketTable({
                 ) : (
                   <span className="font-mono text-xs text-muted">{row.slaLabel}</span>
                 )}
+              </td>
+              <td className="font-mono text-xs text-muted">
+                {row.clientDueAt
+                  ? row.clientDueAt.toISOString()
+                  : (row.clientDueLabel ?? "—")}
               </td>
             </tr>
           ))}

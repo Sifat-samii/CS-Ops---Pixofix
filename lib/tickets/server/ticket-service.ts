@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import type { AppRole } from "../../auth/authorization";
 import { classifyInboundEmail } from "../domain/classify";
+import type { TicketCategory } from "../domain/category";
 import { extractFileLinks } from "../domain/extract-assets";
 import { extractClientDue } from "../domain/extract-due";
 import { extractProjectReference } from "../domain/extract-reference";
@@ -41,9 +42,17 @@ export type InboundEmailInput = {
   autoSubmitted?: string;
 };
 
+export type TicketListView = "all" | "unassigned" | "mine";
+
 export type TicketListFilter = {
   status?: TicketStatus;
   search?: string;
+  mailboxId?: string;
+  actionable?: boolean;
+  view?: TicketListView;
+  category?: TicketCategory;
+  take?: number;
+  cursor?: string;
 };
 
 export async function ingestInboundEmail(
@@ -384,35 +393,82 @@ export async function recordAgentReply(
   });
 }
 
+const ticketListInclude = {
+  assignment: { include: { assignee: true } },
+  mailbox: true,
+} satisfies Prisma.TicketInclude;
+
 export async function listTicketsForUser(
   prisma: PrismaClient,
   actor: TicketActor,
   filter: TicketListFilter = {},
 ) {
-  return prisma.ticket.findMany({
+  const take = Math.min(Math.max(filter.take ?? 50, 1), 50);
+  const actionable = filter.actionable ?? true;
+  const view = actor.role === "CS_EXECUTIVE" ? "mine" : (filter.view ?? "all");
+  const assignmentFilter =
+    view === "mine"
+      ? { assignment: { assigneeId: actor.id } }
+      : view === "unassigned"
+        ? { assignment: null }
+        : {};
+
+  const cursorTicket = filter.cursor
+    ? await prisma.ticket.findUnique({
+        where: { id: filter.cursor },
+        select: { id: true, createdAt: true },
+      })
+    : null;
+
+  const extraFilters: Prisma.TicketWhereInput[] = [];
+  if (filter.search) {
+    extraFilters.push({
+      OR: [
+        { number: { contains: filter.search, mode: "insensitive" } },
+        { subject: { contains: filter.search, mode: "insensitive" } },
+        {
+          customerEmail: {
+            contains: filter.search,
+            mode: "insensitive",
+          },
+        },
+      ],
+    });
+  }
+  if (cursorTicket) {
+    extraFilters.push({
+      OR: [
+        { createdAt: { lt: cursorTicket.createdAt } },
+        {
+          AND: [
+            { createdAt: cursorTicket.createdAt },
+            { id: { lt: cursorTicket.id } },
+          ],
+        },
+      ],
+    });
+  }
+
+  const rows = await prisma.ticket.findMany({
     where: {
       status: filter.status,
-      ...(filter.search
-        ? {
-            OR: [
-              { number: { contains: filter.search, mode: "insensitive" } },
-              { subject: { contains: filter.search, mode: "insensitive" } },
-              {
-                customerEmail: {
-                  contains: filter.search,
-                  mode: "insensitive",
-                },
-              },
-            ],
-          }
-        : {}),
-      ...(actor.role === "CS_EXECUTIVE"
-        ? { assignment: { assigneeId: actor.id } }
-        : {}),
+      mailboxId: filter.mailboxId,
+      actionable,
+      category: filter.category,
+      ...assignmentFilter,
+      AND: extraFilters.length > 0 ? extraFilters : undefined,
     },
-    include: { assignment: { include: { assignee: true } } },
-    orderBy: { createdAt: "desc" },
+    include: ticketListInclude,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: take + 1,
   });
+
+  const hasMore = rows.length > take;
+  const page = hasMore ? rows.slice(0, take) : rows;
+  return {
+    rows: page,
+    nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
+  };
 }
 
 const ticketDetailInclude = {

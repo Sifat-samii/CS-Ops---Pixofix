@@ -1,3 +1,5 @@
+import { mailboxPurpose } from "../domain/mailbox-purpose";
+import type { TicketCategory } from "../domain/category";
 import { evaluateSla } from "../domain/sla";
 import type { TicketPriority } from "../domain/priority";
 import type { TicketStatus } from "../domain/status";
@@ -17,6 +19,12 @@ export function toTicketRow(ticket: {
   slaPausedAt: Date | null;
   slaPausedMs: number;
   createdAt: Date;
+  category: TicketCategory;
+  projectReference: string | null;
+  clientDueAt: Date | null;
+  clientDueLabel: string | null;
+  actionable: boolean;
+  mailbox: { address: string };
   assignment?: { assignee?: { name: string } | null } | null;
 }): TicketRow {
   const sla = evaluateSla(
@@ -39,6 +47,16 @@ export function toTicketRow(ticket: {
     priority: ticket.priority,
     assigneeName: ticket.assignment?.assignee?.name ?? null,
     createdAt: ticket.createdAt,
+    mailboxAddress: ticket.mailbox.address,
+    mailboxLabel:
+      mailboxPurpose(ticket.mailbox.address) === "PORTAL"
+        ? "Portal mail"
+        : "Client mail",
+    category: ticket.category,
+    projectReference: ticket.projectReference,
+    clientDueAt: ticket.clientDueAt,
+    clientDueLabel: ticket.clientDueLabel,
+    actionable: ticket.actionable,
     slaBreached: sla.firstResponseBreached || sla.resolutionBreached,
     slaLabel: sla.resolutionBreached
       ? "BREACHED"

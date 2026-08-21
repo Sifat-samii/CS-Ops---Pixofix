@@ -51,10 +51,11 @@ export default async function WorkspaceSectionPage({
   const status = query.status && STATUSES.has(query.status as TicketStatus)
     ? (query.status as TicketStatus)
     : undefined;
-  const tickets = await listTicketsForUser(prisma, user, {
+  const listed = await listTicketsForUser(prisma, user, {
     search: query.q?.trim() || undefined,
     status,
   });
+  const tickets = listed.rows;
   const rows = tickets.map(toTicketRow);
 
   if (section === "support-desk") {
