@@ -22,6 +22,12 @@
 - Do not rename npm/DB leftover identifiers (`pixofix_cs_ops`, `support@pixofix.test`) as UI work.
 - Read `node_modules/next/dist/docs/` before new App Router APIs.
 
+## Progress
+
+- [x] Task 1: Classify and mailbox purpose (unit) — shipped on `feat/support-desk-workspace`
+- [x] Task 2: Extract assets, project ref, and client due (unit) — shipped
+- [ ] Tasks 3–12: remaining work below. Execute in order with TDD. Do not mix in unrelated leave UI edits.
+
 ## Files
 
 - Create: `lib/tickets/domain/category.ts`, `classify.ts`, `extract-assets.ts`, `extract-reference.ts`, `extract-due.ts`, `mailbox-purpose.ts`, `mailbox-direction.ts`
@@ -185,23 +191,23 @@ describe("classifyInboundEmail", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `pnpm test -- tests/unit/ticket-classify.test.ts`
 
 Expected: FAIL (modules not found)
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 Implement `category.ts` (const arrays + types), `mailbox-purpose.ts`, `classify.ts` with the nine-rule ladder from the spec. Export `FILE_LINK_HOSTS` from `extract-assets.ts` only after Task 2 exists — for Task 1, duplicate the host list in `classify.ts` **or** put hosts in `extract-assets.ts` first and import (if you create extract-assets in this task as a host list only, still complete Task 2 extract tests next). Preferred: put `FILE_LINK_HOSTS` in `lib/tickets/domain/extract-assets.ts` and import it from classify even if extract functions land in Task 2.
 
-- [ ] **Step 4: Run tests and make sure they pass**
+- [x] **Step 4: Run tests and make sure they pass**
 
 Run: `pnpm test -- tests/unit/ticket-classify.test.ts`
 
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add lib/tickets/domain tests/unit/ticket-classify.test.ts
@@ -231,7 +237,7 @@ If extract-assets.ts only exports hosts in this task, the commit message may be 
     - Example `Due Date: 8/21 by 12 PM PST` → `clientDueAt` in UTC; year from `sentAt` if omitted.
     - If a due phrase exists but TZ is missing: `clientDueAt` null, `clientDueLabel` the raw phrase. Do **not** assume `Asia/Dhaka`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -262,21 +268,21 @@ it("parses an explicit PST due date and keeps unlabeled local times as labels on
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `pnpm test -- tests/unit/ticket-extract.test.ts`
 
 Expected: FAIL
 
-- [ ] **Step 3: Implement extract helpers**
+- [x] **Step 3: Implement extract helpers**
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `pnpm test -- tests/unit/ticket-classify.test.ts tests/unit/ticket-extract.test.ts`
 
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add lib/tickets/domain tests/unit/ticket-extract.test.ts
@@ -294,13 +300,45 @@ git commit -m "feat: extract ticket file links, project refs, and client due"
 **Interfaces:**
 - Produces: `isMailboxOutbound(fromAddress: string, mailboxAddress: string): boolean` — trim, lowercase, exact email match.
 
-- [ ] **Step 1: Failing test** — `support@pixofix.test` vs `Support@pixofix.test` is outbound; `ada@client.com` is not.
+- [ ] **Step 1: Write the failing test**
 
-- [ ] **Step 2: Run** `pnpm test -- tests/unit/mailbox-direction.test.ts` — expect FAIL
+```ts
+import { describe, expect, it } from "vitest";
 
-- [ ] **Step 3: Implement**
+import { isMailboxOutbound } from "../../lib/tickets/domain/mailbox-direction";
 
-- [ ] **Step 4: PASS then commit** `feat: detect mailbox-authored Gmail as outbound`
+describe("isMailboxOutbound", () => {
+  it("treats the mailbox address as outbound regardless of case and surrounding space", () => {
+    expect(
+      isMailboxOutbound("Support@pixofix.test", "support@pixofix.test"),
+    ).toBe(true);
+    expect(
+      isMailboxOutbound("  support@pixofix.test  ", "support@pixofix.test"),
+    ).toBe(true);
+  });
+
+  it("does not treat a customer sender as mailbox-authored", () => {
+    expect(
+      isMailboxOutbound("ada@client.com", "support@pixofix.test"),
+    ).toBe(false);
+  });
+});
+```
+
+- [ ] **Step 2: Run** `pnpm test -- tests/unit/mailbox-direction.test.ts` — expect FAIL (module not found)
+
+- [ ] **Step 3: Implement** `lib/tickets/domain/mailbox-direction.ts`:
+
+```ts
+export function isMailboxOutbound(
+  fromAddress: string,
+  mailboxAddress: string,
+): boolean {
+  return fromAddress.trim().toLowerCase() === mailboxAddress.trim().toLowerCase();
+}
+```
+
+- [ ] **Step 4: Run** `pnpm test -- tests/unit/mailbox-direction.test.ts` — expect PASS, then commit `feat: detect mailbox-authored Gmail as outbound`
 
 ---
 
