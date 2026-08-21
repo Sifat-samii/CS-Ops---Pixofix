@@ -53,4 +53,65 @@ describe("Gmail mailbox sync", () => {
     await expect(prisma.ticket.count()).resolves.toBe(1);
     await expect(prisma.ticketMessage.count()).resolves.toBe(1);
   });
+
+  it("records mailbox-authored Gmail as outbound on an existing thread", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({
+      id: "m-1",
+      threadId: "th-out",
+      subject: "VPN access",
+      from: { email: "ada@example.com", name: "Ada" },
+      to: ["support@pixofix.test"],
+      textBody: "I cannot connect.",
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+      attachments: [],
+    });
+    gmail.seed({
+      id: "m-2",
+      threadId: "th-out",
+      subject: "Re: VPN access",
+      from: { email: "support@pixofix.test" },
+      to: ["ada@example.com"],
+      textBody: "We are looking into this.",
+      sentAt: new Date("2026-08-16T00:05:00.000Z"),
+      attachments: [],
+    });
+
+    await syncMailbox(prisma, gmail, mailbox.id);
+
+    const ticket = await prisma.ticket.findFirstOrThrow({
+      include: { messages: { orderBy: { sentAt: "asc" } } },
+    });
+    expect(ticket.customerEmail).toBe("ada@example.com");
+    expect(ticket.messages.map((message) => message.direction)).toEqual([
+      "INBOUND",
+      "OUTBOUND",
+    ]);
+  });
+
+  it("does not create a customer ticket from a sent-only mailbox stub", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({
+      id: "m-sent",
+      threadId: "th-sent-only",
+      subject: "Following up",
+      from: { email: "support@pixofix.test" },
+      to: ["ada@example.com"],
+      textBody: "Just checking in.",
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+      attachments: [],
+    });
+
+    await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
+      processed: 1,
+      ticketIds: [],
+    });
+    await expect(prisma.ticket.count()).resolves.toBe(0);
+  });
 });

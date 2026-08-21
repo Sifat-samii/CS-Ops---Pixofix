@@ -158,13 +158,137 @@ describe("ticket persistence and authorization", () => {
       "2026-08-16T00:10:00.000Z",
     );
   });
+
+  it("classifies a Dropbox share as a new external-link order with a file link", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-dropbox", "m-dropbox", {
+        subject: "Files for YETI",
+        textBody: "Please use https://www.dropbox.com/s/abc/files",
+      }),
+    );
+
+    expect(ticket).toMatchObject({
+      category: "NEW_ORDER",
+      intakeChannel: "EXTERNAL_LINK",
+      actionable: true,
+      status: "NEW",
+    });
+    const links = await prisma.ticketFileLink.findMany({
+      where: { ticketId: ticket.id },
+    });
+    expect(links).toHaveLength(1);
+    expect(links[0]?.provider).toBe("DROPBOX");
+  });
+
+  it("auto-closes non-actionable OOO mail", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-ooo", "m-ooo", {
+        subject: "Out of Office",
+        textBody: "I am away",
+        autoSubmitted: "auto-replied",
+      }),
+    );
+
+    expect(ticket.status).toBe("CLOSED");
+    expect(ticket.actionable).toBe(false);
+    expect(ticket.category).toBe("OOO_BOUNCE");
+  });
+
+  it("classifies portal mailbox mail as a new portal order", async () => {
+    const mailbox = await createMailbox(prisma, "orderdata@pixofix.test");
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-portal", "m-portal", {
+        subject: "New order 25033",
+        textBody: "Order: 25033",
+      }),
+    );
+
+    expect(ticket).toMatchObject({
+      category: "NEW_ORDER",
+      intakeChannel: "PORTAL",
+      actionable: true,
+      projectReference: "25033",
+    });
+  });
+
+  it("does not reopen a resolved ticket for a viewed-file receipt", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-viewed", "m-viewed-1"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    await changeTicketStatus(prisma, {
+      ticketId: ticket.id,
+      toStatus: "OPEN",
+      actor: admin,
+      reason: "Triage",
+    });
+    await changeTicketStatus(prisma, {
+      ticketId: ticket.id,
+      toStatus: "RESOLVED",
+      actor: admin,
+      reason: "Resolved",
+    });
+
+    const followUp = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-viewed", "m-viewed-2", {
+        fromAddress: "noreply@dropbox.com",
+        customerEmail: "noreply@dropbox.com",
+        subject: "Ada viewed your file",
+        textBody: "viewed your file",
+      }),
+    );
+
+    expect(followUp.ticket.status).toBe("RESOLVED");
+  });
+
+  it("reopens a resolved ticket when the customer asks for a revision", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-revise", "m-revise-1"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    await changeTicketStatus(prisma, {
+      ticketId: ticket.id,
+      toStatus: "OPEN",
+      actor: admin,
+      reason: "Triage",
+    });
+    await changeTicketStatus(prisma, {
+      ticketId: ticket.id,
+      toStatus: "RESOLVED",
+      actor: admin,
+      reason: "Resolved",
+    });
+
+    const followUp = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-revise", "m-revise-2", {
+        subject: "please revise shot 3",
+        textBody: "please revise shot 3",
+      }),
+    );
+
+    expect(followUp.ticket.status).toBe("OPEN");
+  });
 });
 
-async function createMailbox(prisma: PrismaClient) {
+async function createMailbox(
+  prisma: PrismaClient,
+  address = "support@pixofix.test",
+) {
   return prisma.emailMailbox.create({
     data: {
-      address: "support@pixofix.test",
-      googleUserId: "google-support",
+      address,
+      googleUserId: `google-${address}`,
     },
   });
 }
@@ -189,18 +313,28 @@ function inbound(
   mailboxId: string,
   threadId: string,
   messageId: string,
-  extra: Partial<{ subject: string }> = {},
+  extra: Partial<{
+    subject: string;
+    textBody: string;
+    htmlBody: string;
+    fromAddress: string;
+    customerEmail: string;
+    autoSubmitted: string;
+  }> = {},
 ) {
+  const fromAddress = extra.fromAddress ?? "customer@example.com";
   return {
     mailboxId,
     gmailThreadId: threadId,
     gmailMessageId: messageId,
     subject: extra.subject ?? "Printer issue",
-    customerEmail: "customer@example.com",
+    customerEmail: extra.customerEmail ?? fromAddress,
     customerName: "Jordan Blake",
-    fromAddress: "customer@example.com",
+    fromAddress,
     toAddresses: ["support@pixofix.test"],
-    textBody: "The printer is offline.",
+    textBody: extra.textBody ?? "The printer is offline.",
+    htmlBody: extra.htmlBody,
+    autoSubmitted: extra.autoSubmitted,
     sentAt: new Date("2026-08-16T00:00:00.000Z"),
     priority: "HIGH" as const,
   };

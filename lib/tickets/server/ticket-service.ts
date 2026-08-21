@@ -1,5 +1,9 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import type { AppRole } from "../../auth/authorization";
+import { classifyInboundEmail } from "../domain/classify";
+import { extractFileLinks } from "../domain/extract-assets";
+import { extractClientDue } from "../domain/extract-due";
+import { extractProjectReference } from "../domain/extract-reference";
 import { DEFAULT_SLA_POLICIES, type TicketPriority } from "../domain/priority";
 import {
   applySlaStatusChange,
@@ -34,6 +38,7 @@ export type InboundEmailInput = {
   referencesHeader?: string;
   sentAt: Date;
   priority?: TicketPriority;
+  autoSubmitted?: string;
 };
 
 export type TicketListFilter = {
@@ -61,6 +66,11 @@ export async function ingestInboundEmail(
       };
     }
 
+    const mailbox = await transaction.emailMailbox.findUniqueOrThrow({
+      where: { id: input.mailboxId },
+    });
+    const triage = triageInbound(mailbox.address, input);
+
     const existingTicket = await transaction.ticket.findUnique({
       where: {
         mailboxId_gmailThreadId: {
@@ -71,17 +81,27 @@ export async function ingestInboundEmail(
     });
 
     if (existingTicket) {
-      const nextStatus = statusAfterCustomerReply(existingTicket.status);
-      if (nextStatus !== existingTicket.status) {
-        await transitionTicket(transaction, {
-          ticketId: existingTicket.id,
-          toStatus: nextStatus,
-          reason: "Customer reply reopened the ticket",
-        });
+      if (triage.classified.actionable) {
+        const nextStatus = statusAfterCustomerReply(existingTicket.status);
+        if (nextStatus !== existingTicket.status) {
+          await transitionTicket(transaction, {
+            ticketId: existingTicket.id,
+            toStatus: nextStatus,
+            reason: "Customer reply reopened the ticket",
+          });
+        }
       }
       await transaction.ticketMessage.create({
         data: inboundMessageUnchecked(existingTicket.id, input),
       });
+      if (triage.fileLinks.length > 0) {
+        await transaction.ticketFileLink.createMany({
+          data: triage.fileLinks.map((link) => ({
+            ticketId: existingTicket.id,
+            ...link,
+          })),
+        });
+      }
       const ticket = await transaction.ticket.findUniqueOrThrow({
         where: { id: existingTicket.id },
       });
@@ -114,6 +134,12 @@ export async function ingestInboundEmail(
         slaPolicyId: policy.id,
         firstResponseDueAt: clock.firstResponseDueAt,
         resolutionDueAt: clock.resolutionDueAt,
+        category: triage.classified.category,
+        intakeChannel: triage.classified.intakeChannel,
+        actionable: triage.classified.actionable,
+        projectReference: triage.projectReference,
+        clientDueAt: triage.due.clientDueAt,
+        clientDueLabel: triage.due.clientDueLabel,
         messages: {
           create: {
             gmailMessageId: input.gmailMessageId,
@@ -134,9 +160,88 @@ export async function ingestInboundEmail(
             reason: "Created from inbound support email",
           },
         },
+        fileLinks: {
+          create: triage.fileLinks,
+        },
       },
     });
-    return { ticket, created: true as const, messageCreated: true as const };
+    if (!triage.classified.actionable) {
+      await transitionTicket(transaction, {
+        ticketId: ticket.id,
+        toStatus: "CLOSED",
+        reason: "Auto-closed: not actionable",
+      });
+    }
+    return {
+      ticket: await transaction.ticket.findUniqueOrThrow({
+        where: { id: ticket.id },
+      }),
+      created: true as const,
+      messageCreated: true as const,
+    };
+  });
+}
+
+export async function ingestMailboxAuthoredMessage(
+  prisma: PrismaClient,
+  input: InboundEmailInput,
+) {
+  return prisma.$transaction(async (transaction) => {
+    const existingMessage = await transaction.ticketMessage.findFirst({
+      where: {
+        gmailMessageId: input.gmailMessageId,
+        ticket: { mailboxId: input.mailboxId },
+      },
+      include: { ticket: true },
+    });
+    if (existingMessage) {
+      return {
+        ticket: existingMessage.ticket,
+        created: false as const,
+        messageCreated: false as const,
+        skipped: false as const,
+      };
+    }
+
+    const existingTicket = await transaction.ticket.findUnique({
+      where: {
+        mailboxId_gmailThreadId: {
+          mailboxId: input.mailboxId,
+          gmailThreadId: input.gmailThreadId,
+        },
+      },
+    });
+    if (!existingTicket) {
+      return {
+        ticket: null,
+        created: false as const,
+        messageCreated: false as const,
+        skipped: true as const,
+      };
+    }
+
+    await transaction.ticketMessage.create({
+      data: {
+        ticketId: existingTicket.id,
+        gmailMessageId: input.gmailMessageId,
+        direction: "OUTBOUND",
+        fromAddress: input.fromAddress,
+        toAddresses: input.toAddresses,
+        subject: input.subject,
+        textBody: input.textBody,
+        htmlBody: input.htmlBody,
+        inReplyTo: input.inReplyTo,
+        referencesHeader: input.referencesHeader,
+        sentAt: input.sentAt,
+      },
+    });
+
+    return {
+      ticket: existingTicket,
+      created: false as const,
+      messageCreated: true as const,
+      skipped: false as const,
+    };
   });
 }
 
@@ -440,5 +545,21 @@ function inboundMessageUnchecked(
     inReplyTo: input.inReplyTo,
     referencesHeader: input.referencesHeader,
     sentAt: input.sentAt,
+  };
+}
+
+function triageInbound(mailboxAddress: string, input: InboundEmailInput) {
+  return {
+    classified: classifyInboundEmail({
+      mailboxAddress,
+      fromAddress: input.fromAddress,
+      subject: input.subject,
+      textBody: input.textBody,
+      htmlBody: input.htmlBody,
+      autoSubmitted: input.autoSubmitted,
+    }),
+    fileLinks: extractFileLinks(input.textBody, input.htmlBody),
+    projectReference: extractProjectReference(input.subject, input.textBody),
+    due: extractClientDue(`${input.subject}\n${input.textBody}`, input.sentAt),
   };
 }

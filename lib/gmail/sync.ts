@@ -2,8 +2,33 @@ import type { PrismaClient } from "../../generated/prisma/client";
 import { getAntivirusScanner } from "../antivirus/factory";
 import { ingestAttachment } from "../attachments/pipeline";
 import { getObjectStore } from "../storage/factory";
-import { ingestInboundEmail } from "../tickets/server/ticket-service";
+import { isMailboxOutbound } from "../tickets/domain/mailbox-direction";
+import {
+  ingestInboundEmail,
+  ingestMailboxAuthoredMessage,
+} from "../tickets/server/ticket-service";
 import type { GmailAdapter } from "./types";
+
+function inboundFromGmail(
+  mailboxId: string,
+  message: Awaited<ReturnType<GmailAdapter["getMessage"]>>,
+) {
+  return {
+    mailboxId,
+    gmailThreadId: message.threadId,
+    gmailMessageId: message.id,
+    subject: message.subject,
+    customerEmail: message.from.email,
+    customerName: message.from.name,
+    fromAddress: message.from.email,
+    toAddresses: message.to,
+    textBody: message.textBody,
+    htmlBody: message.htmlBody,
+    inReplyTo: message.inReplyTo,
+    referencesHeader: message.references,
+    sentAt: message.sentAt,
+  };
+}
 
 export async function syncMailbox(
   prisma: PrismaClient,
@@ -29,22 +54,21 @@ export async function syncMailbox(
   const ticketIds: string[] = [];
   for (const record of history.records) {
     const message = await adapter.getMessage(record.messageId);
-    const ingested = await ingestInboundEmail(prisma, {
-      mailboxId,
-      gmailThreadId: message.threadId,
-      gmailMessageId: message.id,
-      subject: message.subject,
-      customerEmail: message.from.email,
-      customerName: message.from.name,
-      fromAddress: message.from.email,
-      toAddresses: message.to,
-      textBody: message.textBody,
-      htmlBody: message.htmlBody,
-      inReplyTo: message.inReplyTo,
-      referencesHeader: message.references,
-      sentAt: message.sentAt,
-    });
-    ticketIds.push(ingested.ticket.id);
+    const payload = inboundFromGmail(mailboxId, message);
+
+    if (isMailboxOutbound(message.from.email, mailbox.address)) {
+      const ingested = await ingestMailboxAuthoredMessage(prisma, payload);
+      if (ingested.ticket?.actionable) {
+        ticketIds.push(ingested.ticket.id);
+      }
+      processed += 1;
+      continue;
+    }
+
+    const ingested = await ingestInboundEmail(prisma, payload);
+    if (ingested.ticket.actionable) {
+      ticketIds.push(ingested.ticket.id);
+    }
     if (!ingested.messageCreated) {
       processed += 1;
       continue;
