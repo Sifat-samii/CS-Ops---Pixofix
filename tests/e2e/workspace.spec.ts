@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   E2E_ADMIN_EMPLOYEE_ID,
   E2E_EXECUTIVE_EMPLOYEE_ID,
+  E2E_FORCE_CHANGE_EMPLOYEE_ID,
   E2E_PASSWORD,
 } from "./test-credentials";
 
@@ -133,7 +134,13 @@ test("CS Executive can view roster and request leave, but not attendance", async
   await page.goto("/leave/history");
   await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
   await page.goto("/leave/balances");
-  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+  await expect(page.getByRole("heading", { name: "Balance + Holidays" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Holidays", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create holiday" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Edit leave limits for / })).toHaveCount(0);
+  await expect(page.locator("table").getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
+  await expect(page.locator("table").getByText(E2E_FORCE_CHANGE_EMPLOYEE_ID)).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Casual Leave" })).toBeVisible();
   await page.goto("/attendance");
   await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
   await page.goto("/roster/overtime");
@@ -250,6 +257,31 @@ test("CS Executive can browse Clients but cannot add or edit", async ({ page }) 
   await expect(page.getByRole("button", { name: "Edit client" })).toHaveCount(0);
   await page.goto("/clients/new");
   await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+});
+
+test("header Time zones groups clients by clock and links to the account card", async ({
+  page,
+}) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.getByRole("button", { name: "Client time zones" }).click();
+  const dialog = page.getByRole("dialog", { name: "Client time zones" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Bangladesh", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Los Angeles")).toBeVisible();
+  await expect(dialog.getByText("Timezone not set")).toBeVisible();
+  await expect(
+    dialog.getByText("Open", { exact: true }).or(dialog.getByText("Sleeping", { exact: true })),
+  ).toBeVisible();
+  await expect(dialog.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/\d{1,2}:\d{2}:\d{2} (AM|PM)/).first()).toBeVisible();
+  await expect(
+    dialog.getByLabel("Day").or(dialog.getByLabel("Night")).first(),
+  ).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "BG" })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Hunny" })).toBeVisible();
+  await dialog.getByRole("link", { name: "BG" }).click();
+  await expect(page).toHaveURL(/\/clients\/e2e-client-bg$/);
+  await expect(page.getByRole("heading", { name: "BG", level: 1 })).toBeVisible();
 });
 
 test("CS Executive clocks in from the header identity chip when not rostered shows no shift", async ({

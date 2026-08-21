@@ -6,6 +6,7 @@ import { CLIENT_ERRORS } from "../../lib/clients/domain/errors";
 import {
   createClient,
   getClient,
+  listClientTimeZones,
   listClients,
   updateClient,
 } from "../../lib/clients/server/client-service";
@@ -170,6 +171,34 @@ describe("client directory", () => {
     expect(updated.contacts.map((contact) => contact.email)).toEqual([
       "sean@blackhalo.com",
       "laura@blackhalo.com",
+    ]);
+  });
+
+  it("lists a slim timezone snapshot without contacts", async () => {
+    await createClient(prisma, {
+      internalName: "Hunny",
+      country: "UK",
+    });
+    await createClient(prisma, {
+      internalName: "BG",
+      country: "USA",
+      timeZone: "PST",
+      contacts: [{ name: "Eve", email: "eve@birdygrey.com", kind: "POC" }],
+    });
+
+    await expect(listClientTimeZones(prisma)).resolves.toEqual([
+      {
+        id: expect.any(String),
+        internalName: "BG",
+        country: "USA",
+        timeZone: "PST",
+      },
+      {
+        id: expect.any(String),
+        internalName: "Hunny",
+        country: "UK",
+        timeZone: null,
+      },
     ]);
   });
 });

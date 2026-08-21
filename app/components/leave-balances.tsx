@@ -25,7 +25,13 @@ const REMAINING_TONE = {
   low: "text-danger",
 };
 
-export function LeaveBalances({ board }: { board: LeaveBalancesBoard }) {
+export function LeaveBalances({
+  board,
+  canManage = false,
+}: {
+  board: LeaveBalancesBoard;
+  canManage?: boolean;
+}) {
   const publicCount = board.holidays.filter((holiday) => holiday.kind === "PH").length;
   const companyCount = board.holidays.filter((holiday) => holiday.kind === "CH").length;
 
@@ -56,7 +62,7 @@ export function LeaveBalances({ board }: { board: LeaveBalancesBoard }) {
               <span className="rounded-md bg-cyan/15 px-1.5 py-0.5 text-cyan">CH</span>
               Company
             </div>
-            <CreateHolidayButton />
+            {canManage ? <CreateHolidayButton /> : null}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12">
@@ -156,18 +162,24 @@ export function LeaveBalances({ board }: { board: LeaveBalancesBoard }) {
           <div>
             <h2 className="text-[15px] font-semibold tracking-tight">Leave Balances</h2>
             <p className="mt-0.5 text-[11px] text-muted">
-              {board.rows.length === 0
-                ? "Active CS executives only"
-                : `${board.rows.length} active CS executive${board.rows.length === 1 ? "" : "s"} · ${board.fiscalYearLabel}`}
+              {canManage
+                ? board.rows.length === 0
+                  ? "Active CS executives only"
+                  : `${board.rows.length} active CS executive${board.rows.length === 1 ? "" : "s"} · ${board.fiscalYearLabel}`
+                : `Your entitlements · ${board.fiscalYearLabel}`}
             </p>
           </div>
         </div>
         {board.rows.length === 0 ? (
           <div className="grid min-h-72 place-items-center p-8 text-center">
             <div>
-              <h3 className="text-lg font-semibold">No executives to show</h3>
+              <h3 className="text-lg font-semibold">
+                {canManage ? "No executives to show" : "No leave balance to show"}
+              </h3>
               <p className="mt-2 max-w-md text-sm leading-6 text-muted">
-                Balances list active CS Executives only.
+                {canManage
+                  ? "Balances list active CS Executives only."
+                  : "Your leave entitlements will appear here."}
               </p>
             </div>
           </div>
@@ -182,7 +194,7 @@ export function LeaveBalances({ board }: { board: LeaveBalancesBoard }) {
                       {LEAVE_TYPE_LABELS[bucket.type]}
                     </th>
                   ))}
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  {canManage ? <th className="px-4 py-3 text-right">Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -245,16 +257,18 @@ export function LeaveBalances({ board }: { board: LeaveBalancesBoard }) {
                         </td>
                       );
                     })}
-                    <td className="px-4 py-3 text-right">
-                      <EditLeaveLimitsButton
-                        employeeId={row.employeeId}
-                        limits={Object.fromEntries(
-                          row.buckets.map((bucket) => [bucket.type, bucket.entitlement]),
-                        ) as Record<LeaveBalanceType, number>}
-                        name={row.name}
-                        userId={row.userId}
-                      />
-                    </td>
+                    {canManage ? (
+                      <td className="px-4 py-3 text-right">
+                        <EditLeaveLimitsButton
+                          employeeId={row.employeeId}
+                          limits={Object.fromEntries(
+                            row.buckets.map((bucket) => [bucket.type, bucket.entitlement]),
+                          ) as Record<LeaveBalanceType, number>}
+                          name={row.name}
+                          userId={row.userId}
+                        />
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

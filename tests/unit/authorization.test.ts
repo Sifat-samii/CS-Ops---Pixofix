@@ -51,11 +51,14 @@ describe("role route matrix and navigation", () => {
       "ADMIN",
       "CS_EXECUTIVE",
     ]);
-    expect(requiredRolesForPath("/leave/balances")).toEqual(["ADMIN"]);
+    expect(requiredRolesForPath("/leave/balances")).toEqual([
+      "ADMIN",
+      "CS_EXECUTIVE",
+    ]);
     expect(requiredRolesForPath("/roster/overtime")).toEqual(["ADMIN"]);
     expect(userCanAccessPath("ADMIN", "/leave/history")).toBe(false);
     expect(userCanAccessPath("CS_EXECUTIVE", "/leave/history")).toBe(false);
-    expect(userCanAccessPath("CS_EXECUTIVE", "/leave/balances")).toBe(false);
+    expect(userCanAccessPath("CS_EXECUTIVE", "/leave/balances")).toBe(true);
     expect(userCanAccessPath("CS_EXECUTIVE", "/roster/overtime")).toBe(false);
     expect(userCanAccessPath("ADMIN", "/roster/overtime")).toBe(true);
     expect(userCanAccessPath("CS_EXECUTIVE", "/attendance/history")).toBe(false);
@@ -92,6 +95,7 @@ describe("role route matrix and navigation", () => {
       "/roster/history",
       "/leave",
       "/leave/requests",
+      "/leave/balances",
       "/sop",
       "/clients",
     ];
@@ -100,7 +104,6 @@ describe("role route matrix and navigation", () => {
       "/team",
       "/team/profile",
       "/team/user-management",
-      "/leave/balances",
       "/roster/overtime",
       "/attendance",
       "/attendance/history",
@@ -160,6 +163,7 @@ describe("role route matrix and navigation", () => {
       "Current Roster",
       "Roster History",
       "My requests",
+      "Balance + Holidays",
       "Notifications",
       "Profile",
     ]);

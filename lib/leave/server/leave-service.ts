@@ -343,13 +343,23 @@ export type LeaveBalancesBoard = {
 
 export async function listLeaveBalances(
   db: Db,
-  input: { now?: Date } = {},
+  input: { now?: Date; viewerId?: string } = {},
 ): Promise<LeaveBalancesBoard> {
   const now = input.now ?? new Date();
   const today = calendarDateInTimeZone(now);
   const fy = fiscalYearContaining(today);
+  const viewer = input.viewerId
+    ? await db.user.findFirst({
+        where: { id: input.viewerId },
+        select: { id: true, role: true },
+      })
+    : null;
   const people = await db.user.findMany({
-    where: { accountStatus: "ACTIVE", role: "CS_EXECUTIVE" },
+    where: {
+      accountStatus: "ACTIVE",
+      role: "CS_EXECUTIVE",
+      ...(viewer?.role === "CS_EXECUTIVE" ? { id: viewer.id } : {}),
+    },
     select: { id: true, name: true, employeeId: true, designation: true },
     orderBy: [{ name: "asc" }, { employeeId: "asc" }],
   });

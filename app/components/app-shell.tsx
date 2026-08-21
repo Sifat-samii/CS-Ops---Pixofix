@@ -37,8 +37,10 @@ import {
 } from "../../lib/auth/authorization";
 import { HeaderIdentity } from "./header-identity";
 import type { ClockMenuState } from "../../lib/attendance/server/attendance-service";
+import type { ClientTimeZoneSource } from "../../lib/clients/domain/time-zones";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
+import { ClientTimeZones } from "./client-time-zones";
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/workspace/support-desk": LayoutDashboard,
@@ -65,10 +67,14 @@ const NAV_ICONS: Record<string, LucideIcon> = {
 export function AppShell({
   children,
   clockMenu,
+  timeZones,
+  timeZonesError,
   user,
 }: {
   children: ReactNode;
   clockMenu: ClockMenuState;
+  timeZones: ClientTimeZoneSource[];
+  timeZonesError?: string;
   user: AuthenticatedUser;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -137,6 +143,7 @@ export function AppShell({
           <button aria-label="Notifications" className="ui-icon-btn" type="button">
             <Bell aria-hidden size={15} />
           </button>
+          <ClientTimeZones clients={timeZones} error={timeZonesError} />
           <HeaderIdentity clockMenu={clockMenu} user={user} />
         </header>
         <main className="mx-auto w-full max-w-[96rem] p-4 sm:p-5">{children}</main>

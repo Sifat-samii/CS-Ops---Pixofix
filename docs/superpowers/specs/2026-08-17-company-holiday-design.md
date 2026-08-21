@@ -1,7 +1,7 @@
 # TUUO CS Ops Company Holiday Design
 
 Date: 2026-08-17  
-Last updated: 2026-08-17  
+Last updated: 2026-08-20  
 Status: Implemented
 
 This spec adds Admin-created **company holidays** on Balance + Holidays. Bangladesh public holidays stay the existing catalog. Company holidays are non-working days for roster, leave used-days, and attendance.
@@ -18,9 +18,9 @@ Let an Admin record a company holiday (date + name) when the office is closed. T
 
 ## Roles and access
 
-- `ADMIN` only. `/leave/balances` is already Admin-only. `createCompanyHoliday` uses `requireRole(["ADMIN"])`.
+- `ADMIN` creates holidays. `createCompanyHoliday` uses `requireRole(["ADMIN"])`. `/leave/balances` is reachable by both roles; executives see the year grid read-only.
 - Hiding the button is not authorization.
-- CS Executives do not create holidays. They see the effect on roster (cannot be assigned) and leave day counts.
+- CS Executives do not create holidays. They see the year grid on Balance + Holidays and the effect on roster (cannot be assigned) and leave day counts.
 
 ## Data model
 

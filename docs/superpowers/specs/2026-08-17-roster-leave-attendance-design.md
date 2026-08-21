@@ -1,7 +1,7 @@
 # TUUO CS Ops Roster, Leave, and Attendance Design
 
 Date: 2026-08-17  
-Last updated: 2026-08-18  
+Last updated: 2026-08-20  
 Status: Implemented
 
 This spec is the contract for Roster, Leave, and Attendance. Team directory and account admin remain a separate module ([2026-08-16-team-module-design.md](./2026-08-16-team-module-design.md)). Admin-created company holidays are a separate spec ([2026-08-17-company-holiday-design.md](./2026-08-17-company-holiday-design.md)). Admin overtime is a separate spec ([2026-08-17-overtime-design.md](./2026-08-17-overtime-design.md)). Clients is a separate shipped module ([2026-08-17-clients-module-design.md](./2026-08-17-clients-module-design.md)).
@@ -15,19 +15,19 @@ Shipped together:
 - Admin Current Roster with live drag-and-drop, New shift next-week draft, Publish, add extra shift types, and remove extra types (not Morning / Evening / Night)
 - Current roster grid (`app/components/roster-board.tsx`): compact weekday cards down the left (weekday + month-day; **Today** and **Holiday** badges when those apply); seeded Morning `07:00–15:00`, Evening `15:00–23:00`, overnight Night `23:00–07:00` across the top; this-week column headers use a **Today**-style current-state card (**Now** pill, matching border/fill/title) on every shift type covering the current `Asia/Dhaka` clock, in that column’s existing shift color (start inclusive, end exclusive; overnight wraps). Next week and History do not. Extra Admin-added types show a remove control on the column header; People rail on the right for Admin only (executive count; drop target **Drop here to unassign**). CS Executives see the published grid without the People rail. No extra drag-instruction copy on the live board. Company-holiday rows are **Closed** and not droppable. No Off shift. Approved leave shows **On leave** on the person’s card. Assigned and pending auto overtime show **OT** hours only on that executive’s chip in the assigned shift cell; reject removes auto OT from the board. Only active `CS_EXECUTIVE` people are rosterable; Admins are excluded from shift scope and the attendance board
 - Roster History of published weeks that have ended (read-only)
-- Leave: CS Executives request and cancel their own leave; Admins only review (approve/reject). Review Requests and Balance + Holidays for Admin; My requests for executives. `/leave/history` is disabled for now. Live types Casual / Sick / Unpaid / Early (default 5 days; Admin edits per-person `LeaveEntitlement`). Request form omits retired `ANNUAL`; existing `ANNUAL` rows were remapped to `CASUAL`
+- Leave: CS Executives request and cancel their own leave; Admins only review (approve/reject). Review Requests and Balance + Holidays for Admin; My requests and read-only Balance + Holidays (own row only) for executives. `/leave/history` is disabled for now. Live types Casual / Sick / Unpaid / Early (default 5 days; Admin edits per-person `LeaveEntitlement`). Request form omits retired `ANNUAL`; existing `ANNUAL` rows were remapped to `CASUAL`
 - Admin attendance dashboard for today: status-count pills and an employee table (Employee, Shift, read-only Status; Login / Sign-off / Late / Left early / Idle / Working / Tags). No Off status, no filter bar, no date column. Attendance History lists past day counts and opens that day. CS executives clock in with **Present** and **Sign off** from the header chip. Idle and overtime stay blank until those signals exist
 - Nested nav, prefix auth, loading/empty/error states, unit/integration/e2e coverage
 
 ## Roles and access
 
 - `ADMIN` owns roster editing and attendance.
-- `CS_EXECUTIVE` may view the **published** roster and request leave.
-- `/roster` and most `/leave` paths are reachable by both roles; `/leave/balances`, `/roster/overtime`, and `/attendance` (and nested attendance paths) are Admin-only.
+- `CS_EXECUTIVE` may view the **published** roster, request leave, and open Balance + Holidays for the year grid plus their own entitlements.
+- `/roster` and `/leave` paths are reachable by both roles except `/leave/history`; `/roster/overtime` and `/attendance` (and nested attendance paths) are Admin-only.
 - Hiding buttons is not authorization. Mutations use `requireRole`.
 - CS Executive `/profile` is a read-only own-profile view. SOP, analytics, notice, and notifications stay unrelated coming-later shells.
 
-`requiredRolesForPath` and `proxy.ts` use prefix matching for `/roster/`, `/leave/`, and `/attendance/`. `/leave/balances` and `/roster/overtime` are checked first so they stay Admin-only. `/leave/history` is checked next and denied for both roles.
+`requiredRolesForPath` and `proxy.ts` use prefix matching for `/roster/`, `/leave/`, and `/attendance/`. `/roster/overtime` is checked first so it stays Admin-only. `/leave/history` is checked next and denied for both roles.
 
 ## Routes
 
@@ -39,7 +39,7 @@ Shipped together:
 | `/roster/overtime` | ADMIN | Assign overtime on a current-week rostered shift; review auto overtime (pending auto hours show on the roster until rejected) |
 | `/leave` | both | Redirect to `/leave/requests` |
 | `/leave/requests` | both | Admin Review Requests; executive My requests |
-| `/leave/balances` | ADMIN | Calendar-year PH + CH month columns (current month **Now**) above leave balances |
+| `/leave/balances` | both | Calendar-year PH + CH month columns (current month **Now**) above leave balances. Executives see only their own row; Create holiday and Edit limits stay Admin-only |
 | `/leave/history` | — | Disabled for now (nav hidden; path denied) |
 | `/attendance` | ADMIN | Today board (read-only status; no Off, no filter bar, no date column) |
 | `/attendance/history` | ADMIN | Past day counts; opens that day |
@@ -65,7 +65,7 @@ Hangs off existing `User` + date range.
 - CS Executives request leave for **themselves** only. Admins do not request leave; they only review.
 - Pending/approved ranges cannot overlap
 - Admin Review Requests lists pending/approved/rejected with All / Pending / Approved / Rejected tabs. Approve/Reject only on pending rows.
-- Balance + Holidays is Admin-only. The holidays board shows every month of the current calendar year; the current month is marked **Now**. Public catalog dates use `PH`, company holidays use `CH`, and past dates use a disabled / Past state. Admins can create a company holiday. Balances are active CS Executives only; the Agent column shows an initials avatar, name, designation, and employee ID. Used days come from approved leave in the July–June fiscal year. Each type starts at **5 days**; Admin can edit that person’s limit from the row Edit control. Company holiday dates are skipped in used-day counts.
+- Balance + Holidays is reachable by both roles. The holidays board shows every month of the current calendar year; the current month is marked **Now**. Public catalog dates use `PH`, company holidays use `CH`, and past dates use a disabled / Past state. Admins can create a company holiday. Executives see the same year grid read-only. Balances are active CS Executives only; `listLeaveBalances` takes the signed-in `viewerId` and returns only that person’s row when the viewer is a CS Executive. The Agent column shows an initials avatar, name, designation, and employee ID. Used days come from approved leave in the July–June fiscal year. Each type starts at **5 days**; Admin can edit that person’s limit from the row Edit control. Company holiday dates are skipped in used-day counts.
 - History lists closed leave. Admins see everyone; executives see their own. Export CSV is client-side.
 
 ## Attendance

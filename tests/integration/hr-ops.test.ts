@@ -468,6 +468,46 @@ describe("roster, leave, and attendance", () => {
       ]),
     );
   });
+
+  it("shows an executive only their own leave balance plus the holiday year grid", async () => {
+    const { admin, executive } = await seedPeople(prisma);
+    const other = await prisma.user.create({
+      data: {
+        employeeId: "1511",
+        name: "Other Executive",
+        designation: "Executive",
+        role: "CS_EXECUTIVE",
+        accountStatus: "ACTIVE",
+        credential: {
+          create: {
+            passwordHash: await argon2.hash(tempPassword, {
+              type: argon2.argon2id,
+              memoryCost: 65_536,
+              timeCost: 3,
+              parallelism: 4,
+            }),
+          },
+        },
+      },
+    });
+
+    const adminBoard = await listLeaveBalances(prisma, {
+      now,
+      viewerId: admin.id,
+    });
+    expect(adminBoard.rows.map((row) => row.userId).sort()).toEqual(
+      [executive.id, other.id].sort(),
+    );
+    expect(adminBoard.holidays.length).toBeGreaterThan(0);
+
+    const mine = await listLeaveBalances(prisma, {
+      now,
+      viewerId: executive.id,
+    });
+    expect(mine.rows.map((row) => row.userId)).toEqual([executive.id]);
+    expect(mine.holidays).toEqual(adminBoard.holidays);
+    expect(mine.fiscalYearLabel).toBe(adminBoard.fiscalYearLabel);
+  });
 });
 
 async function seedPeople(prisma: PrismaClient) {

@@ -1,4 +1,5 @@
 import type { ClientContactKind, Prisma, PrismaClient } from "../../../generated/prisma/client";
+import type { ClientTimeZoneSource } from "../domain/time-zones";
 import {
   CLIENT_ERRORS,
   clientIsComplete,
@@ -232,6 +233,20 @@ export async function listClients(
     return records.filter((client) => !client.complete);
   }
   return records;
+}
+
+export async function listClientTimeZones(
+  prisma: PrismaClient,
+): Promise<ClientTimeZoneSource[]> {
+  return prisma.client.findMany({
+    select: {
+      id: true,
+      internalName: true,
+      country: true,
+      timeZone: true,
+    },
+    orderBy: [{ internalName: "asc" }],
+  });
 }
 
 export async function getClient(

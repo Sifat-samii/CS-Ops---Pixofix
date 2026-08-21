@@ -19,7 +19,7 @@ Give Admin a Roster nested page to (1) pre-authorize overtime for a CS Executive
 ## Roles and access
 
 - `ADMIN` only.
-- Route `/roster/overtime`. `requiredRolesForPath` must check this path **before** the `/roster/` prefix (same pattern as `/leave/balances`).
+- Route `/roster/overtime`. `requiredRolesForPath` must check this path **before** the `/roster/` prefix.
 - Page uses `requireRole(["ADMIN"])`. Hiding the nav item is not authorization.
 - CS Executives do not see Overtime in the sidebar. Unknown or forbidden access redirects to `/workspace/support-desk?notice=forbidden`.
 

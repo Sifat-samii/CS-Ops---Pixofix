@@ -122,6 +122,7 @@ const EXECUTIVE_NAVIGATION: NavigationGroup[] = [
         label: "Leave",
         children: [
           { href: "/leave/requests", label: "My requests" },
+          { href: "/leave/balances", label: "Balance + Holidays" },
         ],
       },
       { href: "/notifications", label: "Notifications" },
@@ -145,9 +146,6 @@ export function requiredRolesForPath(pathname: string): readonly AppRole[] {
   }
   if (pathname === "/roster" || pathname.startsWith("/roster/")) {
     return BOTH_ROLES;
-  }
-  if (pathname === "/leave/balances" || pathname.startsWith("/leave/balances/")) {
-    return ["ADMIN"];
   }
   if (pathname === "/leave/history" || pathname.startsWith("/leave/history/")) {
     return [];
