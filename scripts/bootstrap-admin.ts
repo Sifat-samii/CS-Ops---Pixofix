@@ -6,6 +6,7 @@ import argon2 from "argon2";
 
 import type { PrismaClient } from "../generated/prisma/client";
 import { strongPassword } from "../lib/auth/validation";
+import { addActiveUserToOpenChannels } from "../lib/messages/server/message-service";
 import { createPrismaClient } from "../lib/prisma";
 
 export type AdminCandidate = {
@@ -72,6 +73,7 @@ export async function activateAdminWithCredential(
         },
       },
     });
+    await addActiveUserToOpenChannels(transaction, userId);
   });
 }
 

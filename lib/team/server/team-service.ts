@@ -21,6 +21,7 @@ import {
   TEAM_ERRORS,
 } from "../domain/contact";
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import { addActiveUserToOpenChannels } from "../../messages/server/message-service";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -506,6 +507,9 @@ export async function setTeamAccountStatus(
           details: { from: current.accountStatus, to: input.nextStatus },
         },
       });
+    }
+    if (input.nextStatus === "ACTIVE" && current.accountStatus !== "ACTIVE") {
+      await addActiveUserToOpenChannels(transaction, user.id);
     }
     return toRecord(user);
   });

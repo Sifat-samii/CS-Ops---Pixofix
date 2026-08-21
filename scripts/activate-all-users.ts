@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import type { PrismaClient } from "../generated/prisma/client";
 import { hashPassword } from "../lib/auth/password";
 import { strongPassword } from "../lib/auth/validation";
+import { addActiveUserToOpenChannels } from "../lib/messages/server/message-service";
 import { createPrismaClient } from "../lib/prisma";
 
 export function assertSharedPassword(password: string): void {
@@ -36,6 +37,7 @@ export async function activateAllUsersWithSharedPassword(
         create: { userId: user.id, passwordHash },
         update: { passwordHash },
       });
+      await addActiveUserToOpenChannels(transaction, user.id);
     }
   });
 

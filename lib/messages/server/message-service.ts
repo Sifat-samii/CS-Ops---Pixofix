@@ -1,0 +1,332 @@
+import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import type { AppRole } from "../../auth/authorization";
+import {
+  MESSAGES_ERRORS,
+  isConversationUnread,
+  normalizeChannelName,
+  sortPair,
+} from "../domain";
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+export type MessagesActor = {
+  id: string;
+  role: AppRole;
+};
+
+export type ConversationRecord = {
+  id: string;
+  type: "CHANNEL" | "DIRECT";
+  name: string | null;
+  topic: string | null;
+  createdById: string;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type RailItem = {
+  id: string;
+  type: "CHANNEL" | "DIRECT";
+  title: string;
+  archived: boolean;
+  unread: boolean;
+  mentioned: boolean;
+  lastActivityAt: Date;
+};
+
+export type PersonOption = {
+  id: string;
+  name: string;
+  employeeId: string;
+};
+
+function requireAdmin(actor: MessagesActor): void {
+  if (actor.role !== "ADMIN") {
+    throw new Error(MESSAGES_ERRORS.NOT_ADMIN);
+  }
+}
+
+function toConversationRecord(row: {
+  id: string;
+  type: "CHANNEL" | "DIRECT";
+  name: string | null;
+  topic: string | null;
+  createdById: string;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): ConversationRecord {
+  return {
+    id: row.id,
+    type: row.type,
+    name: row.name,
+    topic: row.topic,
+    createdById: row.createdById,
+    archivedAt: row.archivedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export async function assertMember(
+  db: Db,
+  conversationId: string,
+  userId: string,
+) {
+  const member = await db.conversationMember.findUnique({
+    where: { conversationId_userId: { conversationId, userId } },
+    include: { conversation: true },
+  });
+  if (!member) {
+    throw new Error(MESSAGES_ERRORS.NOT_MEMBER);
+  }
+  return member;
+}
+
+export async function createChannel(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; name: string; topic?: string },
+): Promise<ConversationRecord> {
+  requireAdmin(input.actor);
+  const name = normalizeChannelName(input.name);
+
+  return prisma.$transaction(async (transaction) => {
+    const taken = await transaction.conversation.findFirst({
+      where: { type: "CHANNEL", name },
+      select: { id: true },
+    });
+    if (taken) {
+      throw new Error(MESSAGES_ERRORS.NAME_TAKEN);
+    }
+
+    const conversation = await transaction.conversation.create({
+      data: {
+        type: "CHANNEL",
+        name,
+        topic: input.topic ?? null,
+        createdById: input.actor.id,
+      },
+    });
+    const activeUsers = await transaction.user.findMany({
+      where: { accountStatus: "ACTIVE" },
+      select: { id: true },
+    });
+    if (activeUsers.length > 0) {
+      await transaction.conversationMember.createMany({
+        data: activeUsers.map((user) => ({
+          conversationId: conversation.id,
+          userId: user.id,
+        })),
+      });
+    }
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "MESSAGES_CHANNEL_CREATED",
+        details: { conversationId: conversation.id, name },
+      },
+    });
+    return toConversationRecord(conversation);
+  });
+}
+
+export async function archiveChannel(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; conversationId: string },
+): Promise<ConversationRecord> {
+  requireAdmin(input.actor);
+
+  return prisma.$transaction(async (transaction) => {
+    const conversation = await transaction.conversation.findUnique({
+      where: { id: input.conversationId },
+    });
+    if (!conversation || conversation.type !== "CHANNEL") {
+      throw new Error(MESSAGES_ERRORS.NOT_FOUND);
+    }
+
+    const archived = await transaction.conversation.update({
+      where: { id: conversation.id },
+      data: { archivedAt: new Date() },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "MESSAGES_CHANNEL_ARCHIVED",
+        details: { conversationId: conversation.id },
+      },
+    });
+    return toConversationRecord(archived);
+  });
+}
+
+export async function openDirectMessage(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; otherUserId: string },
+): Promise<ConversationRecord> {
+  const pair = sortPair(input.actor.id, input.otherUserId);
+  const other = await prisma.user.findUnique({
+    where: { id: input.otherUserId },
+    select: { id: true, accountStatus: true },
+  });
+  if (!other || other.accountStatus !== "ACTIVE") {
+    throw new Error(MESSAGES_ERRORS.PERSON_NOT_FOUND);
+  }
+
+  const existing = await prisma.directPair.findFirst({
+    where: { userIdLow: pair.userIdLow, userIdHigh: pair.userIdHigh },
+    include: { conversation: true },
+  });
+  if (existing) {
+    return toConversationRecord(existing.conversation);
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const raced = await transaction.directPair.findFirst({
+      where: { userIdLow: pair.userIdLow, userIdHigh: pair.userIdHigh },
+      include: { conversation: true },
+    });
+    if (raced) {
+      return toConversationRecord(raced.conversation);
+    }
+
+    const conversation = await transaction.conversation.create({
+      data: {
+        type: "DIRECT",
+        createdById: input.actor.id,
+        members: {
+          create: [{ userId: pair.userIdLow }, { userId: pair.userIdHigh }],
+        },
+        directPair: {
+          create: {
+            userIdLow: pair.userIdLow,
+            userIdHigh: pair.userIdHigh,
+          },
+        },
+      },
+    });
+    return toConversationRecord(conversation);
+  });
+}
+
+export async function addActiveUserToOpenChannels(
+  db: Db,
+  userId: string,
+): Promise<void> {
+  const openChannels = await db.conversation.findMany({
+    where: { type: "CHANNEL", archivedAt: null },
+    select: { id: true },
+  });
+  if (openChannels.length === 0) {
+    return;
+  }
+  await db.conversationMember.createMany({
+    data: openChannels.map((channel) => ({
+      conversationId: channel.id,
+      userId,
+    })),
+    skipDuplicates: true,
+  });
+}
+
+export async function listPeople(
+  db: Db,
+  input: { actor: MessagesActor },
+): Promise<PersonOption[]> {
+  return db.user.findMany({
+    where: { accountStatus: "ACTIVE", id: { not: input.actor.id } },
+    select: { id: true, name: true, employeeId: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function listRail(
+  db: Db,
+  input: { actor: MessagesActor },
+): Promise<RailItem[]> {
+  const memberships = await db.conversationMember.findMany({
+    where: { userId: input.actor.id },
+    include: {
+      conversation: {
+        include: {
+          members: {
+            include: {
+              user: { select: { id: true, name: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (memberships.length === 0) {
+    return [];
+  }
+
+  const conversationIds = memberships.map((row) => row.conversationId);
+  const [latestAny, latestOther] = await Promise.all([
+    db.conversationMessage.groupBy({
+      by: ["conversationId"],
+      where: { conversationId: { in: conversationIds } },
+      _max: { createdAt: true },
+    }),
+    db.conversationMessage.groupBy({
+      by: ["conversationId"],
+      where: {
+        conversationId: { in: conversationIds },
+        authorId: { not: input.actor.id },
+        deletedAt: null,
+      },
+      _max: { createdAt: true },
+    }),
+  ]);
+  const lastActivityById = new Map(
+    latestAny.map((row) => [row.conversationId, row._max.createdAt]),
+  );
+  const otherCreatedById = new Map(
+    latestOther.map((row) => [row.conversationId, row._max.createdAt]),
+  );
+
+  const items = memberships.map((membership) => {
+    const conversation = membership.conversation;
+    const other = conversation.members.find(
+      (member) => member.userId !== input.actor.id,
+    );
+    const lastActivityAt =
+      lastActivityById.get(conversation.id) ?? conversation.createdAt;
+    return {
+      id: conversation.id,
+      type: conversation.type,
+      title:
+        conversation.type === "CHANNEL"
+          ? `#${conversation.name ?? ""}`
+          : (other?.user.name ?? "Direct message"),
+      archived: conversation.archivedAt != null,
+      unread: isConversationUnread({
+        lastReadAt: membership.lastReadAt,
+        otherCreatedAt: otherCreatedById.get(conversation.id) ?? null,
+      }),
+      mentioned: membership.mentionedAt != null,
+      lastActivityAt,
+    } satisfies RailItem;
+  });
+
+  return items.sort((left, right) => {
+    const group = railGroup(left) - railGroup(right);
+    if (group !== 0) {
+      return group;
+    }
+    return right.lastActivityAt.getTime() - left.lastActivityAt.getTime();
+  });
+}
+
+function railGroup(item: RailItem): number {
+  if (item.type === "CHANNEL" && !item.archived) {
+    return 0;
+  }
+  if (item.type === "CHANNEL") {
+    return 1;
+  }
+  return 2;
+}
