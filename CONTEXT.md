@@ -1,6 +1,6 @@
 # TUUO CS Ops
 
-Last updated: 2026-08-21
+Last updated: 2026-08-22
 
 Customer-support operations for TUUO. Roles are `ADMIN` and `CS_EXECUTIVE`.
 
@@ -72,4 +72,32 @@ _Avoid_: Combining two Gmail threads into one ticket
 
 **Internal note**:
 A ticket message that is never sent via Gmail.
-_Avoid_: Treating notes as customer replies
+_Avoid_: Treating notes as customer replies, treating notes as Messages
+
+**Messages**:
+Internal text workspace for the CS floor: company-wide channels and 1:1 direct messages. Route `/workspace/messages`. Not Support Desk and not a ticket thread.
+_Avoid_: Chat as the product name, treating this as email
+
+**Channel**:
+A named company-wide Messages room. Admin creates and archives it. Every ACTIVE user is a member.
+_Avoid_: Private Slack-style channels, ticket queues
+
+**Direct message**:
+A 1:1 Messages conversation between two people. Not a group DM.
+_Avoid_: Group DM, Slack Connect
+
+**Thread**:
+Nested replies under one channel message. The channel timeline stays a list of root messages.
+_Avoid_: Also send to channel, using threads in DMs
+
+**Quote**:
+An in-timeline reply that shows a snippet of another message in the same conversation.
+_Avoid_: Forward
+
+**Forward**:
+Copy a Messages message into another channel or DM with an optional note.
+_Avoid_: Quote, Gmail forward
+
+**Mention**:
+`@` plus a person, or `@all` for every member of that channel. `@all` is not used in DMs or thread replies.
+_Avoid_: @channel, @here, @everyone as UI labels

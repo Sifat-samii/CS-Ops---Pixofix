@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # TUUO CS Ops
 
-Last updated: 2026-08-21
+Last updated: 2026-08-22
 
 Single Next.js App Router app for TUUO customer-support operations. Roles are contract values: `ADMIN` and `CS_EXECUTIVE`. Authorization is enforced on the server (`proxy.ts`, `lib/auth/guards.ts`, `lib/auth/authorization.ts`); hiding UI is not authorization. Visible brand is TUUO (`app/components/brand-logo.tsx`, `public/tuuo-logo.png`). Compose database name `pixofix_cs_ops`, npm package `pixofix-cs-ops`, and test mailbox `support@pixofix.test` are leftover identifiers — do not rename them as part of UI work.
 
@@ -26,6 +26,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 - [docs/superpowers/specs/2026-08-17-overtime-design.md](docs/superpowers/specs/2026-08-17-overtime-design.md) — Admin Overtime (assign immediately; pending auto OT shows on the roster until rejected)
 - [docs/superpowers/specs/2026-08-17-company-holiday-design.md](docs/superpowers/specs/2026-08-17-company-holiday-design.md) — Admin company holidays (create, year grid, non-working day)
 - [docs/superpowers/specs/2026-08-21-support-desk-workspace-design.md](docs/superpowers/specs/2026-08-21-support-desk-workspace-design.md) — Support Desk as the email workspace
+- [docs/superpowers/specs/2026-08-22-internal-messages-design.md](docs/superpowers/specs/2026-08-22-internal-messages-design.md) — Internal Messages (channels + 1:1 DMs; approved, not shipped)
 - [docs/runbooks/office-server.md](docs/runbooks/office-server.md) — office-server start/stop
 - [docs/runbooks/gmail-pubsub.md](docs/runbooks/gmail-pubsub.md) — inbound mail
 - [CONTEXT.md](CONTEXT.md) — product language
@@ -42,6 +43,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/workspace/tickets` | both | Redirects to `/workspace/support-desk?view=all` |
 | `/workspace/tickets/[ticketId]` | both | Ticket detail (thread, reply send, internal note, triage, assets, templates) |
 | `/workspace/files` | both | Local-only upload/download preview |
+| `/workspace/messages` | both | Internal Messages: company-wide channels and 1:1 DMs. Not Support Desk. Approved, not shipped. |
 | `/workspace/assignment` | ADMIN | Redirects to `/workspace/support-desk?view=unassigned` |
 | `/workspace/assigned-task` | CS_EXECUTIVE | Redirects to `/workspace/support-desk?view=mine` |
 | `/roster` | both | Redirects to `/roster/current` |
@@ -79,6 +81,7 @@ Unknown or forbidden protected paths redirect to `/workspace/support-desk?notice
 - **Clients**: `lib/clients/domain`, `lib/clients/server/client-service.ts` (`listClients`, `listClientTimeZones`), `lib/clients/server/presenters.ts`, `app/(protected)/clients`, `app/components/client-directory.tsx`. `Client` + `ClientContact` (`POC` / `CC` / `INTERNAL`). CSV seed `pnpm db:import-clients` inserts by `internalName` and skips existing. Inbound tickets set nullable `clientId` when `customerEmail` matches a contact. Header time-zone board groups by IANA (`ianaTimeZone` + country), ticks in the browser, and uses office clock `Asia/Dhaka`.
 - **Roster / leave / attendance**: `lib/hr/calendar.ts`, `lib/roster`, `lib/leave`, `lib/attendance`, `lib/overtime`, `app/(protected)/roster`, `leave`, `attendance`. Current roster board: `app/components/roster-board.tsx`. Overtime: `OvertimeEntry` + `assignOvertime` / `reviewOvertime` (assign requires a current-week `RosterSlot`; roster shows **OT** hours on that shift cell for `PENDING` and `APPROVED`; reject removes auto OT from the roster). Company holidays: `CompanyHoliday` + `createCompanyHoliday`. Leave balances: `listLeaveBalances({ viewerId })` returns the holiday year grid plus all active CS executives for Admin, or only the signed-in executive’s row. Leave limits: `LeaveEntitlement` + `updateLeaveLimits` (`CASUAL`, `SICK`, `UNPAID`, `EARLY`; default 5 days). Attendance: rostered people start `ABSENT`; CS executives clock in with **Present** (`clockInAt`) and **Sign off** (`signOffAt`); first shift login is `firstLoginAt`. Idle stays blank.
 - **Mail ingest**: `POST /api/webhooks/gmail` → `EmailEvent` upsert → `gmailSyncQueue` / `worker.ts` poll of `QUEUED` → `lib/gmail/sync.ts` → Prisma
+- **Messages**: not shipped. Spec [2026-08-22-internal-messages-design.md](docs/superpowers/specs/2026-08-22-internal-messages-design.md). Planned module `lib/messages`, route `/workspace/messages`, Prisma `Conversation*` models. Do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
 - **Prisma CLI**: `prisma.config.ts` (not the app runtime URL)
 - **Schema**: `prisma/schema.prisma`
 
@@ -105,3 +108,4 @@ The compose template uses database name `pixofix_cs_ops` and separate app/worker
 - Analytics, notice, notifications, and SOP remain unrelated coming-later shells.
 - Team profile view polish is approved and not shipped.
 - Leave History (`/leave/history`) is disabled for now: hidden from nested Leave nav and denied for both roles.
+- Internal Messages is approved and not shipped ([2026-08-22-internal-messages-design.md](docs/superpowers/specs/2026-08-22-internal-messages-design.md)).
