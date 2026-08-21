@@ -53,11 +53,20 @@ model User {
   attendanceDays     AttendanceDay[]
   attendanceUpdates  AttendanceDay[]  @relation("AttendanceUpdater")
   createdCompanyHolidays CompanyHoliday[] @relation("CompanyHolidayCreator")
+  weeklyHolidayWorkingDays WeeklyHolidayWorkingDay[] @relation("WeeklyHolidayWorkingDayCreator")
   leaveEntitlements      LeaveEntitlement[]
   overtimeEntries        OvertimeEntry[]    @relation("OvertimeSubject")
   createdOvertime        OvertimeEntry[]    @relation("OvertimeCreator")
   reviewedOvertime       OvertimeEntry[]    @relation("OvertimeReviewer")
   ticketPresence         TicketPresence[]
+  availabilityIntervals  AvailabilityInterval[]
+  createdConversations   Conversation[]          @relation("ConversationCreator")
+  conversationMembers    ConversationMember[]
+  directPairsLow         DirectPair[]            @relation("DirectPairLow")
+  directPairsHigh        DirectPair[]            @relation("DirectPairHigh")
+  conversationMessages   ConversationMessage[]
+  conversationMentions   ConversationMention[]
+  conversationReactions  ConversationReaction[]
 }
 
 enum RosterWeekStatus {
@@ -208,6 +217,13 @@ model CompanyHoliday {
   createdBy   User     @relation("CompanyHolidayCreator", fields: [createdById], references: [id], onDelete: Restrict)
 }
 
+model WeeklyHolidayWorkingDay {
+  date        DateTime @id @db.Date
+  createdById String
+  createdAt   DateTime @default(now())
+  createdBy   User     @relation("WeeklyHolidayWorkingDayCreator", fields: [createdById], references: [id], onDelete: Restrict)
+}
+
 model OvertimeEntry {
   id           String          @id @default(cuid())
   userId       String
@@ -332,6 +348,17 @@ enum TicketPresenceState {
   REPLYING
 }
 
+enum AvailabilityStatus {
+  ONLINE
+  BUSY
+  ON_BREAK
+}
+
+enum TicketAssignmentSource {
+  AUTO
+  ADMIN
+}
+
 enum AttachmentScanStatus {
   QUARANTINED
   CLEAN
@@ -440,14 +467,28 @@ model Ticket {
 }
 
 model TicketAssignment {
-  id         String   @id @default(cuid())
-  ticketId   String   @unique
+  id         String                 @id @default(cuid())
+  ticketId   String                 @unique
   assigneeId String
-  assignedAt DateTime @default(now())
-  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  assignee   User     @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  assignedAt DateTime               @default(now())
+  source     TicketAssignmentSource @default(ADMIN)
+  ticket     Ticket                 @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  assignee   User                   @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
 
   @@index([assigneeId])
+}
+
+model AvailabilityInterval {
+  id        String             @id @default(cuid())
+  userId    String
+  workDate  DateTime           @db.Date
+  status    AvailabilityStatus
+  startedAt DateTime
+  endedAt   DateTime?
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, endedAt])
+  @@index([userId, workDate])
 }
 
 model TicketStatusEvent {
@@ -622,4 +663,123 @@ model TicketPresence {
   user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([ticketId, userId])
+}
+
+enum ConversationType {
+  CHANNEL
+  DIRECT
+}
+
+enum ConversationMentionKind {
+  USER
+  ALL
+}
+
+model Conversation {
+  id          String           @id @default(cuid())
+  type        ConversationType
+  name        String?
+  topic       String?
+  createdById String
+  archivedAt  DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  createdBy   User             @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members     ConversationMember[]
+  directPair  DirectPair?
+  messages    ConversationMessage[]
+
+  @@unique([type, name])
+  @@index([type, archivedAt])
+}
+
+model ConversationMember {
+  id             String       @id @default(cuid())
+  conversationId String
+  userId         String
+  lastReadAt     DateTime?
+  lastReadMessageId String?
+  mentionedAt    DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, mentionedAt])
+}
+
+model DirectPair {
+  conversationId String       @id
+  userIdLow      String
+  userIdHigh     String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userLow        User         @relation("DirectPairLow", fields: [userIdLow], references: [id], onDelete: Restrict)
+  userHigh       User         @relation("DirectPairHigh", fields: [userIdHigh], references: [id], onDelete: Restrict)
+
+  @@unique([userIdLow, userIdHigh])
+}
+
+model ConversationMessage {
+  id               String   @id @default(cuid())
+  conversationId   String
+  authorId         String
+  body             String   @default("")
+  parentId         String?
+  quotedMessageId  String?
+  forwardedFromId  String?
+  editedAt         DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  author           User         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  parent           ConversationMessage?  @relation("MessageThread", fields: [parentId], references: [id], onDelete: Restrict)
+  replies          ConversationMessage[] @relation("MessageThread")
+  quoted           ConversationMessage?  @relation("MessageQuote", fields: [quotedMessageId], references: [id], onDelete: Restrict)
+  quotedBy         ConversationMessage[] @relation("MessageQuote")
+  forwardedFrom    ConversationMessage?  @relation("MessageForward", fields: [forwardedFromId], references: [id], onDelete: Restrict)
+  forwardedCopies  ConversationMessage[] @relation("MessageForward")
+  mentions         ConversationMention[]
+  reactions        ConversationReaction[]
+  attachments      ConversationAttachment[]
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, parentId, createdAt])
+  @@index([conversationId, updatedAt])
+}
+
+model ConversationMention {
+  id        String                   @id @default(cuid())
+  messageId String
+  userId    String
+  kind      ConversationMentionKind
+  message   ConversationMessage      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([userId])
+}
+
+model ConversationReaction {
+  id        String              @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  message   ConversationMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+}
+
+model ConversationAttachment {
+  id         String               @id @default(cuid())
+  messageId  String
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  scanStatus AttachmentScanStatus @default(QUARANTINED)
+  objectKey  String
+  createdAt  DateTime             @default(now())
+  message    ConversationMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, scanStatus])
 }
