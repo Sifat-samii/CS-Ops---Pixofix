@@ -1,9 +1,11 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import type { AppRole } from "../../auth/authorization";
 import {
+  MAX_MESSAGE_CHARS,
   MESSAGES_ERRORS,
   isConversationUnread,
   normalizeChannelName,
+  parseMentions,
   sortPair,
 } from "../domain";
 
@@ -41,6 +43,20 @@ export type PersonOption = {
   employeeId: string;
 };
 
+export type MessageRecord = {
+  id: string;
+  conversationId: string;
+  authorId: string;
+  body: string;
+  parentId: string | null;
+  quotedMessageId: string | null;
+  forwardedFromId: string | null;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 function requireAdmin(actor: MessagesActor): void {
   if (actor.role !== "ADMIN") {
     throw new Error(MESSAGES_ERRORS.NOT_ADMIN);
@@ -64,6 +80,34 @@ function toConversationRecord(row: {
     topic: row.topic,
     createdById: row.createdById,
     archivedAt: row.archivedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toMessageRecord(row: {
+  id: string;
+  conversationId: string;
+  authorId: string;
+  body: string;
+  parentId: string | null;
+  quotedMessageId: string | null;
+  forwardedFromId: string | null;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): MessageRecord {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    authorId: row.authorId,
+    body: row.body,
+    parentId: row.parentId,
+    quotedMessageId: row.quotedMessageId,
+    forwardedFromId: row.forwardedFromId,
+    editedAt: row.editedAt,
+    deletedAt: row.deletedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -329,4 +373,319 @@ function railGroup(item: RailItem): number {
     return 1;
   }
   return 2;
+}
+
+function trimMessageBody(body: string): string {
+  const trimmed = body.trim();
+  if (trimmed.length === 0) {
+    throw new Error(MESSAGES_ERRORS.BODY_REQUIRED);
+  }
+  if (trimmed.length > MAX_MESSAGE_CHARS) {
+    throw new Error(MESSAGES_ERRORS.BODY_TOO_LONG);
+  }
+  return trimmed;
+}
+
+function assertChannelNotArchived(conversation: {
+  type: "CHANNEL" | "DIRECT";
+  archivedAt: Date | null;
+}): void {
+  if (conversation.type === "CHANNEL" && conversation.archivedAt != null) {
+    throw new Error(MESSAGES_ERRORS.ARCHIVED);
+  }
+}
+
+async function loadMemberPeople(db: Db, conversationId: string) {
+  const members = await db.conversationMember.findMany({
+    where: { conversationId },
+    include: {
+      user: { select: { id: true, name: true, employeeId: true } },
+    },
+  });
+  return members.map((member) => ({
+    id: member.user.id,
+    name: member.user.name,
+    employeeId: member.user.employeeId,
+  }));
+}
+
+function uniqueIds(ids: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+function resolveMentions(input: {
+  body: string;
+  members: Array<{ id: string; name: string; employeeId: string }>;
+  allowAll: boolean;
+  authorId: string;
+  mentionedUserIds?: string[];
+}): { allUserIds: string[]; userMentionIds: string[] } {
+  const parsed = parseMentions({
+    body: input.body,
+    members: input.members,
+    allowAll: input.allowAll,
+  });
+  const memberIds = new Set(input.members.map((member) => member.id));
+  const extra = (input.mentionedUserIds ?? []).filter(
+    (userId) => memberIds.has(userId) && userId !== input.authorId,
+  );
+  const userMentionIds = uniqueIds(
+    [...parsed.userIds, ...extra].filter((userId) => userId !== input.authorId),
+  );
+  const allUserIds = parsed.mentionAll
+    ? input.members
+        .map((member) => member.id)
+        .filter((userId) => userId !== input.authorId)
+    : [];
+  return { allUserIds, userMentionIds };
+}
+
+async function persistMentions(
+  db: Db,
+  input: {
+    conversationId: string;
+    messageId: string;
+    allUserIds: string[];
+    userMentionIds: string[];
+    now: Date;
+  },
+): Promise<void> {
+  const rows = [
+    ...input.allUserIds.map((userId) => ({
+      messageId: input.messageId,
+      userId,
+      kind: "ALL" as const,
+    })),
+    ...input.userMentionIds.map((userId) => ({
+      messageId: input.messageId,
+      userId,
+      kind: "USER" as const,
+    })),
+  ];
+  if (rows.length > 0) {
+    await db.conversationMention.createMany({ data: rows });
+  }
+  const badgeIds = uniqueIds([...input.allUserIds, ...input.userMentionIds]);
+  if (badgeIds.length > 0) {
+    await db.conversationMember.updateMany({
+      where: {
+        conversationId: input.conversationId,
+        userId: { in: badgeIds },
+      },
+      data: { mentionedAt: input.now },
+    });
+  }
+}
+
+export async function sendMessage(
+  prisma: PrismaClient,
+  input: {
+    actor: MessagesActor;
+    conversationId: string;
+    body: string;
+    parentId?: string;
+    quotedMessageId?: string;
+    mentionedUserIds?: string[];
+  },
+): Promise<MessageRecord> {
+  return prisma.$transaction(async (transaction) => {
+    const membership = await assertMember(
+      transaction,
+      input.conversationId,
+      input.actor.id,
+    );
+    const conversation = membership.conversation;
+    assertChannelNotArchived(conversation);
+    const body = trimMessageBody(input.body);
+
+    if (input.parentId) {
+      if (conversation.type !== "CHANNEL") {
+        throw new Error(MESSAGES_ERRORS.THREAD_NOT_ALLOWED);
+      }
+      const parent = await transaction.conversationMessage.findUnique({
+        where: { id: input.parentId },
+      });
+      if (
+        !parent ||
+        parent.conversationId !== input.conversationId ||
+        parent.parentId != null
+      ) {
+        throw new Error(MESSAGES_ERRORS.THREAD_PARENT);
+      }
+    }
+
+    if (input.quotedMessageId) {
+      const quoted = await transaction.conversationMessage.findUnique({
+        where: { id: input.quotedMessageId },
+      });
+      if (!quoted || quoted.conversationId !== input.conversationId) {
+        throw new Error(MESSAGES_ERRORS.QUOTE_MISMATCH);
+      }
+    }
+
+    const members = await loadMemberPeople(transaction, input.conversationId);
+    const allowAll = conversation.type === "CHANNEL" && !input.parentId;
+    const mentions = resolveMentions({
+      body,
+      members,
+      allowAll,
+      authorId: input.actor.id,
+      mentionedUserIds: input.mentionedUserIds,
+    });
+
+    const message = await transaction.conversationMessage.create({
+      data: {
+        conversationId: input.conversationId,
+        authorId: input.actor.id,
+        body,
+        parentId: input.parentId ?? null,
+        quotedMessageId: input.quotedMessageId ?? null,
+      },
+    });
+    const now = new Date();
+    await persistMentions(transaction, {
+      conversationId: input.conversationId,
+      messageId: message.id,
+      allUserIds: mentions.allUserIds,
+      userMentionIds: mentions.userMentionIds,
+      now,
+    });
+    await transaction.conversationMember.update({
+      where: {
+        conversationId_userId: {
+          conversationId: input.conversationId,
+          userId: input.actor.id,
+        },
+      },
+      data: {
+        lastReadAt: now,
+        lastReadMessageId: message.id,
+      },
+    });
+    return toMessageRecord(message);
+  });
+}
+
+export async function editMessage(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; messageId: string; body: string },
+): Promise<MessageRecord> {
+  return prisma.$transaction(async (transaction) => {
+    const message = await transaction.conversationMessage.findUnique({
+      where: { id: input.messageId },
+      include: { conversation: true },
+    });
+    if (!message) {
+      throw new Error(MESSAGES_ERRORS.MESSAGE_NOT_FOUND);
+    }
+    await assertMember(transaction, message.conversationId, input.actor.id);
+    assertChannelNotArchived(message.conversation);
+    if (message.deletedAt != null || message.authorId !== input.actor.id) {
+      throw new Error(MESSAGES_ERRORS.CANNOT_EDIT);
+    }
+    const body = trimMessageBody(input.body);
+    const members = await loadMemberPeople(transaction, message.conversationId);
+    const allowAll =
+      message.conversation.type === "CHANNEL" && message.parentId == null;
+    const mentions = resolveMentions({
+      body,
+      members,
+      allowAll,
+      authorId: input.actor.id,
+    });
+    const now = new Date();
+
+    await transaction.conversationMention.deleteMany({
+      where: { messageId: message.id },
+    });
+    const edited = await transaction.conversationMessage.update({
+      where: { id: message.id },
+      data: { body, editedAt: now },
+    });
+    await persistMentions(transaction, {
+      conversationId: message.conversationId,
+      messageId: message.id,
+      allUserIds: mentions.allUserIds,
+      userMentionIds: mentions.userMentionIds,
+      now,
+    });
+    return toMessageRecord(edited);
+  });
+}
+
+export async function deleteMessage(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; messageId: string },
+): Promise<MessageRecord> {
+  return prisma.$transaction(async (transaction) => {
+    const message = await transaction.conversationMessage.findUnique({
+      where: { id: input.messageId },
+      include: { conversation: true },
+    });
+    if (!message) {
+      throw new Error(MESSAGES_ERRORS.MESSAGE_NOT_FOUND);
+    }
+    await assertMember(transaction, message.conversationId, input.actor.id);
+    assertChannelNotArchived(message.conversation);
+    if (message.deletedAt != null) {
+      throw new Error(MESSAGES_ERRORS.CANNOT_DELETE);
+    }
+    const isAuthor = message.authorId === input.actor.id;
+    if (!isAuthor && input.actor.role !== "ADMIN") {
+      throw new Error(MESSAGES_ERRORS.CANNOT_DELETE);
+    }
+
+    const tombstone = await transaction.conversationMessage.update({
+      where: { id: message.id },
+      data: { deletedAt: new Date(), body: "" },
+    });
+    if (!isAuthor) {
+      await transaction.auditLog.create({
+        data: {
+          actorId: input.actor.id,
+          targetId: message.authorId,
+          action: "MESSAGES_MESSAGE_DELETED",
+          details: {
+            conversationId: message.conversationId,
+            messageId: message.id,
+          },
+        },
+      });
+    }
+    return toMessageRecord(tombstone);
+  });
+}
+
+export async function markRead(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; conversationId: string },
+): Promise<void> {
+  await assertMember(prisma, input.conversationId, input.actor.id);
+  const latest = await prisma.conversationMessage.findFirst({
+    where: { conversationId: input.conversationId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true },
+  });
+  await prisma.conversationMember.update({
+    where: {
+      conversationId_userId: {
+        conversationId: input.conversationId,
+        userId: input.actor.id,
+      },
+    },
+    data: {
+      lastReadAt: new Date(),
+      lastReadMessageId: latest?.id ?? null,
+      mentionedAt: null,
+    },
+  });
 }

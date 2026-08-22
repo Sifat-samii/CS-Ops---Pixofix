@@ -2,13 +2,17 @@ import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
-import { MESSAGES_ERRORS } from "../../lib/messages/domain";
+import { MAX_MESSAGE_CHARS, MESSAGES_ERRORS } from "../../lib/messages/domain";
 import {
   archiveChannel,
   createChannel,
+  deleteMessage,
+  editMessage,
   listPeople,
   listRail,
+  markRead,
   openDirectMessage,
+  sendMessage,
 } from "../../lib/messages/server/message-service";
 import { setTeamAccountStatus } from "../../lib/team/server/team-service";
 import { activateAllUsersWithSharedPassword } from "../../scripts/activate-all-users";
@@ -291,6 +295,394 @@ describe("messages channels, DMs, and activation membership", () => {
         },
       }),
     ).resolves.toMatchObject({ userId: people.admin.id });
+  });
+
+  it("marks the channel unread for E1 after someone else sends, not for the author", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.admin),
+      conversationId: channel.id,
+      body: "  shift notes  ",
+    });
+
+    expect(sent.body).toBe("shift notes");
+    const author = await prisma.conversationMember.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId: channel.id,
+          userId: people.admin.id,
+        },
+      },
+    });
+    expect(author).toMatchObject({
+      lastReadAt: expect.any(Date),
+      lastReadMessageId: sent.id,
+    });
+
+    const e1Rail = await listRail(prisma, { actor: asActor(people.e1) });
+    expect(e1Rail.find((item) => item.id === channel.id)).toMatchObject({
+      unread: true,
+    });
+    const authorRail = await listRail(prisma, { actor: asActor(people.admin) });
+    expect(authorRail.find((item) => item.id === channel.id)).toMatchObject({
+      unread: false,
+    });
+  });
+
+  it("rejects an empty trimmed body and a body over 8000 characters", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    await expect(
+      sendMessage(prisma, {
+        actor: asActor(people.admin),
+        conversationId: channel.id,
+        body: "   ",
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.BODY_REQUIRED);
+    await expect(
+      sendMessage(prisma, {
+        actor: asActor(people.admin),
+        conversationId: channel.id,
+        body: "a".repeat(MAX_MESSAGE_CHARS + 1),
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.BODY_TOO_LONG);
+  });
+
+  it("creates ALL mentions for every member except the author on @all", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.admin),
+      conversationId: channel.id,
+      body: "please read @all",
+    });
+
+    const mentions = await prisma.conversationMention.findMany({
+      where: { messageId: sent.id },
+    });
+    expect(
+      mentions
+        .filter((row) => row.kind === "ALL")
+        .map((row) => row.userId)
+        .sort(),
+    ).toEqual([people.e1.id, people.e2.id].sort());
+    expect(mentions.map((row) => row.userId)).not.toContain(people.admin.id);
+
+    const e1Member = await prisma.conversationMember.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId: channel.id,
+          userId: people.e1.id,
+        },
+      },
+    });
+    const authorMember = await prisma.conversationMember.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId: channel.id,
+          userId: people.admin.id,
+        },
+      },
+    });
+    expect(e1Member?.mentionedAt).toBeInstanceOf(Date);
+    expect(authorMember?.mentionedAt).toBeNull();
+  });
+
+  it("notifies a member mentioned by employeeId @2002", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.admin),
+      conversationId: channel.id,
+      body: "please check @2002",
+    });
+
+    await expect(
+      prisma.conversationMention.findMany({ where: { messageId: sent.id } }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        userId: people.e2.id,
+        kind: "USER",
+      }),
+    ]);
+    const e2Member = await prisma.conversationMember.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId: channel.id,
+          userId: people.e2.id,
+        },
+      },
+    });
+    expect(e2Member?.mentionedAt).toBeInstanceOf(Date);
+  });
+
+  it("creates no ALL mentions for @all in a thread reply", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const root = await sendMessage(prisma, {
+      actor: asActor(people.admin),
+      conversationId: channel.id,
+      body: "root",
+    });
+    const reply = await sendMessage(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      body: "thread @all",
+      parentId: root.id,
+    });
+
+    expect(reply.parentId).toBe(root.id);
+    await expect(
+      prisma.conversationMention.findMany({
+        where: { messageId: reply.id, kind: "ALL" },
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it("creates no ALL mentions for @all in a DM", async () => {
+    const people = await seedPeople(prisma);
+    const dm = await openDirectMessage(prisma, {
+      actor: asActor(people.e1),
+      otherUserId: people.e2.id,
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.e1),
+      conversationId: dm.id,
+      body: "hey @all",
+    });
+
+    await expect(
+      prisma.conversationMention.findMany({
+        where: { messageId: sent.id, kind: "ALL" },
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it("rejects a thread reply on a DM", async () => {
+    const people = await seedPeople(prisma);
+    const dm = await openDirectMessage(prisma, {
+      actor: asActor(people.e1),
+      otherUserId: people.e2.id,
+    });
+    const root = await sendMessage(prisma, {
+      actor: asActor(people.e1),
+      conversationId: dm.id,
+      body: "hello",
+    });
+    await expect(
+      sendMessage(prisma, {
+        actor: asActor(people.e2),
+        conversationId: dm.id,
+        body: "thread",
+        parentId: root.id,
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.THREAD_NOT_ALLOWED);
+  });
+
+  it("rejects a thread reply to a reply", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const root = await sendMessage(prisma, {
+      actor: asActor(people.admin),
+      conversationId: channel.id,
+      body: "root",
+    });
+    const reply = await sendMessage(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      body: "reply",
+      parentId: root.id,
+    });
+    await expect(
+      sendMessage(prisma, {
+        actor: asActor(people.e2),
+        conversationId: channel.id,
+        body: "nested",
+        parentId: reply.id,
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.THREAD_PARENT);
+  });
+
+  it("rejects a quote from another conversation", async () => {
+    const people = await seedPeople(prisma);
+    const admin = asActor(people.admin);
+    const source = await createChannel(prisma, { actor: admin, name: "alpha" });
+    const dest = await createChannel(prisma, { actor: admin, name: "beta" });
+    const original = await sendMessage(prisma, {
+      actor: admin,
+      conversationId: source.id,
+      body: "original",
+    });
+    await expect(
+      sendMessage(prisma, {
+        actor: admin,
+        conversationId: dest.id,
+        body: "quoting",
+        quotedMessageId: original.id,
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.QUOTE_MISMATCH);
+  });
+
+  it("rejects edit by a non-author and sets editedAt for the author", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      body: "draft",
+    });
+    await expect(
+      editMessage(prisma, {
+        actor: asActor(people.e2),
+        messageId: sent.id,
+        body: "hijack",
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.CANNOT_EDIT);
+
+    const edited = await editMessage(prisma, {
+      actor: asActor(people.e1),
+      messageId: sent.id,
+      body: "final",
+    });
+    expect(edited.body).toBe("final");
+    expect(edited.editedAt).toBeInstanceOf(Date);
+  });
+
+  it("tombstones when the author deletes and does not write that audit", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      body: "remove me",
+    });
+    const tombstone = await deleteMessage(prisma, {
+      actor: asActor(people.e1),
+      messageId: sent.id,
+    });
+
+    expect(tombstone).toMatchObject({
+      id: sent.id,
+      body: "",
+      deletedAt: expect.any(Date),
+    });
+    await expect(
+      prisma.conversationMessage.findUnique({ where: { id: sent.id } }),
+    ).resolves.toMatchObject({ body: "", deletedAt: expect.any(Date) });
+    await expect(
+      prisma.auditLog.findFirst({
+        where: { action: "MESSAGES_MESSAGE_DELETED" },
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it("lets Admin tombstone E1's message and audits the author", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      body: "off topic",
+    });
+    const tombstone = await deleteMessage(prisma, {
+      actor: asActor(people.admin),
+      messageId: sent.id,
+    });
+
+    expect(tombstone).toMatchObject({ body: "", deletedAt: expect.any(Date) });
+    await expect(
+      prisma.auditLog.findFirst({
+        where: { action: "MESSAGES_MESSAGE_DELETED" },
+      }),
+    ).resolves.toMatchObject({
+      actorId: people.admin.id,
+      targetId: people.e1.id,
+    });
+  });
+
+  it("rejects send into an archived channel", async () => {
+    const people = await seedPeople(prisma);
+    const actor = asActor(people.admin);
+    const channel = await createChannel(prisma, { actor, name: "old-news" });
+    await archiveChannel(prisma, { actor, conversationId: channel.id });
+    await expect(
+      sendMessage(prisma, {
+        actor,
+        conversationId: channel.id,
+        body: "too late",
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.ARCHIVED);
+  });
+
+  it("clears unread and mentionedAt on markRead", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(prisma, {
+      actor: asActor(people.admin),
+      conversationId: channel.id,
+      body: "please check @2001",
+    });
+
+    const before = await listRail(prisma, { actor: asActor(people.e1) });
+    expect(before.find((item) => item.id === channel.id)).toMatchObject({
+      unread: true,
+      mentioned: true,
+    });
+
+    await markRead(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+    });
+
+    const after = await listRail(prisma, { actor: asActor(people.e1) });
+    expect(after.find((item) => item.id === channel.id)).toMatchObject({
+      unread: false,
+      mentioned: false,
+    });
+    const member = await prisma.conversationMember.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId: channel.id,
+          userId: people.e1.id,
+        },
+      },
+    });
+    expect(member).toMatchObject({
+      lastReadMessageId: sent.id,
+      mentionedAt: null,
+      lastReadAt: expect.any(Date),
+    });
   });
 });
 
