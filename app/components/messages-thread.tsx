@@ -114,6 +114,7 @@ export function MessagesThread({
       {root ? (
         <div className="shrink-0 border-t border-border">
           <MessagesComposer
+            key={`${root.conversationId}-${rootId}`}
             allowAll={false}
             conversationId={root.conversationId}
             memberCount={people.length + 1}

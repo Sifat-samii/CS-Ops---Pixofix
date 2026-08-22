@@ -209,6 +209,7 @@ export function MessagesTimeline({
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  const scrolledHighlightRef = useRef<string | undefined>(undefined);
   const [showJump, setShowJump] = useState(false);
   const roots = messages.filter((message) => message.parentId == null);
   const replyCounts = countReplies(messages);
@@ -225,10 +226,18 @@ export function MessagesTimeline({
 
   useEffect(() => {
     if (!highlightMessageId) {
+      scrolledHighlightRef.current = undefined;
+      return;
+    }
+    if (scrolledHighlightRef.current === highlightMessageId) {
       return;
     }
     const node = document.getElementById(`message-${highlightMessageId}`);
-    node?.scrollIntoView({ block: "center" });
+    if (!node) {
+      return;
+    }
+    node.scrollIntoView({ block: "center" });
+    scrolledHighlightRef.current = highlightMessageId;
   }, [highlightMessageId, messages]);
 
   function onScroll() {
@@ -288,7 +297,7 @@ export function MessagesTimeline({
                     </p>
                   ) : null}
                   <MessageItem
-                    allowThread={conversationType === "CHANNEL" && !readOnly}
+                    allowThread={conversationType === "CHANNEL"}
                     highlighted={message.id === highlightMessageId}
                     message={message}
                     onForward={onForward}
@@ -349,7 +358,8 @@ export function MessageItem({
     !message.deleted &&
     (message.authorId === viewerId || viewerRole === "ADMIN");
   const canReact = !readOnly && !message.deleted;
-  const showThreadAction = allowThread && (threadPane || message.parentId == null);
+  const showThreadAction =
+    allowThread && !readOnly && (threadPane || message.parentId == null);
 
   return (
     <article
@@ -646,19 +656,58 @@ function MessageAttachmentChip({
 }: {
   attachment: MessagesUiMessage["attachments"][number];
 }) {
-  const [state, action] = useActionState(requestMessageDownloadAction, {});
   const isImage =
     attachment.mimeType === "image/png" || attachment.mimeType === "image/jpeg";
+  const [state, action] = useActionState(requestMessageDownloadAction, {});
+  const [previewUrl, setPreviewUrl] = useState<string | undefined>();
+  const [previewError, setPreviewError] = useState<string | undefined>();
+  const [previewLoading, setPreviewLoading] = useState(isImage);
+
+  useEffect(() => {
+    if (!isImage) {
+      return;
+    }
+    let cancelled = false;
+    const formData = new FormData();
+    formData.set("attachmentId", attachment.id);
+    void requestMessageDownloadAction({}, formData).then((result) => {
+      if (cancelled) {
+        return;
+      }
+      if (result.downloadUrl) {
+        setPreviewUrl(result.downloadUrl);
+        setPreviewError(undefined);
+      } else {
+        setPreviewError(result.error ?? "Could not load preview.");
+      }
+      setPreviewLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [attachment.id, isImage]);
+
+  const imageUrl = previewUrl ?? (isImage ? state.downloadUrl : undefined);
+  const error = previewError ?? state.error;
+
   return (
     <form action={action} className="rounded-md bg-white/5 px-2 py-2">
       <input name="attachmentId" type="hidden" value={attachment.id} />
-      {isImage && state.downloadUrl ? (
+      {imageUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           alt={attachment.fileName}
           className="mb-2 max-h-48 rounded-md"
-          src={state.downloadUrl}
+          src={imageUrl}
         />
+      ) : isImage && previewLoading ? (
+        <div
+          aria-busy="true"
+          className="mb-2 h-32 max-h-48 animate-pulse rounded-md bg-white/10"
+          role="status"
+        >
+          <span className="sr-only">Loading preview</span>
+        </div>
       ) : (
         <p className="text-xs text-muted">{attachment.fileName}</p>
       )}
@@ -668,9 +717,9 @@ function MessageAttachmentChip({
       >
         Download
       </PendingButton>
-      {state.error ? (
+      {error ? (
         <p className="mt-1 text-xs text-danger" role="alert">
-          {state.error}
+          {error}
         </p>
       ) : null}
     </form>

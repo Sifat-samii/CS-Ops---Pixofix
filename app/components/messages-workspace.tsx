@@ -89,7 +89,6 @@ export function MessagesWorkspace({
   }, [peopleOptions, selected]);
   const memberCount = peopleOptions.length + 1;
   const readOnly = Boolean(selected?.archived && selected.type === "CHANNEL");
-  const allowThread = selected?.type === "CHANNEL" && !readOnly;
   const openChannels = railItems.filter(
     (item) => item.type === "CHANNEL" && !item.archived,
   );
@@ -208,14 +207,24 @@ export function MessagesWorkspace({
         if (incoming == null || cancelled) {
           return;
         }
-        setTimeline((current) => ({
-          conversationId,
-          messages: mergeMessageViews(
-            current.conversationId === conversationId ? current.messages : [],
-            incoming,
-          ),
-          error: undefined,
-        }));
+        setTimeline((current) => {
+          const sameConversation = current.conversationId === conversationId;
+          if (
+            incoming.length === 0 &&
+            sameConversation &&
+            current.error === undefined
+          ) {
+            return current;
+          }
+          return {
+            conversationId,
+            messages: mergeMessageViews(
+              sameConversation ? current.messages : [],
+              incoming,
+            ),
+            error: undefined,
+          };
+        });
         cursor = {
           afterUpdatedAt: new Date(Date.now() - 1000).toISOString(),
           afterId: "",
@@ -244,7 +253,7 @@ export function MessagesWorkspace({
   }, [selectedId]);
 
   function openThread(rootId: string) {
-    if (!allowThread) {
+    if (selected?.type !== "CHANNEL") {
       return;
     }
     setThreadRootId(rootId);
@@ -259,6 +268,7 @@ export function MessagesWorkspace({
 
   const composer = selectedId ? (
     <MessagesComposer
+      key={selectedId}
       allowAll={selected?.type === "CHANNEL"}
       conversationId={selectedId}
       memberCount={memberCount}
@@ -311,6 +321,7 @@ export function MessagesWorkspace({
         />
         {selectedId && selected ? (
           <MessagesTimeline
+            key={selectedId}
             archived={selected.archived}
             canManageChannels={canManageChannels}
             composer={composer}
@@ -353,6 +364,7 @@ export function MessagesWorkspace({
         )}
         {openThreadRoot && selected?.type === "CHANNEL" ? (
           <MessagesThread
+            key={openThreadRoot}
             error={syncError}
             highlightMessageId={highlightMessageId}
             loading={messagesLoading}
