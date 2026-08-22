@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { normalizeChannelName } from "../../lib/messages/domain";
 import {
   createChannelAction,
   openDirectMessageAction,
@@ -54,11 +55,16 @@ export function MessagesWorkspace({
   const router = useRouter();
   const [error, setError] = useState<string | undefined>();
   const [loading] = useState(false);
+  const [railItems, setRailItems] = useState(rail);
   const selectedId = initialConversationId;
-  const channels = rail.filter((item) => item.type === "CHANNEL" && !item.archived);
-  const archived = rail.filter((item) => item.type === "CHANNEL" && item.archived);
-  const directs = rail.filter((item) => item.type === "DIRECT");
-  const selected = rail.find((item) => item.id === selectedId);
+  const channels = railItems.filter(
+    (item) => item.type === "CHANNEL" && !item.archived,
+  );
+  const archived = railItems.filter(
+    (item) => item.type === "CHANNEL" && item.archived,
+  );
+  const directs = railItems.filter((item) => item.type === "DIRECT");
+  const selected = railItems.find((item) => item.id === selectedId);
   const selectedLabel = selected?.title ?? (selectedId ? "Conversation" : null);
 
   const [channelState, createChannel] = useActionState(
@@ -66,8 +72,18 @@ export function MessagesWorkspace({
       const result = await createChannelAction(previous, formData);
       if (result.conversationId) {
         setError(undefined);
-        router.replace(`?c=${encodeURIComponent(result.conversationId)}`);
-        router.refresh();
+        const conversationId = result.conversationId;
+        setRailItems((current) =>
+          upsertRailItem(current, {
+            id: conversationId,
+            type: "CHANNEL",
+            title: channelRailTitle(String(formData.get("name") ?? "")),
+            archived: false,
+            unread: false,
+            mentioned: false,
+          }),
+        );
+        router.replace(`?c=${encodeURIComponent(conversationId)}`);
       }
       return result;
     },
@@ -78,8 +94,20 @@ export function MessagesWorkspace({
       const result = await openDirectMessageAction(previous, formData);
       if (result.conversationId) {
         setError(undefined);
-        router.replace(`?c=${encodeURIComponent(result.conversationId)}`);
-        router.refresh();
+        const conversationId = result.conversationId;
+        const otherUserId = String(formData.get("otherUserId") ?? "");
+        const person = people.find((item) => item.id === otherUserId);
+        setRailItems((current) =>
+          upsertRailItem(current, {
+            id: conversationId,
+            type: "DIRECT",
+            title: person?.name ?? "Direct message",
+            archived: false,
+            unread: false,
+            mentioned: false,
+          }),
+        );
+        router.replace(`?c=${encodeURIComponent(conversationId)}`);
       }
       return result;
     },
@@ -248,6 +276,24 @@ export function MessagesWorkspace({
       </div>
     </section>
   );
+}
+
+function channelRailTitle(rawName: string): string {
+  try {
+    return `#${normalizeChannelName(rawName)}`;
+  } catch {
+    return `#${rawName.trim().toLowerCase().replace(/[\s_]+/g, "-")}`;
+  }
+}
+
+function upsertRailItem(
+  current: MessagesWorkspaceRailItem[],
+  item: MessagesWorkspaceRailItem,
+): MessagesWorkspaceRailItem[] {
+  if (current.some((existing) => existing.id === item.id)) {
+    return current;
+  }
+  return [...current, item];
 }
 
 function RailLink({

@@ -21,6 +21,7 @@ import {
   toggleReaction,
   unreadCount,
 } from "../../lib/messages/server/message-service";
+import { toSyncView } from "../../lib/messages/server/presenters";
 import { MemoryObjectStore } from "../../lib/storage/memory";
 import { setTeamAccountStatus } from "../../lib/team/server/team-service";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
@@ -985,6 +986,70 @@ describe("messages channels, DMs, and activation membership", () => {
       true,
     );
     expect(adminHits.some((hit) => hit.conversationId === dm.id)).toBe(false);
+  });
+
+  it("hydrates a quoted original that sits outside the sync cursor window", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const original = await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        body: "quoted original",
+      },
+    );
+    const quoting = await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e2),
+        conversationId: channel.id,
+        body: "replying with a quote",
+        quotedMessageId: original.id,
+      },
+    );
+
+    const payload = await syncConversation(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      afterUpdatedAt: quoting.createdAt,
+      afterId: original.id,
+    });
+
+    expect(payload.messages.map((message) => message.id)).toContain(quoting.id);
+    expect(payload.messages.map((message) => message.id)).not.toContain(
+      original.id,
+    );
+    expect(payload.quotes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: original.id,
+          body: "quoted original",
+          deletedAt: null,
+        }),
+      ]),
+    );
+
+    const view = toSyncView(payload, people.e1.id);
+    expect(view.messages.map((message) => message.id)).toContain(quoting.id);
+    expect(view.messages.map((message) => message.id)).not.toContain(
+      original.id,
+    );
+    expect(view.messages.find((message) => message.id === quoting.id)?.quoted).toEqual(
+      {
+        id: original.id,
+        authorName: people.e1.name,
+        body: "quoted original",
+        deleted: false,
+      },
+    );
   });
 
   it("syncs an edited message when the cursor is the original createdAt", async () => {

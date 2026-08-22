@@ -99,7 +99,10 @@ export function toMessageView(
 
 export function toSyncView(payload: SyncPayload, viewerId: string): SyncView {
   const byId = new Map(
-    payload.messages.map((message) => [message.id, message]),
+    [...payload.messages, ...payload.quotes].map((message) => [
+      message.id,
+      message,
+    ]),
   );
   return {
     messages: payload.messages.map((message) =>

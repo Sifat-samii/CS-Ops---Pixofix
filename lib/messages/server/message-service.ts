@@ -104,6 +104,7 @@ export type SyncMessage = {
 
 export type SyncPayload = {
   messages: SyncMessage[];
+  quotes: SyncMessage[];
   viewer: { lastReadAt: Date | null; mentionedAt: Date | null };
 };
 
@@ -1014,47 +1015,30 @@ export async function syncConversation(
         },
       ],
     },
-    include: {
-      author: { select: { name: true, employeeId: true } },
-      attachments: true,
-      reactions: true,
-      mentions: true,
-      _count: { select: { replies: true } },
-    },
+    include: syncMessageInclude,
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
   });
 
+  const windowIds = new Set(rows.map((row) => row.id));
+  const missingQuoteIds = uniqueIds(
+    rows
+      .map((row) => row.quotedMessageId)
+      .filter((id): id is string => id != null && !windowIds.has(id)),
+  );
+  const quoteRows =
+    missingQuoteIds.length === 0
+      ? []
+      : await prisma.conversationMessage.findMany({
+          where: {
+            conversationId: input.conversationId,
+            id: { in: missingQuoteIds },
+          },
+          include: syncMessageInclude,
+        });
+
   return {
-    messages: rows.map((row) => ({
-      id: row.id,
-      conversationId: row.conversationId,
-      authorId: row.authorId,
-      author: {
-        name: row.author.name,
-        employeeId: row.author.employeeId,
-      },
-      body: row.body,
-      parentId: row.parentId,
-      quotedMessageId: row.quotedMessageId,
-      forwardedFromId: row.forwardedFromId,
-      editedAt: row.editedAt,
-      deletedAt: row.deletedAt,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      attachments: row.attachments.map((attachment) => ({
-        id: attachment.id,
-        fileName: attachment.fileName,
-        mimeType: attachment.mimeType,
-        sizeBytes: attachment.sizeBytes,
-        scanStatus: attachment.scanStatus,
-      })),
-      reactions: groupReactions(row.reactions),
-      mentions: row.mentions.map((mention) => ({
-        userId: mention.userId,
-        kind: mention.kind,
-      })),
-      replyCount: row.parentId == null ? row._count.replies : 0,
-    })),
+    messages: rows.map(toSyncMessage),
+    quotes: quoteRows.map(toSyncMessage),
     viewer: {
       lastReadAt: membership.lastReadAt,
       mentionedAt: membership.mentionedAt,
@@ -1068,6 +1052,51 @@ export async function unreadCount(
 ): Promise<number> {
   const rail = await listRail(prisma, input);
   return rail.filter((item) => item.unread).length;
+}
+
+const syncMessageInclude = {
+  author: { select: { name: true, employeeId: true } },
+  attachments: true,
+  reactions: true,
+  mentions: true,
+  _count: { select: { replies: true } },
+} as const;
+
+type SyncMessageRow = Prisma.ConversationMessageGetPayload<{
+  include: typeof syncMessageInclude;
+}>;
+
+function toSyncMessage(row: SyncMessageRow): SyncMessage {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    authorId: row.authorId,
+    author: {
+      name: row.author.name,
+      employeeId: row.author.employeeId,
+    },
+    body: row.body,
+    parentId: row.parentId,
+    quotedMessageId: row.quotedMessageId,
+    forwardedFromId: row.forwardedFromId,
+    editedAt: row.editedAt,
+    deletedAt: row.deletedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    attachments: row.attachments.map((attachment) => ({
+      id: attachment.id,
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+      scanStatus: attachment.scanStatus,
+    })),
+    reactions: groupReactions(row.reactions),
+    mentions: row.mentions.map((mention) => ({
+      userId: mention.userId,
+      kind: mention.kind,
+    })),
+    replyCount: row.parentId == null ? row._count.replies : 0,
+  };
 }
 
 function groupReactions(
