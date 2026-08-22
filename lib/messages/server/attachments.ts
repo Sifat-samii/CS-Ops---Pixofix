@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import type { PrismaClient } from "../../../generated/prisma/client";
-import { validateAttachmentMeta } from "../../attachments/pipeline";
 import type { AntivirusScanner, ObjectStore } from "../../storage/types";
-import { MESSAGES_ERRORS } from "../domain";
+import {
+  MESSAGES_ERRORS,
+  messageAttachmentUrl,
+  normalizeAttachmentMimeType,
+  validateMessageAttachmentMeta,
+} from "../domain";
 
 export type StagedConversationFile = {
   fileName: string;
@@ -22,8 +26,7 @@ export async function scanConversationFiles(
   files: Array<{ fileName: string; mimeType: string; body: Buffer }>,
 ): Promise<Array<"CLEAN" | "INFECTED" | "FAILED">> {
   for (const file of files) {
-    validateAttachmentMeta({
-      mimeType: file.mimeType,
+    validateMessageAttachmentMeta({
       sizeBytes: file.body.byteLength,
     });
   }
@@ -57,7 +60,7 @@ export async function storeCleanConversationFile(
   });
   return {
     fileName: sanitizeFileName(input.fileName),
-    mimeType: input.mimeType,
+    mimeType: normalizeAttachmentMimeType(input.fileName, input.mimeType),
     sizeBytes: input.body.byteLength,
     objectKey,
     scanStatus: "CLEAN",
@@ -76,8 +79,7 @@ export async function ingestConversationAttachment(
     body: Buffer;
   },
 ) {
-  validateAttachmentMeta({
-    mimeType: input.mimeType,
+  validateMessageAttachmentMeta({
     sizeBytes: input.body.byteLength,
   });
   const objectKey = `messages/${input.conversationId}/${randomUUID()}`;
@@ -99,7 +101,7 @@ export async function ingestConversationAttachment(
     data: {
       messageId: input.messageId,
       fileName: sanitizeFileName(input.fileName),
-      mimeType: input.mimeType,
+      mimeType: normalizeAttachmentMimeType(input.fileName, input.mimeType),
       sizeBytes: input.body.byteLength,
       scanStatus,
       objectKey,
@@ -107,14 +109,16 @@ export async function ingestConversationAttachment(
   });
 }
 
-export async function signedMessageDownloadUrl(
+export { messageAttachmentUrl } from "../domain/attachments";
+
+export async function loadMessageAttachment(
   prisma: PrismaClient,
   store: ObjectStore,
   input: {
     actor: { id: string; role: "ADMIN" | "CS_EXECUTIVE" };
     attachmentId: string;
   },
-): Promise<string> {
+) {
   const attachment = await prisma.conversationAttachment.findUnique({
     where: { id: input.attachmentId },
     include: { message: true },
@@ -136,9 +140,24 @@ export async function signedMessageDownloadUrl(
   if (attachment.scanStatus !== "CLEAN") {
     throw new Error(MESSAGES_ERRORS.DOWNLOAD);
   }
-  return store.signedUrl({
+  const body = await store.get({
     bucket: "private",
     key: attachment.objectKey,
-    expiresInSeconds: 60,
   });
+  if (!body) {
+    throw new Error(MESSAGES_ERRORS.DOWNLOAD);
+  }
+  return { attachment, body };
+}
+
+export async function signedMessageDownloadUrl(
+  prisma: PrismaClient,
+  _store: ObjectStore,
+  input: {
+    actor: { id: string; role: "ADMIN" | "CS_EXECUTIVE" };
+    attachmentId: string;
+  },
+): Promise<string> {
+  await loadMessageAttachment(prisma, _store, input);
+  return messageAttachmentUrl(input.attachmentId);
 }

@@ -4,6 +4,7 @@ import { TicketDetailView } from "../../../../components/workspace-pages";
 import { requireUser } from "../../../../../lib/auth/guards";
 import { getPrismaClient } from "../../../../../lib/prisma";
 import { listReplyTemplates } from "../../../../../lib/tickets/server/reply-templates";
+import { listTicketPresence } from "../../../../../lib/tickets/server/presence";
 import {
   getTicketForUser,
   listRelatedTickets,
@@ -23,12 +24,14 @@ export default async function TicketDetailPage({
   if (!ticket) {
     notFound();
   }
-  const [related, templates] = await Promise.all([
+  const [related, templates, presence] = await Promise.all([
     listRelatedTickets(prisma, { ticketId, actor: user }),
     listReplyTemplates(prisma, ticket.mailboxId),
+    listTicketPresence(prisma, { ticketId, actor: user }),
   ]);
   return (
     <TicketDetailView
+      presence={presence.map((row) => row.line)}
       related={related}
       templates={templates.map((template) => ({
         id: template.id,
@@ -40,6 +43,8 @@ export default async function TicketDetailPage({
         number: ticket.number,
         subject: ticket.subject,
         customerEmail: ticket.customerEmail,
+        clientId: ticket.clientId,
+        clientInternalName: ticket.client?.internalName ?? null,
         status: ticket.status,
         priority: ticket.priority,
         category: ticket.category,

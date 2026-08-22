@@ -7,9 +7,12 @@ import {
   type MessageActionState,
 } from "../(protected)/messages/actions";
 import { FormError } from "./form-error";
+import { MessagesRichField } from "./messages-rich-textarea";
+import { clearMessageDraft } from "./messages-text-editor-state";
 import { MessagesModal } from "./messages-rail";
-import { FIELD_CLASS } from "./messages-timeline";
 import { PendingButton } from "./pending-button";
+
+const SELECT_CLASS = "ui-field w-full px-3 py-2 text-sm";
 
 const emptyState: MessageActionState = {};
 
@@ -37,6 +40,7 @@ export function MessagesForward({
       }
       const result = await forwardMessageAction(previous, formData);
       if (result.conversationId && !result.error) {
+        clearMessageDraft(`forward:${messageId}`);
         onForwarded(result.conversationId);
       }
       return result;
@@ -57,7 +61,7 @@ export function MessagesForward({
             Destination
           </label>
           <select
-            className={FIELD_CLASS}
+            className={SELECT_CLASS}
             defaultValue=""
             id="forward-destination"
             name="destination"
@@ -86,13 +90,12 @@ export function MessagesForward({
           <label className="mb-2 block text-sm font-medium" htmlFor="forward-note">
             Note
           </label>
-          <textarea
-            className={`${FIELD_CLASS} min-h-[4rem] resize-y`}
+          <MessagesRichField
+            draftKey={`forward:${messageId}`}
             id="forward-note"
             maxLength={8000}
             name="note"
             placeholder="Optional note"
-            rows={3}
           />
         </div>
         <div className="flex justify-end gap-2">

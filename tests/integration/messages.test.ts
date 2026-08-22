@@ -4,17 +4,25 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "../../generated/prisma/client";
 import { MemoryAntivirus } from "../../lib/antivirus/memory";
 import { MAX_MESSAGE_CHARS, MESSAGES_ERRORS } from "../../lib/messages/domain";
-import { signedMessageDownloadUrl } from "../../lib/messages/server/attachments";
+import {
+  signedMessageDownloadUrl,
+  loadMessageAttachment,
+} from "../../lib/messages/server/attachments";
 import {
   archiveChannel,
+  addChannelMembers,
   createChannel,
+  createChannelTemplate,
+  deleteChannelTemplate,
   deleteMessage,
   editMessage,
   forwardMessage,
+  listConversationMembers,
   listPeople,
   listRail,
   markRead,
   openDirectMessage,
+  removeChannelMember,
   searchMessages,
   sendMessage,
   syncConversation,
@@ -86,6 +94,191 @@ describe("messages channels, DMs, and activation membership", () => {
       targetId: people.admin.id,
       details: { conversationId: channel.id, name: "shift-handoff" },
     });
+  });
+
+  it("creates a selective channel with chosen members only", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "exec-only",
+      addAllMembers: false,
+      memberIds: [people.e1.id],
+    });
+
+    const members = await prisma.conversationMember.findMany({
+      where: { conversationId: channel.id },
+      select: { userId: true },
+    });
+    expect(members.map((row) => row.userId).sort()).toEqual(
+      [people.admin.id, people.e1.id].sort(),
+    );
+    expect(members.map((row) => row.userId)).not.toContain(people.e2.id);
+    await expect(
+      prisma.conversation.findUnique({
+        where: { id: channel.id },
+        select: { autoAddMembers: true },
+      }),
+    ).resolves.toMatchObject({ autoAddMembers: false });
+  });
+
+  it("lets an admin add and remove channel members", async () => {
+    const people = await seedPeople(prisma);
+    const admin = asActor(people.admin);
+    const channel = await createChannel(prisma, {
+      actor: admin,
+      name: "ops",
+      addAllMembers: false,
+      memberIds: [people.e1.id],
+    });
+
+    const added = await addChannelMembers(prisma, {
+      actor: admin,
+      conversationId: channel.id,
+      userIds: [people.e2.id],
+    });
+    expect(added.map((person) => person.id).sort()).toEqual(
+      [people.admin.id, people.e1.id, people.e2.id].sort(),
+    );
+
+    const afterRemove = await removeChannelMember(prisma, {
+      actor: admin,
+      conversationId: channel.id,
+      userId: people.e1.id,
+    });
+    expect(afterRemove.map((person) => person.id).sort()).toEqual(
+      [people.admin.id, people.e2.id].sort(),
+    );
+
+    const solo = await createChannel(prisma, {
+      actor: admin,
+      name: "solo",
+      addAllMembers: false,
+      memberIds: [],
+    });
+    await expect(
+      removeChannelMember(prisma, {
+        actor: admin,
+        conversationId: solo.id,
+        userId: people.admin.id,
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.CANNOT_REMOVE_LAST);
+  });
+
+  it("does not auto-add activated users to selective channels", async () => {
+    const people = await seedPeople(prisma);
+    const admin = asActor(people.admin);
+    const selective = await createChannel(prisma, {
+      actor: admin,
+      name: "private-handoff",
+      addAllMembers: false,
+      memberIds: [people.e1.id],
+    });
+    const open = await createChannel(prisma, { actor: admin, name: "general" });
+
+    await activateAllUsersWithSharedPassword(prisma, sharedPassword);
+
+    const pendingMemberships = await prisma.conversationMember.findMany({
+      where: { userId: people.p1.id },
+      select: { conversationId: true },
+    });
+    const ids = pendingMemberships.map((row) => row.conversationId);
+    expect(ids).toContain(open.id);
+    expect(ids).not.toContain(selective.id);
+  });
+
+  it("returns conversation members in sync payloads", async () => {
+    const people = await seedPeople(prisma);
+    const admin = asActor(people.admin);
+    const channel = await createChannel(prisma, {
+      actor: admin,
+      name: "sync-members",
+      addAllMembers: false,
+      memberIds: [people.e1.id],
+    });
+
+    const payload = await syncConversation(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      afterUpdatedAt: new Date("1970-01-01T00:00:00.000Z"),
+      afterId: "",
+    });
+    expect(payload.members.map((member) => member.id).sort()).toEqual(
+      [people.admin.id, people.e1.id].sort(),
+    );
+    await expect(
+      listConversationMembers(prisma, {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+      }),
+    ).resolves.toEqual(payload.members);
+  });
+
+  it("lets an admin manage channel templates and returns them in sync", async () => {
+    const people = await seedPeople(prisma);
+    const admin = asActor(people.admin);
+    const channel = await createChannel(prisma, {
+      actor: admin,
+      name: "template-channel",
+      addAllMembers: false,
+      memberIds: [people.e1.id],
+    });
+
+    const created = await createChannelTemplate(prisma, {
+      actor: admin,
+      conversationId: channel.id,
+      title: "Shift Handoff",
+      body: "Handing off to the next shift.",
+    });
+    expect(created).toEqual([
+      {
+        id: expect.any(String),
+        title: "shift-handoff",
+        body: "Handing off to the next shift.",
+      },
+    ]);
+
+    await expect(
+      createChannelTemplate(prisma, {
+        actor: admin,
+        conversationId: channel.id,
+        title: "shift-handoff",
+        body: "Duplicate title",
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.TEMPLATE_TITLE_TAKEN);
+
+    await expect(
+      createChannelTemplate(prisma, {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        title: "exec-template",
+        body: "Should fail",
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.NOT_ADMIN);
+
+    const payload = await syncConversation(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      afterUpdatedAt: new Date("1970-01-01T00:00:00.000Z"),
+      afterId: "",
+    });
+    expect(payload.templates).toEqual(created);
+    expect(toSyncView(payload, people.e1.id).templates).toEqual(created);
+
+    const templateId = created[0]!.id;
+    const remaining = await deleteChannelTemplate(prisma, {
+      actor: admin,
+      conversationId: channel.id,
+      templateId,
+    });
+    expect(remaining).toEqual([]);
+
+    const afterDelete = await syncConversation(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      afterUpdatedAt: new Date("1970-01-01T00:00:00.000Z"),
+      afterId: "",
+    });
+    expect(afterDelete.templates).toEqual([]);
   });
 
   it("rejects a duplicate channel name including archived names", async () => {
@@ -736,7 +929,7 @@ describe("messages channels, DMs, and activation membership", () => {
         actor: asActor(people.e1),
         attachmentId: attachment!.id,
       }),
-    ).resolves.toContain("https://files.local/");
+    ).resolves.toContain(`/api/messages/attachments/${attachment!.id}`);
 
     const e3 = await prisma.user.create({
       data: {
@@ -771,6 +964,88 @@ describe("messages channels, DMs, and activation membership", () => {
         attachmentId: attachment!.id,
       }),
     ).rejects.toThrow(MESSAGES_ERRORS.NOT_MEMBER);
+  });
+
+  it("loads CLEAN image attachment bytes for conversation members", async () => {
+    const people = await seedPeople(prisma);
+    const store = new MemoryObjectStore();
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "image-preview",
+    });
+    const pngBody = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const sent = await sendMessage(
+      prisma,
+      store,
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        body: "screenshot",
+        files: [
+          {
+            fileName: "Executive Page Routing.drawio.png",
+            mimeType: "image/png",
+            body: pngBody,
+          },
+        ],
+      },
+    );
+    const attachment = await prisma.conversationAttachment.findFirst({
+      where: { messageId: sent.id },
+    });
+    expect(attachment?.mimeType).toBe("image/png");
+    const loaded = await loadMessageAttachment(prisma, store, {
+      actor: asActor(people.e1),
+      attachmentId: attachment!.id,
+    });
+    expect(loaded.body.equals(pngBody)).toBe(true);
+    await expect(
+      signedMessageDownloadUrl(prisma, store, {
+        actor: asActor(people.e1),
+        attachmentId: attachment!.id,
+      }),
+    ).resolves.toBe(`/api/messages/attachments/${attachment!.id}`);
+  });
+
+  it("accepts non-image file types for download-only attachments", async () => {
+    const people = await seedPeople(prisma);
+    const store = new MemoryObjectStore();
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "files",
+    });
+    const body = Buffer.from("PK\x03\x04");
+    const sent = await sendMessage(
+      prisma,
+      store,
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        body: "spreadsheet",
+        files: [
+          {
+            fileName: "report.xlsx",
+            mimeType:
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            body,
+          },
+        ],
+      },
+    );
+    const attachment = await prisma.conversationAttachment.findFirst({
+      where: { messageId: sent.id },
+    });
+    expect(attachment).toMatchObject({
+      fileName: "report.xlsx",
+      scanStatus: "CLEAN",
+    });
+    const loaded = await loadMessageAttachment(prisma, store, {
+      actor: asActor(people.e1),
+      attachmentId: attachment!.id,
+    });
+    expect(loaded.body.equals(body)).toBe(true);
   });
 
   it("does not create a ConversationMessage when a file is INFECTED", async () => {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { TicketCategory } from "../../lib/tickets/domain/category";
 import type { TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
+import { PersonName } from "./presence-mark";
 
 export type TicketRow = {
   id: string;
@@ -12,6 +13,7 @@ export type TicketRow = {
   status: TicketStatus;
   priority: TicketPriority;
   assigneeName?: string | null;
+  assigneeId?: string | null;
   createdAt: Date;
   slaLabel: string;
   slaBreached: boolean;
@@ -85,7 +87,13 @@ export function TicketTable({
               <td>
                 <PriorityBadge priority={row.priority} />
               </td>
-              <td className="text-muted">{row.assigneeName ?? "—"}</td>
+              <td className="text-muted">
+                {row.assigneeId && row.assigneeName ? (
+                  <PersonName name={row.assigneeName} userId={row.assigneeId} />
+                ) : (
+                  "—"
+                )}
+              </td>
               <td>
                 {row.slaBreached ? (
                   <span className="ui-pill bg-danger/90 text-white">

@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { TeamMemberRecord } from "../../lib/team/server/team-service";
 import { displayContact, displayRole } from "../../lib/team/server/presenters";
 import { PageHeader } from "./page-header";
+import { PersonName } from "./presence-mark";
 import { StatusPill } from "./team-status";
 
 export function TeamDirectory({
@@ -80,7 +81,7 @@ export function TeamDirectory({
                       className="hover:underline"
                       href={`/team/profile/${member.employeeId}`}
                     >
-                      {member.name}
+                      <PersonName name={member.name} userId={member.id} />
                     </Link>
                   </td>
                   <td className="px-4 py-3 font-mono text-accent">

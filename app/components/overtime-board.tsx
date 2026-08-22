@@ -24,6 +24,7 @@ import {
 import { FormError } from "./form-error";
 import { PageHeader } from "./page-header";
 import { PendingButton } from "./pending-button";
+import { PersonName } from "./presence-mark";
 
 const emptyState: OvertimeActionState = {};
 const fieldClass =
@@ -91,7 +92,9 @@ export function OvertimeBoard({ board }: { board: OvertimeBoardData }) {
               {board.entries.map((row) => (
                 <tr className="border-t border-border" key={row.id}>
                   <td className="px-4 py-3">
-                    <p className="font-medium">{row.user.name}</p>
+                    <p className="font-medium">
+                      <PersonName name={row.user.name} userId={row.user.id} />
+                    </p>
                     <p className="text-[11px] text-muted">{row.user.employeeId}</p>
                   </td>
                   <td className="px-4 py-3">{formatCalendarDay(row.workDate)}</td>
@@ -387,7 +390,8 @@ function ReviewOvertimeModal({
           {pendingAuto.map((row) => (
             <li className="rounded-lg border border-border p-3" key={row.id}>
               <p className="text-[13px] font-medium">
-                {row.user.name} · {row.user.employeeId}
+                <PersonName name={row.user.name} userId={row.user.id} /> ·{" "}
+                {row.user.employeeId}
               </p>
               <p className="mt-0.5 text-[12px] text-muted">
                 {formatCalendarDay(row.workDate)} · {formatOvertimeHours(row.extraMinutes)}{" "}

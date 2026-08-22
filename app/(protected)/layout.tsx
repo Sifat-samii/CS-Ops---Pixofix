@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
 
 import { AppShell } from "../components/app-shell";
+import { PresenceProvider } from "../components/presence-provider";
 import { requireUser } from "../../lib/auth/guards";
+import { getOpenAvailability } from "../../lib/availability/server/availability-service";
 import { getPrismaClient } from "../../lib/prisma";
 import { getClockMenuState } from "../../lib/attendance/server/attendance-service";
 import type { ClientTimeZoneSource } from "../../lib/clients/domain/time-zones";
 import { listClientTimeZones } from "../../lib/clients/server/client-service";
 import { unreadCount } from "../../lib/messages/server/message-service";
+import { listPresenceStatuses } from "../../lib/presence/server/presence-service";
 
 export default async function ProtectedLayout({
   children,
@@ -15,9 +18,11 @@ export default async function ProtectedLayout({
 }) {
   const user = await requireUser();
   const prisma = getPrismaClient();
-  const clockMenu = await getClockMenuState(prisma, {
-    userId: user.id,
-  });
+  const [clockMenu, openAvailability, initialPresence] = await Promise.all([
+    getClockMenuState(prisma, { userId: user.id }),
+    getOpenAvailability(prisma, user.id),
+    listPresenceStatuses(prisma),
+  ]);
   let timeZones: ClientTimeZoneSource[] = [];
   let timeZonesError: string | undefined;
   try {
@@ -32,14 +37,17 @@ export default async function ProtectedLayout({
     messagesUnreadCount = 0;
   }
   return (
-    <AppShell
-      clockMenu={clockMenu}
-      messagesUnreadCount={messagesUnreadCount}
-      timeZones={timeZones}
-      timeZonesError={timeZonesError}
-      user={user}
-    >
-      {children}
-    </AppShell>
+    <PresenceProvider initialStatuses={initialPresence}>
+      <AppShell
+        availabilityStatus={openAvailability?.status ?? null}
+        clockMenu={clockMenu}
+        messagesUnreadCount={messagesUnreadCount}
+        timeZones={timeZones}
+        timeZonesError={timeZonesError}
+        user={user}
+      >
+        {children}
+      </AppShell>
+    </PresenceProvider>
   );
 }

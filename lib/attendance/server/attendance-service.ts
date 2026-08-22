@@ -4,7 +4,9 @@ import {
   dateKey,
   eachDayInclusive,
   parseDateKey,
+  WEEKLY_HOLIDAY_WEEKDAY_LABEL,
 } from "../../hr/calendar";
+import { loadWorkingCalendar } from "../../hr/working-calendar";
 import { listShifts } from "../../roster/server/roster-service";
 import {
   attendanceTags,
@@ -30,6 +32,13 @@ import {
   type AttendanceStatus,
 } from "../domain/status";
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import { netWorkingMinutes, sumStatusMinutes } from "../../availability/domain/intervals";
+import { drainQueue } from "../../tickets/server/auto-assign";
+import { countAssignedWorkTickets } from "../../tickets/server/assignment-service";
+import {
+  closeOpenIntervals,
+  openOnlineOnClockIn,
+} from "../../availability/server/availability-service";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -58,6 +67,8 @@ export type AttendancePersonRow = {
   lateAt: string | null;
   leftEarlyAt: string | null;
   working: string | null;
+  breakTime: string | null;
+  busyTime: string | null;
   tags: string[];
 };
 
@@ -77,6 +88,7 @@ export type AttendanceBoard = {
   rows: AttendancePersonRow[];
   counts: AttendanceBoardCounts;
   companyHolidayName: string | null;
+  weeklyHolidayName: string | null;
 };
 
 export type AttendanceHistoryDay = {
@@ -88,6 +100,7 @@ export type AttendanceHistoryDay = {
 
 export type ClockMenuState = {
   action: "hidden" | "present" | "signOff" | "signedOff" | "unavailable";
+  assignedTicketCount: number;
   shiftName: string | null;
   message: string | null;
 };
@@ -132,7 +145,8 @@ export async function getAttendanceBoard(
     select: { id: true, name: true, employeeId: true, role: true },
     orderBy: [{ name: "asc" }, { employeeId: "asc" }],
   });
-  const [slots, leaves, saved, shifts, companyHolidays] = await Promise.all([
+  const [slots, leaves, saved, shifts, calendar, intervals] =
+    await Promise.all([
     db.rosterSlot.findMany({
       where: { workDate: { gte: from, lte: to } },
       select: {
@@ -154,14 +168,11 @@ export async function getAttendanceBoard(
       where: { workDate: { gte: from, lte: to } },
     }),
     listShifts(db),
-    db.companyHoliday.findMany({
-      where: { date: { gte: from, lte: to } },
-      select: { date: true, name: true },
+    loadWorkingCalendar(db, from, to),
+    db.availabilityInterval.findMany({
+      where: { workDate: { gte: from, lte: to } },
     }),
   ]);
-  const holidayNameByDate = new Map(
-    companyHolidays.map((holiday) => [dateKey(holiday.date), holiday.name]),
-  );
   const slotByUserDate = new Map(
     slots.map((slot) => [
       `${slot.userId}:${dateKey(slot.workDate)}`,
@@ -185,7 +196,7 @@ export async function getAttendanceBoard(
 
   for (const day of days) {
     const dayKey = dateKey(day);
-    if (holidayNameByDate.has(dayKey)) {
+    if (calendar.isClosed(day)) {
       continue;
     }
     for (const person of people) {
@@ -233,7 +244,17 @@ export async function getAttendanceBoard(
         hasApprovedLeave,
         shiftId: slot?.shiftId ?? null,
         shiftName: slot?.shiftName ?? null,
-        ...clockDisplay(existing ?? null, window, hasApprovedLeave),
+        ...clockDisplay(
+          existing ?? null,
+          window,
+          hasApprovedLeave,
+          intervals.filter(
+            (interval) =>
+              interval.userId === person.id &&
+              dateKey(interval.workDate) === dayKey,
+          ),
+          input.now ?? new Date(),
+        ),
       });
     }
   }
@@ -270,7 +291,13 @@ export async function getAttendanceBoard(
     },
     companyHolidayName:
       from.getTime() === to.getTime()
-        ? holidayNameByDate.get(dateKey(from)) ?? null
+        ? calendar.companyHolidayName(from)
+        : null,
+    weeklyHolidayName:
+      from.getTime() === to.getTime() &&
+      calendar.isClosed(from) &&
+      !calendar.companyHolidayDates.has(dateKey(from))
+        ? WEEKLY_HOLIDAY_WEEKDAY_LABEL
         : null,
   };
 }
@@ -362,6 +389,12 @@ export async function clockIn(
       details: { workDate: dateKey(candidate.workDate) },
     },
   });
+  await openOnlineOnClockIn(db, {
+    userId: actor.id,
+    workDate: candidate.workDate,
+    now,
+  });
+  await drainQueue(db as PrismaClient);
   return toDayRecord(row);
 }
 
@@ -385,6 +418,7 @@ export async function signOff(
     where: { id: latest.id },
     data: { signOffAt: now, updatedById: actor.id },
   });
+  await closeOpenIntervals(db, actor.id, now);
   await db.auditLog.create({
     data: {
       actorId: actor.id,
@@ -446,13 +480,19 @@ export async function getClockMenuState(
     select: { id: true, role: true },
   });
   if (!user || user.role !== "CS_EXECUTIVE") {
-    return { action: "hidden", shiftName: null, message: null };
+    return {
+      action: "hidden",
+      assignedTicketCount: 0,
+      shiftName: null,
+      message: null,
+    };
   }
   const now = input.now ?? new Date();
   const open = await findOpenAttendance(db, user.id);
   if (open) {
     return {
       action: "signOff",
+      assignedTicketCount: await countAssignedWorkTickets(db, user.id),
       shiftName: null,
       message: null,
     };
@@ -467,18 +507,21 @@ export async function getClockMenuState(
     if (existing?.signOffAt) {
       return {
         action: "signedOff",
+        assignedTicketCount: 0,
         shiftName: candidate.shiftName,
         message: "Signed off",
       };
     }
     return {
       action: "present",
+      assignedTicketCount: 0,
       shiftName: candidate.shiftName,
       message: null,
     };
   }
   return {
     action: "unavailable",
+    assignedTicketCount: 0,
     shiftName: null,
     message: "No shift to clock in.",
   };
@@ -492,9 +535,22 @@ function clockDisplay(
   } | null,
   window: ShiftWindow | null,
   hasApprovedLeave: boolean,
+  intervals: Array<{
+    status: "ONLINE" | "BUSY" | "ON_BREAK";
+    startedAt: Date;
+    endedAt: Date | null;
+  }>,
+  now: Date,
 ): Pick<
   AttendancePersonRow,
-  "loginAt" | "signOffAt" | "lateAt" | "leftEarlyAt" | "working" | "tags"
+  | "loginAt"
+  | "signOffAt"
+  | "lateAt"
+  | "leftEarlyAt"
+  | "working"
+  | "breakTime"
+  | "busyTime"
+  | "tags"
 > {
   const clockInAt = existing?.clockInAt ?? null;
   const signedOffAt = existing?.signOffAt ?? null;
@@ -508,6 +564,16 @@ function clockDisplay(
     : hasApprovedLeave
       ? ["On leave"]
       : [];
+  const windowStart = clockInAt ?? now;
+  const windowEnd = signedOffAt ?? now;
+  const breakMinutes = clockInAt
+    ? sumStatusMinutes(intervals, "ON_BREAK", windowStart, windowEnd)
+    : 0;
+  const busyMinutes = clockInAt
+    ? sumStatusMinutes(intervals, "BUSY", windowStart, windowEnd)
+    : 0;
+  const elapsed =
+    clockInAt && signedOffAt ? workingMinutes(clockInAt, signedOffAt) : null;
   return {
     loginAt: existing?.firstLoginAt ? formatClockTime(existing.firstLoginAt) : null,
     signOffAt: signedOffAt ? formatClockTime(signedOffAt) : null,
@@ -520,8 +586,16 @@ function clockDisplay(
         ? formatClockTime(signedOffAt)
         : null,
     working:
-      clockInAt && signedOffAt
-        ? formatDurationMinutes(workingMinutes(clockInAt, signedOffAt))
+      elapsed === null
+        ? null
+        : formatDurationMinutes(netWorkingMinutes(elapsed, breakMinutes)),
+    breakTime:
+      clockInAt && breakMinutes > 0
+        ? formatDurationMinutes(breakMinutes)
+        : null,
+    busyTime:
+      clockInAt && busyMinutes > 0
+        ? formatDurationMinutes(busyMinutes)
         : null,
     tags,
   };
@@ -568,11 +642,7 @@ async function resolveClockCandidate(
   if (slots.length === 0) {
     return { kind: "none" };
   }
-  const holidays = await db.companyHoliday.findMany({
-    where: { date: { gte: from, lte: today } },
-    select: { date: true },
-  });
-  const holidayKeys = new Set(holidays.map((holiday) => dateKey(holiday.date)));
+  const calendar = await loadWorkingCalendar(db, from, today);
   const leaves = await db.leaveRequest.findMany({
     where: {
       userId,
@@ -591,7 +661,7 @@ async function resolveClockCandidate(
   let sawOutside = false;
   let sawLeave = false;
   for (const slot of slots) {
-    if (holidayKeys.has(dateKey(slot.workDate))) {
+    if (calendar.isClosed(slot.workDate)) {
       continue;
     }
     const onLeave = leaves.some(

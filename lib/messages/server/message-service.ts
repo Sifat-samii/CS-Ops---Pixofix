@@ -6,8 +6,10 @@ import {
   MESSAGES_ERRORS,
   isConversationUnread,
   normalizeChannelName,
+  normalizeTemplateTitle,
   parseMentions,
   sortPair,
+  trimTemplateBody,
 } from "../domain";
 import {
   scanConversationFiles,
@@ -29,6 +31,7 @@ export type ConversationRecord = {
   topic: string | null;
   createdById: string;
   archivedAt: Date | null;
+  autoAddMembers: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -47,6 +50,12 @@ export type PersonOption = {
   id: string;
   name: string;
   employeeId: string;
+};
+
+export type ChannelTemplate = {
+  id: string;
+  title: string;
+  body: string;
 };
 
 export type MessageRecord = {
@@ -105,6 +114,8 @@ export type SyncMessage = {
 export type SyncPayload = {
   messages: SyncMessage[];
   quotes: SyncMessage[];
+  members: PersonOption[];
+  templates: ChannelTemplate[];
   viewer: { lastReadAt: Date | null; mentionedAt: Date | null };
 };
 
@@ -121,6 +132,7 @@ function toConversationRecord(row: {
   topic: string | null;
   createdById: string;
   archivedAt: Date | null;
+  autoAddMembers?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }): ConversationRecord {
@@ -131,6 +143,7 @@ function toConversationRecord(row: {
     topic: row.topic,
     createdById: row.createdById,
     archivedAt: row.archivedAt,
+    autoAddMembers: row.autoAddMembers ?? true,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -181,10 +194,17 @@ export async function assertMember(
 
 export async function createChannel(
   prisma: PrismaClient,
-  input: { actor: MessagesActor; name: string; topic?: string },
+  input: {
+    actor: MessagesActor;
+    name: string;
+    topic?: string;
+    addAllMembers?: boolean;
+    memberIds?: string[];
+  },
 ): Promise<ConversationRecord> {
   requireAdmin(input.actor);
   const name = normalizeChannelName(input.name);
+  const addAllMembers = input.addAllMembers !== false;
 
   return prisma.$transaction(async (transaction) => {
     const taken = await transaction.conversation.findFirst({
@@ -201,17 +221,38 @@ export async function createChannel(
         name,
         topic: input.topic ?? null,
         createdById: input.actor.id,
+        autoAddMembers: addAllMembers,
       },
     });
-    const activeUsers = await transaction.user.findMany({
-      where: { accountStatus: "ACTIVE" },
-      select: { id: true },
-    });
-    if (activeUsers.length > 0) {
+
+    let memberUserIds: string[];
+    if (addAllMembers) {
+      const activeUsers = await transaction.user.findMany({
+        where: { accountStatus: "ACTIVE" },
+        select: { id: true },
+      });
+      memberUserIds = activeUsers.map((user) => user.id);
+    } else {
+      const requested = uniqueIds(input.memberIds ?? []);
+      if (requested.length === 0) {
+        memberUserIds = [input.actor.id];
+      } else {
+        const activeUsers = await transaction.user.findMany({
+          where: { accountStatus: "ACTIVE", id: { in: requested } },
+          select: { id: true },
+        });
+        if (activeUsers.length !== requested.length) {
+          throw new Error(MESSAGES_ERRORS.INVALID_MEMBERS);
+        }
+        memberUserIds = uniqueIds([input.actor.id, ...requested]);
+      }
+    }
+
+    if (memberUserIds.length > 0) {
       await transaction.conversationMember.createMany({
-        data: activeUsers.map((user) => ({
+        data: memberUserIds.map((userId) => ({
           conversationId: conversation.id,
-          userId: user.id,
+          userId,
         })),
       });
     }
@@ -220,7 +261,12 @@ export async function createChannel(
         actorId: input.actor.id,
         targetId: input.actor.id,
         action: "MESSAGES_CHANNEL_CREATED",
-        details: { conversationId: conversation.id, name },
+        details: {
+          conversationId: conversation.id,
+          name,
+          addAllMembers,
+          memberCount: memberUserIds.length,
+        },
       },
     });
     return toConversationRecord(conversation);
@@ -311,7 +357,7 @@ export async function addActiveUserToOpenChannels(
   userId: string,
 ): Promise<void> {
   const openChannels = await db.conversation.findMany({
-    where: { type: "CHANNEL", archivedAt: null },
+    where: { type: "CHANNEL", archivedAt: null, autoAddMembers: true },
     select: { id: true },
   });
   if (openChannels.length === 0) {
@@ -334,6 +380,243 @@ export async function listPeople(
     where: { accountStatus: "ACTIVE", id: { not: input.actor.id } },
     select: { id: true, name: true, employeeId: true },
     orderBy: { name: "asc" },
+  });
+}
+
+export async function listConversationMembers(
+  db: Db,
+  input: { actor: MessagesActor; conversationId: string },
+): Promise<PersonOption[]> {
+  await assertMember(db, input.conversationId, input.actor.id);
+  return loadMemberPeople(db, input.conversationId);
+}
+
+export async function addChannelMembers(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; conversationId: string; userIds: string[] },
+): Promise<PersonOption[]> {
+  requireAdmin(input.actor);
+  const userIds = uniqueIds(input.userIds.filter((userId) => userId.length > 0));
+  if (userIds.length === 0) {
+    return listConversationMembers(prisma, {
+      actor: input.actor,
+      conversationId: input.conversationId,
+    });
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const conversation = await transaction.conversation.findUnique({
+      where: { id: input.conversationId },
+    });
+    if (!conversation || conversation.type !== "CHANNEL") {
+      throw new Error(MESSAGES_ERRORS.NOT_FOUND);
+    }
+    assertChannelNotArchived(conversation);
+
+    const activeUsers = await transaction.user.findMany({
+      where: { accountStatus: "ACTIVE", id: { in: userIds } },
+      select: { id: true },
+    });
+    if (activeUsers.length !== userIds.length) {
+      throw new Error(MESSAGES_ERRORS.INVALID_MEMBERS);
+    }
+
+    const existing = await transaction.conversationMember.findMany({
+      where: { conversationId: conversation.id, userId: { in: userIds } },
+      select: { userId: true },
+    });
+    const existingIds = new Set(existing.map((row) => row.userId));
+    const toAdd = userIds.filter((userId) => !existingIds.has(userId));
+    if (toAdd.length === 0) {
+      throw new Error(MESSAGES_ERRORS.ALREADY_MEMBER);
+    }
+
+    await transaction.conversationMember.createMany({
+      data: toAdd.map((userId) => ({
+        conversationId: conversation.id,
+        userId,
+      })),
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "MESSAGES_CHANNEL_MEMBERS_ADDED",
+        details: { conversationId: conversation.id, userIds: toAdd },
+      },
+    });
+    return loadMemberPeople(transaction, conversation.id);
+  });
+}
+
+export async function removeChannelMember(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; conversationId: string; userId: string },
+): Promise<PersonOption[]> {
+  requireAdmin(input.actor);
+
+  return prisma.$transaction(async (transaction) => {
+    const conversation = await transaction.conversation.findUnique({
+      where: { id: input.conversationId },
+    });
+    if (!conversation || conversation.type !== "CHANNEL") {
+      throw new Error(MESSAGES_ERRORS.NOT_FOUND);
+    }
+    assertChannelNotArchived(conversation);
+
+    const memberCount = await transaction.conversationMember.count({
+      where: { conversationId: conversation.id },
+    });
+    if (memberCount <= 1) {
+      throw new Error(MESSAGES_ERRORS.CANNOT_REMOVE_LAST);
+    }
+
+    const removed = await transaction.conversationMember.deleteMany({
+      where: {
+        conversationId: conversation.id,
+        userId: input.userId,
+      },
+    });
+    if (removed.count === 0) {
+      throw new Error(MESSAGES_ERRORS.INVALID_MEMBERS);
+    }
+
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.userId,
+        action: "MESSAGES_CHANNEL_MEMBER_REMOVED",
+        details: { conversationId: conversation.id, userId: input.userId },
+      },
+    });
+    return loadMemberPeople(transaction, conversation.id);
+  });
+}
+
+async function loadChannelTemplates(
+  db: Db,
+  conversationId: string,
+): Promise<ChannelTemplate[]> {
+  const rows = await db.conversationTemplate.findMany({
+    where: { conversationId },
+    orderBy: [{ title: "asc" }],
+    select: { id: true, title: true, body: true },
+  });
+  return rows;
+}
+
+async function assertChannelForTemplates(
+  db: Db,
+  conversationId: string,
+  actorId: string,
+) {
+  const membership = await assertMember(db, conversationId, actorId);
+  if (membership.conversation.type !== "CHANNEL") {
+    throw new Error(MESSAGES_ERRORS.NOT_FOUND);
+  }
+  assertChannelNotArchived(membership.conversation);
+  return membership;
+}
+
+export async function listChannelTemplates(
+  db: Db,
+  input: { actor: MessagesActor; conversationId: string },
+): Promise<ChannelTemplate[]> {
+  await assertChannelForTemplates(db, input.conversationId, input.actor.id);
+  return loadChannelTemplates(db, input.conversationId);
+}
+
+export async function createChannelTemplate(
+  prisma: PrismaClient,
+  input: {
+    actor: MessagesActor;
+    conversationId: string;
+    title: string;
+    body: string;
+  },
+): Promise<ChannelTemplate[]> {
+  requireAdmin(input.actor);
+  const title = normalizeTemplateTitle(input.title);
+  const body = trimTemplateBody(input.body);
+  if (body.length > MAX_MESSAGE_CHARS) {
+    throw new Error(MESSAGES_ERRORS.BODY_TOO_LONG);
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    await assertChannelForTemplates(
+      transaction,
+      input.conversationId,
+      input.actor.id,
+    );
+    const taken = await transaction.conversationTemplate.findUnique({
+      where: {
+        conversationId_title: {
+          conversationId: input.conversationId,
+          title,
+        },
+      },
+      select: { id: true },
+    });
+    if (taken) {
+      throw new Error(MESSAGES_ERRORS.TEMPLATE_TITLE_TAKEN);
+    }
+    await transaction.conversationTemplate.create({
+      data: {
+        conversationId: input.conversationId,
+        title,
+        body,
+        createdById: input.actor.id,
+      },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "MESSAGES_CHANNEL_TEMPLATE_CREATED",
+        details: { conversationId: input.conversationId, title },
+      },
+    });
+    return loadChannelTemplates(transaction, input.conversationId);
+  });
+}
+
+export async function deleteChannelTemplate(
+  prisma: PrismaClient,
+  input: {
+    actor: MessagesActor;
+    conversationId: string;
+    templateId: string;
+  },
+): Promise<ChannelTemplate[]> {
+  requireAdmin(input.actor);
+
+  return prisma.$transaction(async (transaction) => {
+    await assertChannelForTemplates(
+      transaction,
+      input.conversationId,
+      input.actor.id,
+    );
+    const removed = await transaction.conversationTemplate.deleteMany({
+      where: {
+        id: input.templateId,
+        conversationId: input.conversationId,
+      },
+    });
+    if (removed.count === 0) {
+      throw new Error(MESSAGES_ERRORS.TEMPLATE_NOT_FOUND);
+    }
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "MESSAGES_CHANNEL_TEMPLATE_DELETED",
+        details: {
+          conversationId: input.conversationId,
+          templateId: input.templateId,
+        },
+      },
+    });
+    return loadChannelTemplates(transaction, input.conversationId);
   });
 }
 
@@ -1039,6 +1322,11 @@ export async function syncConversation(
   return {
     messages: rows.map(toSyncMessage),
     quotes: quoteRows.map(toSyncMessage),
+    members: await loadMemberPeople(prisma, input.conversationId),
+    templates:
+      membership.conversation.type === "CHANNEL"
+        ? await loadChannelTemplates(prisma, input.conversationId)
+        : [],
     viewer: {
       lastReadAt: membership.lastReadAt,
       mentionedAt: membership.mentionedAt,

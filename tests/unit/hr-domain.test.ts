@@ -7,11 +7,16 @@ import {
   dateKey,
   eachDayInclusive,
   eachDayOfWeek,
+  isWeeklyHolidayDate,
+  storedDateKey,
   nextWeekBounds,
   parseDateKey,
   clockTimeInTimeZone,
+  isoWeekFromDate,
   ROSTER_TIME_ZONE,
+  WEEKLY_HOLIDAY_WEEKDAY,
   weekBoundsContaining,
+  weeklyHolidayDateKeysInRange,
 } from "../../lib/hr/calendar";
 import { rangesOverlap } from "../../lib/leave/domain/overlap";
 import {
@@ -24,13 +29,17 @@ import {
   formatShiftClock,
   formatShiftRange,
   formatWeekdayLabel,
+  formatRosterWeekHeading,
+  resolveRosterWeekNumber,
 } from "../../lib/hr/presenters";
 import {
   parseShiftClock,
   assertShiftOrder,
   isShiftRunningAt,
+  liveShiftWorkDate,
+  sortShiftsByStartTime,
 } from "../../lib/roster/domain/shift-clock";
-import { isBaseShiftId } from "../../lib/roster/domain/base-shifts";
+import { isBaseShiftId, shiftColumnTone } from "../../lib/roster/domain/base-shifts";
 import { isShiftEligibleRole } from "../../lib/roster/domain/eligibility";
 import { ROSTER_ERRORS } from "../../lib/roster/domain/errors";
 
@@ -82,7 +91,52 @@ describe("roster calendar in Asia/Dhaka", () => {
     ]);
     expect(addUtcDays(monday, 7)).toEqual(new Date(Date.UTC(2026, 7, 24)));
     expect(parseDateKey("2026-08-17")).toEqual(monday);
+    expect(WEEKLY_HOLIDAY_WEEKDAY).toBe(0);
+    expect(isWeeklyHolidayDate(parseDateKey("2026-08-21"))).toBe(false);
+    expect(isWeeklyHolidayDate(parseDateKey("2026-08-22"))).toBe(false);
+    expect(isWeeklyHolidayDate(parseDateKey("2026-08-23"))).toBe(true);
+    expect(
+      isWeeklyHolidayDate(parseDateKey("2026-08-23"), new Set(["2026-08-23"])),
+    ).toBe(false);
+    expect(weeklyHolidayDateKeysInRange(current.weekStart, current.weekEnd)).toEqual([
+      "2026-08-23",
+    ]);
+    expect(
+      weeklyHolidayDateKeysInRange(
+        current.weekStart,
+        current.weekEnd,
+        new Set(["2026-08-23"]),
+      ),
+    ).toEqual([]);
     expect(() => parseDateKey("17-08-2026")).toThrow(/date/i);
+    expect(storedDateKey(parseDateKey("2026-08-28"))).toBe("2026-08-28");
+    expect(storedDateKey(new Date("2026-08-28T18:00:00.000Z"))).toBe(
+      "2026-08-29",
+    );
+  });
+
+  it("maps roster Monday weeks to ISO week numbers", () => {
+    expect(isoWeekFromDate(parseDateKey("2026-08-17"))).toEqual({
+      isoWeekYear: 2026,
+      isoWeek: 34,
+    });
+    expect(isoWeekFromDate(parseDateKey("2026-01-01"))).toEqual({
+      isoWeekYear: 2026,
+      isoWeek: 1,
+    });
+  });
+
+  it("derives the week number from weekStart when stored isoWeek is missing", () => {
+    expect(
+      resolveRosterWeekNumber({ weekStart: "2026-08-17", isoWeek: undefined }),
+    ).toBe(34);
+    expect(
+      formatRosterWeekHeading({
+        weekStart: "2026-08-17",
+        weekEnd: "2026-08-23",
+        isoWeek: undefined,
+      }),
+    ).toBe("Week 34 · Mon 17 Aug – Sun 23 Aug");
   });
 
   it("reads the Dhaka clock of day from a UTC instant", () => {
@@ -175,9 +229,44 @@ describe("named shift clocks", () => {
     expect(isShiftRunningAt("23:00", "07:00", "22:59")).toBe(false);
   });
 
+  it("pins the live cell to today, including overnight Night after midnight", () => {
+    const saturday = parseDateKey("2026-08-22");
+    expect(liveShiftWorkDate(saturday, "07:00", "15:00", "10:00")).toEqual(
+      saturday,
+    );
+    expect(liveShiftWorkDate(saturday, "15:00", "23:00", "16:00")).toEqual(
+      saturday,
+    );
+    expect(liveShiftWorkDate(saturday, "23:00", "07:00", "23:30")).toEqual(
+      saturday,
+    );
+    expect(liveShiftWorkDate(saturday, "23:00", "07:00", "02:00")).toEqual(
+      saturday,
+    );
+    expect(liveShiftWorkDate(saturday, "07:00", "15:00", "16:00")).toBeNull();
+  });
+
   it("can mark more than one overlapping extra shift as running", () => {
     expect(isShiftRunningAt("15:00", "23:00", "16:00")).toBe(true);
     expect(isShiftRunningAt("14:00", "18:00", "16:00")).toBe(true);
+  });
+
+  it("orders roster columns by start time, inserting extra shifts between base columns", () => {
+    expect(
+      sortShiftsByStartTime([
+        { name: "Morning", startTime: "07:00" },
+        { name: "Evening", startTime: "15:00" },
+        { name: "Night", startTime: "23:00" },
+        { name: "Early Evening", startTime: "13:00" },
+      ]).map((shift) => shift.name),
+    ).toEqual(["Morning", "Early Evening", "Evening", "Night"]);
+    expect(
+      sortShiftsByStartTime([
+        { name: "Beta", startTime: "10:00" },
+        { name: "Alpha", startTime: "10:00" },
+        { name: "Morning", startTime: "07:00" },
+      ]).map((shift) => shift.name),
+    ).toEqual(["Morning", "Alpha", "Beta"]);
   });
 
   it("displays catalog times as 12-hour clocks", () => {
@@ -201,5 +290,12 @@ describe("shift eligibility", () => {
     expect(isBaseShiftId("shift-evening")).toBe(true);
     expect(isBaseShiftId("shift-night")).toBe(true);
     expect(isBaseShiftId("shift-split")).toBe(false);
+  });
+
+  it("keeps base shift colors stable when extra columns insert", () => {
+    expect(shiftColumnTone("shift-morning")).toBe("morning");
+    expect(shiftColumnTone("shift-evening")).toBe("evening");
+    expect(shiftColumnTone("shift-night")).toBe("night");
+    expect(shiftColumnTone("shift-split")).toBe("extra");
   });
 });

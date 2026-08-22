@@ -11,11 +11,15 @@ import {
 import { fiscalYearContaining, countOverlappingDays } from "../../lib/leave/domain/fiscal-year";
 import {
   HOLIDAY_ERRORS,
+  WEEKLY_HOLIDAY_NAME,
   hasPublicHolidayOnDate,
   holidaysByCalendarMonth,
   isCompanyHolidayDate,
+  isCalendarMonthPast,
   isHolidayPast,
+  isWeeklyHolidayDateKey,
   listHolidaysForYear,
+  listWeeklyHolidaysForYear,
   mergeYearHolidays,
   parseCompanyHolidayName,
 } from "../../lib/leave/domain/holidays";
@@ -23,10 +27,19 @@ import {
 describe("leave display", () => {
   it("builds a stable LV- code and inclusive day counts", () => {
     expect(leaveDisplayId("clxyz889abc")).toBe("LV-9ABC");
-    expect(leaveDayCount("2026-08-28", "2026-08-30")).toBe(3);
+    expect(leaveDayCount("2026-08-28", "2026-08-30")).toBe(2);
     expect(
       leaveDayCount("2026-08-18", "2026-08-20", new Set(["2026-08-19"])),
     ).toBe(2);
+    expect(leaveDayCount("2026-08-21", "2026-08-23")).toBe(2);
+    expect(
+      leaveDayCount(
+        "2026-08-21",
+        "2026-08-23",
+        new Set(),
+        new Set(["2026-08-23"]),
+      ),
+    ).toBe(3);
     expect(leaveHistoryStatusLabel("APPROVED")).toBe("Completed");
     expect(matchesLeaveReviewFilter("PENDING", "all")).toBe(true);
     expect(matchesLeaveReviewFilter("CANCELLED", "all")).toBe(false);
@@ -57,6 +70,24 @@ describe("leave fiscal year and holidays", () => {
         new Set(["2026-08-19"]),
       ),
     ).toBe(2);
+    expect(
+      countOverlappingDays(
+        new Date(Date.UTC(2026, 7, 21)),
+        new Date(Date.UTC(2026, 7, 23)),
+        fy.start,
+        fy.end,
+      ),
+    ).toBe(2);
+    expect(
+      countOverlappingDays(
+        new Date(Date.UTC(2026, 7, 21)),
+        new Date(Date.UTC(2026, 7, 23)),
+        fy.start,
+        fy.end,
+        new Set(),
+        new Set(["2026-08-23"]),
+      ),
+    ).toBe(3);
   });
 
   it("lists every holiday in the calendar year and marks past dates", () => {
@@ -72,6 +103,9 @@ describe("leave fiscal year and holidays", () => {
     expect(isHolidayPast("2026-02-21", "2026-08-17")).toBe(true);
     expect(isHolidayPast("2026-12-16", "2026-08-17")).toBe(false);
     expect(isHolidayPast("2026-08-17", "2026-08-17")).toBe(false);
+    expect(isCalendarMonthPast(6, "2026-08-17")).toBe(true);
+    expect(isCalendarMonthPast(7, "2026-08-17")).toBe(false);
+    expect(isCalendarMonthPast(11, "2026-08-17")).toBe(false);
   });
 
   it("merges company holidays into the year grid and validates create input", () => {
@@ -93,6 +127,28 @@ describe("leave fiscal year and holidays", () => {
     expect(() => parseCompanyHolidayName("   ")).toThrow(HOLIDAY_ERRORS.INVALID_NAME);
     expect(() => parseCompanyHolidayName("x".repeat(81))).toThrow(
       HOLIDAY_ERRORS.NAME_TOO_LONG,
+    );
+  });
+
+  it("treats every Sunday as a weekly holiday without putting it on the year grid", () => {
+    const weekly = listWeeklyHolidaysForYear(2026);
+    expect(isWeeklyHolidayDateKey("2026-08-21")).toBe(false);
+    expect(isWeeklyHolidayDateKey("2026-08-23")).toBe(true);
+    expect(weekly.every((holiday) => holiday.kind === "WH")).toBe(true);
+    expect(weekly.every((holiday) => holiday.name === WEEKLY_HOLIDAY_NAME)).toBe(
+      true,
+    );
+    expect(weekly.map((holiday) => holiday.date)).toEqual(
+      expect.arrayContaining(["2026-01-04", "2026-08-23", "2026-12-27"]),
+    );
+    expect(weekly).toHaveLength(52);
+    expect(weekly.some((holiday) => holiday.date === "2026-08-21")).toBe(false);
+    const merged = mergeYearHolidays(listHolidaysForYear(2026), [
+      { date: "2026-08-20", name: "Office closed", kind: "CH" },
+    ]);
+    expect(merged.some((holiday) => holiday.kind === "WH")).toBe(false);
+    expect(holidaysByCalendarMonth(merged)[7].map((holiday) => holiday.kind)).toEqual(
+      ["PH", "CH"],
     );
   });
 });

@@ -1,21 +1,41 @@
 # Gmail Pub/Sub and watch renewal
 
-Last updated: 2026-08-16
+Last updated: 2026-08-22
 
-## Permissions
+Live ingest uses Gmail `users.watch` → Pub/Sub push → `POST /api/webhooks/gmail` → worker `history.list`. Replies send through the same mailbox OAuth client.
 
-- Use one Google Workspace mailbox or user alias.
-- Grant the least Gmail scopes required to read mail and send replies in the same thread.
-- Create a Pub/Sub topic and an authenticated push subscription to `https://<public-host>/api/webhooks/gmail`.
-- Set `GMAIL_PUSH_AUDIENCE` to that exact HTTPS URL.
-- Allow only Google’s OIDC issuer (`https://accounts.google.com`) and the Pub/Sub service account.
+## Google Cloud
+
+1. Enable **Gmail API** and **Pub/Sub** on one GCP project.
+2. Create an OAuth **Desktop** client. Scopes: `gmail.readonly` and `gmail.send`.
+3. Consent screen: Portal mail is a consumer Gmail address (`orderdatadesh@gmail.com`). Add both mailbox owners as test users if the app is in Testing.
+4. Create one Pub/Sub topic (example name `gmail-cs-ops`). Grant `roles/pubsub.publisher` to `gmail-api-push@system.gserviceaccount.com`.
+5. Create a **push** subscription to `https://<public-host>/api/webhooks/gmail` with OIDC authentication. Audience must be that exact HTTPS URL.
+6. Set `GMAIL_PUSH_AUDIENCE` to the same URL. Issuer stays `https://accounts.google.com`.
+7. Set `GMAIL_PUBSUB_TOPIC` to `projects/<project>/topics/<topic>`.
+
+Cloudflare Tunnel is the public host on the office server. Do not expose Postgres.
+
+## Connect each mailbox
+
+Copy OAuth client id/secret into `.env`, then run once per mailbox on a machine where a browser can open:
+
+```bash
+pnpm gmail:auth client
+pnpm gmail:auth portal
+```
+
+Paste each printed refresh token into `.env` (`GMAIL_CLIENT_MAIL_REFRESH_TOKEN` / `GMAIL_PORTAL_MAIL_REFRESH_TOKEN`). Restart **app** and **worker**. The command upserts `EmailMailbox`, starts `users.watch`, and stores the current `historyId`. It does **not** import old threads.
+
+If a refresh token is already in `.env`, the command skips consent and only renews watch.
 
 ## Watch
 
-- `GmailAdapter.renewWatch` is on the contract (`lib/gmail/types.ts`). The
-  current worker does not call it, and `getGmailAdapter()` still returns
-  `FakeGmailAdapter`. Daily watch renewal is not implemented.
-- Initial connection starts from the current mailbox cursor. Do not backfill historical mail.
+The worker renews `users.watch` when `EmailSyncCursor.watchExpiry` is missing or within 24 hours. Renewing does not advance `historyId`. Google watches expire after at most 7 days; daily renewal is required.
+
+The worker also runs `history.list` at most once per 60 seconds per mailbox (`GMAIL_FALLBACK_SYNC_MS`) so dropped Pub/Sub deliveries still ingest.
+
+`getGmailAdapter` returns `RealGmailAdapter` when that mailbox’s refresh token is set, otherwise `FakeGmailAdapter` (tests and local without tokens). The worker will not process `QUEUED` events through the fake adapter.
 
 ## Reconnect
 

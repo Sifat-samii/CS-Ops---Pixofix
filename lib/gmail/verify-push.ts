@@ -1,5 +1,51 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
+import { OAuth2Client } from "google-auth-library";
+
+export type PushSignatureVerifier = (
+  token: string,
+  audience: string,
+) => Promise<boolean>;
+
+function bearerToken(header?: string): string {
+  if (!header?.startsWith("Bearer ")) {
+    return "";
+  }
+  return header.slice(7);
+}
+
+export async function verifyGoogleOidcSignature(
+  token: string,
+  audience: string,
+): Promise<boolean> {
+  try {
+    const client = new OAuth2Client();
+    await client.verifyIdToken({ idToken: token, audience });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function authenticateGmailPush(input: {
+  authorizationHeader?: string;
+  expectedAudience: string;
+  expectedIssuer?: string;
+  now?: number;
+  verifySignature?: PushSignatureVerifier;
+}): Promise<{ ok: true; subject: string } | { ok: false; reason: string }> {
+  const token = bearerToken(input.authorizationHeader);
+  if (!token) {
+    return { ok: false, reason: "missing_bearer" };
+  }
+  const verifySignature =
+    input.verifySignature ?? verifyGoogleOidcSignature;
+  if (!(await verifySignature(token, input.expectedAudience))) {
+    return { ok: false, reason: "invalid_signature" };
+  }
+  return verifyPubSubOidc(input);
+}
+
 export function verifyPubSubOidc(input: {
   authorizationHeader?: string;
   expectedAudience: string;

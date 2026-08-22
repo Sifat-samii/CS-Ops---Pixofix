@@ -23,6 +23,8 @@ function revalidateClock(): void {
   revalidatePath("/", "layout");
   revalidatePath("/attendance");
   revalidatePath("/attendance/history");
+  revalidatePath("/roster/current");
+  revalidatePath("/workspace/assignment");
 }
 
 export async function clockInAction(

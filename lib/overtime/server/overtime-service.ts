@@ -114,7 +114,7 @@ export async function listOvertimeBoard(
               },
             },
           },
-          orderBy: [{ workDate: "asc" }, { shift: { sortOrder: "asc" } }],
+          orderBy: [{ workDate: "asc" }, { shift: { startTime: "asc" } }],
         },
       },
     }),

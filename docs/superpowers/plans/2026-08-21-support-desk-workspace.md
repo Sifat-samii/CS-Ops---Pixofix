@@ -24,9 +24,20 @@
 
 ## Progress
 
+Task bodies below still use the original TDD checkboxes. Do **not** re-implement shipped tasks. Do not mix in unrelated leave UI edits.
+
 - [x] Task 1: Classify and mailbox purpose (unit) — shipped on `feat/support-desk-workspace`
 - [x] Task 2: Extract assets, project ref, and client due (unit) — shipped
-- [ ] Tasks 3–12: remaining work below. Execute in order with TDD. Do not mix in unrelated leave UI edits.
+- [x] Task 3: Mailbox-from direction (unit) — shipped
+- [x] Task 4: Schema — shipped (`TicketPresence` plus presence banners shipped later)
+- [x] Task 5: Ingest classify, links, noise auto-close, outbound-from-mailbox — shipped
+- [x] Task 6: Paged `listTicketsForUser` — shipped
+- [x] Task 7: Nav collapse and legacy workspace redirects — shipped
+- [x] Task 8: Support Desk UI (facets, Work/Noise, counts, assign rail) — shipped
+- [x] Task 9: Ticket detail notes, templates, assets, triage — shipped
+- [x] Task 10: Advisory AI thread concat — shipped. Presence banners, Insert/Regenerate UI, and ticket-detail short-poll shipped later.
+- [x] Task 11: Optional `clientId` match + `getGmailAdapter(mailbox)` signature — shipped. Dual Gmail OAuth/`users.watch` shipped separately ([2026-08-22-dual-gmail-oauth-design.md](../specs/2026-08-22-dual-gmail-oauth-design.md)); fake adapter remains when env tokens are missing.
+- [ ] Task 12: Docs / e2e sweep / `pnpm release:check` — operator docs and spec status now record Support Desk; remaining is the release-check commit, not more product work.
 
 ## Files
 

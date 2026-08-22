@@ -10,6 +10,10 @@ export interface ObjectStore {
     toBucket: "quarantine" | "private";
     key: string;
   }): Promise<void>;
+  get(input: {
+    bucket: "quarantine" | "private";
+    key: string;
+  }): Promise<Buffer | null>;
   signedUrl(input: {
     bucket: "private";
     key: string;

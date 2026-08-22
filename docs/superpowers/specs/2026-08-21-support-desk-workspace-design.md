@@ -1,16 +1,16 @@
 # TUUO CS Ops Support Desk Workspace Design
 
 Date: 2026-08-21  
-Last updated: 2026-08-21  
-Status: Approved, not shipped
+Last updated: 2026-08-22  
+Status: Approved, largely shipped
 
-Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-foundation-workspace-design.md), [2026-08-17-clients-module-design.md](./2026-08-17-clients-module-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md). Inbox evidence: `support@pixofix.com` audit (file-delivery links, Frame.io / monday.com, client due dates, shared-address replies). That audit is domain evidence only; it does not replace this app’s stack.
+Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-foundation-workspace-design.md), [2026-08-17-clients-module-design.md](./2026-08-17-clients-module-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md). Inbox evidence: `support@pixofix.com` audit (file-delivery links, Frame.io / monday.com, client due dates, shared-address replies). That audit is domain evidence only; it does not replace this app’s stack.
 
-## Implementation status (2026-08-21)
+## Implementation status (2026-08-22)
 
-Shipped: Support Desk as the only email workspace (mailbox facets, Work vs Noise, Admin Unassigned assign, executive Mine, redirects from Assignment / Assigned Task / Ticket Management). Dual-mailbox classify/extract, noise auto-close, mailbox-authored outbound ingest, paged lists, ticket detail notes/templates/assets/triage, advisory AI uses recent thread text and skips noise, optional `clientId` match.
+Shipped: Support Desk as the email inbox (mailbox facets, Work vs Noise, Admin All/Unassigned/Mine, executive Mine). Assignment and Ticket Management are live pages (see assignment-availability spec). Dual-mailbox classify/extract, noise auto-close, mailbox-authored outbound ingest, paged lists, ticket detail notes/templates/assets/triage, advisory AI uses recent thread text and skips noise, optional `clientId` match with Client internal name on detail, presence banners (20s freshness, not a lock), Insert into draft / Regenerate, ticket-detail 5s poll. Dual Gmail OAuth/`users.watch`/`renewWatch` when env tokens are set.
 
-Not shipped: live ticket presence banners, real dual Gmail OAuth/watch (adapter still fake), fetching Dropbox/Drive files.
+Not shipped: fetching Dropbox/Drive files. Unrelated leave UI is not part of this slice. Dual-mailbox Gmail OAuth/watch is implemented: `getGmailAdapter` returns `RealGmailAdapter` when refresh tokens are set; otherwise `FakeGmailAdapter`. See [2026-08-22-dual-gmail-oauth-design.md](./2026-08-22-dual-gmail-oauth-design.md).
 
 ## Goal
 
@@ -19,7 +19,7 @@ Support Desk is the **only email workspace**. Every Gmail thread on either CS ma
 ## Roles and access
 
 - Both `ADMIN` and `CS_EXECUTIVE` load `/workspace/support-desk` and `/workspace/tickets/[ticketId]` for tickets they may access.
-- `ADMIN` assigns. Server: `assignTicket` / `assignTicketAction` still `requireRole(["ADMIN"])`. No round-robin.
+- `ADMIN` assigns on Assignment (Queue → Busy / On Break only). Manual `assignTicket` / `assignTicketAction` still `requireRole(["ADMIN"])`. Online executives receive queued Work via least-loaded auto-assign (not round-robin). Support Desk Unassigned is a peek; no inline assign.
 - `CS_EXECUTIVE` sees only tickets assigned to them (`assertTicketAccess`). Unassigned queries stay Admin-only on the server. Hiding Unassigned is not authorization.
 - Executives hitting `/workspace/assignment` still redirect to `/workspace/support-desk?notice=forbidden`.
 - Admins hitting `/workspace/assigned-task` still forbidden.
@@ -47,7 +47,7 @@ A ticket is one Gmail thread: unique `(mailboxId, gmailThreadId)` unchanged.
 2. If `From` equals the mailbox address: persist `OUTBOUND` on the existing thread. Do not set `customerEmail` to the mailbox. If no ticket exists yet, do not create a customer ticket from a sent-only stub.
 3. Otherwise classify, extract assets/ref/due, persist the inbound message.
 4. Noise (`actionable=false`) auto-`CLOSED` with reason `Auto-closed: not actionable`. Open counts exclude it.
-5. Admin assigns on Support Desk (Unassigned). Executive works **Mine**: send reply, add internal note, edit triage, change status.
+5. Online executives receive queued Work automatically. Admin assigns remaining Queue tickets on Assignment onto Busy or On Break. Support Desk Unassigned is a peek. Executive works **Mine**: send reply, add internal note, edit triage, change status.
 6. Resolved/closed + **actionable** customer reply reopens to `OPEN`. Noise follow-ups do not reopen.
 
 **Share/delivery mail is work**, not noise (overrides the inbox audit’s “Dropbox notifications = noise” bullet). Frame.io **review comments** and monday.com **item/assignment** mail are work. Only OOO, bounces, and narrow empty receipt / “viewed your file” / marketing-noreply-with-no-payload patterns are noise.
@@ -96,7 +96,7 @@ No Admin CRUD and no merge fields in this slice. Insert copies into the reply dr
 Deterministic at ingest. Ollama may later **suggest** category; it must not override `actionable=false` auto-close.
 
 1. Auto-Submitted / auto-reply / bounce (`mailer-daemon`, `postmaster`) → `OOO_BOUNCE`, `actionable=false`
-2. Narrow non-actionable system: download receipts, “viewed your file”, marketing noreply with **no** share URL, Frame.io comment, or monday.com item/assignment payload → `SYSTEM_NOTIFICATION`, `actionable=false`
+2. Narrow non-actionable system: download receipts, “viewed your file”, marketing noreply with **no** share URL → `SYSTEM_NOTIFICATION`, `actionable=false`. Frame.io comments and monday.com item/assignment payloads are excluded here so later rules can keep them as work.
 3. Portal mailbox → `NEW_ORDER` + `PORTAL`, actionable
 4. Revision language or Frame.io comment → `REVISION`, actionable
 5. Approval language → `APPROVAL`, actionable
@@ -117,13 +117,13 @@ Open counts: status `NEW` or `OPEN` and `actionable=true` only.
 
 ## Routes and IA
 
-Workspace nav: **Support Desk** + **Upload/Download** only. Remove Assignment, Assigned Task, and Ticket Management from the sidebar.
+Workspace nav is specified in [assignment-availability](./2026-08-21-assignment-availability-design.md): Admin Support Desk, Assignment, Ticket Management, Upload/Download. Executive Support Desk, Ticket Management, Upload/Download, Clients. Assigned Task stays out of nav.
 
-Redirects (auth unchanged):
+Redirects:
 
-- `/workspace/assignment` → `/workspace/support-desk?view=unassigned` (Admin)
 - `/workspace/assigned-task` → `/workspace/support-desk?view=mine` (executive)
-- `/workspace/tickets` list → `/workspace/support-desk?view=all`
+- `/workspace/assignment` is the live Admin kanban (no Support Desk redirect)
+- `/workspace/tickets` is Ticket Management (ops list, not a redirect)
 - Detail stays `/workspace/tickets/[ticketId]`
 
 ### Support Desk
@@ -140,7 +140,7 @@ Columns: number, mailbox short label, from (`customerEmail`), subject, category,
 
 Empty: mailbox-specific (“No Client mail tickets yet” / “No Portal mail tickets yet”) and Work vs Noise. Loading preserves table footprint. Recoverable error + retry.
 
-Assign: inline Admin `AssignTicketForm` on Unassigned. Agent rail: name, employeeId, assigned count of **actionable** open tickets.
+Unassigned is an Admin peek of the Queue with a link to Assignment. No inline assign on the desk.
 
 ### Ticket detail
 
@@ -164,11 +164,11 @@ Extend Ollama + `AiInsight`. Do not add OpenAI.
 
 ## Gmail (this spec vs later connect)
 
-Webhook already keys `EmailEvent` by mailbox `emailAddress`. Fake adapter until dual-mailbox OAuth.
+Webhook already keys `EmailEvent` by mailbox `emailAddress`. Dual-mailbox OAuth is implemented; the factory still returns Fake when env tokens are missing.
 
-When connecting for real (same spec, later implementation slice):
+When connecting for real (implemented 2026-08-22):
 
-- `getGmailAdapter(mailboxId)` — one OAuth 2.0 client per mailbox, least-privilege read/send/watch.
+- `getGmailAdapter({ id, address })` — `RealGmailAdapter` when that mailbox’s refresh token is in env, otherwise `FakeGmailAdapter`. Least-privilege read/send/watch.
 - Process `QUEUED` on push; backup worker poll ≤ 1000ms (today `WORKER_POLL_MS` default 5000ms would consume the whole budget).
 - Target: under 5 seconds from Gmail inbox to row on an open desk after real Pub/Sub. Measure `internalDate` vs persist time; never log bodies.
 - `sendReply` must appear in that mailbox’s Sent. Two watches. No historical backfill. Follow [gmail-pubsub.md](../../runbooks/gmail-pubsub.md) and [mailbox-reconnect.md](../../runbooks/mailbox-reconnect.md).
@@ -184,4 +184,4 @@ Microservices, OpenAI, Socket.io, IMAP/SMTP, round-robin, auto-merge of threads,
 
 ## Quality gates
 
-Every new screen and action: loading, empty, error, disabled/pending. Unit tests for classify/extract/outbound-from-mailbox. Integration: dual-mailbox ingest, noise auto-close, assign still Admin-only. E2E: facets, Work vs Noise, redirects, executive forbidden from Unassigned. `pnpm release:check`.
+Every new screen and action: loading, empty, error, disabled/pending. Unit tests for classify/extract/outbound-from-mailbox. Integration: dual-mailbox ingest, noise auto-close, manual assign still Admin-only. E2E: facets, Work vs Noise, executive forbidden from Assignment URL and Unassigned queries. `pnpm release:check`.

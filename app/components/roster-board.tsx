@@ -1,11 +1,14 @@
 "use client";
 
-import { GripVertical, Trash2 } from "lucide-react";
+import { CalendarDays, FileSpreadsheet, GripVertical, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Children,
   Fragment,
   useActionState,
+  useEffect,
+  useRef,
   useState,
   useTransition,
   type DragEvent,
@@ -16,11 +19,14 @@ import {
   clockTimeInTimeZone,
   dateKey,
   eachDayOfWeek,
+  isWeeklyHolidayDate,
+  isWeeklyHolidayWeekday,
   parseDateKey,
 } from "../../lib/hr/calendar";
 import {
   formatMonthDay,
   formatShiftRange,
+  formatWeekNumber,
   formatWeekRange,
   formatWeekdayLabel,
 } from "../../lib/hr/presenters";
@@ -28,22 +34,29 @@ import {
   formatOvertimeHours,
   overtimePersonShiftKey,
 } from "../../lib/overtime/domain/hours";
-import { isBaseShiftId } from "../../lib/roster/domain/base-shifts";
-import { isShiftRunningAt } from "../../lib/roster/domain/shift-clock";
+import { rosterChipShowsLivePresence } from "../../lib/presence/domain/indicator";
+import { isBaseShiftId, shiftColumnTone } from "../../lib/roster/domain/base-shifts";
 import { ROSTER_ERRORS } from "../../lib/roster/domain/errors";
+import type { RosterCsvUnmatchedReason } from "../../lib/roster/domain/roster-csv";
+import { readRosterSpreadsheetRowsFromBytes } from "../../lib/roster/domain/roster-spreadsheet";
+import { liveShiftWorkDate } from "../../lib/roster/domain/shift-clock";
 import type {
   RosterBoard,
+  RosterCsvImportReport,
   RosterPerson,
   RosterSlotRecord,
   RosterWeekRecord,
 } from "../../lib/roster/server/roster-service";
 import { avatarColor, personInitials } from "../../lib/team/server/presenters";
+import { PresenceAvatar } from "./presence-mark";
 import {
   assignRosterSlotAction,
   createNextWeekDraftAction,
   createShiftAction,
+  importNextWeekRosterAction,
   publishRosterWeekAction,
   removeShiftAction,
+  setWeeklyHolidayEnabledAction,
   startCurrentWeekAction,
   unassignRosterSlotAction,
   type RosterActionState,
@@ -73,6 +86,7 @@ export function RosterBoard({
   const [pending, startTransition] = useTransition();
   const leaveKeys = new Set(board.approvedLeaveKeys);
   const holidayDates = new Set(board.companyHolidayDates);
+  const workingWeeklyDates = new Set(board.weeklyHolidayWorkingDates);
   const overtimeByKey = new Map(
     board.approvedOvertime.map((row) => [
       overtimePersonShiftKey(row.userId, row.workDate, row.shiftId),
@@ -98,6 +112,10 @@ export function RosterBoard({
       formData.set("userId", payload.userId);
       formData.set("shiftId", shiftId);
       formData.set("workDate", workDate);
+      if (isWeeklyHolidayDate(parseDateKey(workDate), workingWeeklyDates)) {
+        setError(ROSTER_ERRORS.WEEKLY_HOLIDAY);
+        return;
+      }
       if (holidayDates.has(workDate)) {
         setError(ROSTER_ERRORS.COMPANY_HOLIDAY);
         return;
@@ -161,17 +179,38 @@ export function RosterBoard({
     });
   }
 
+  function toggleWeeklyHoliday(day: string, enabled: boolean) {
+    if (!canEdit || pending) {
+      return;
+    }
+    const formData = new FormData();
+    formData.set("date", day);
+    formData.set("enabled", enabled ? "1" : "0");
+    startTransition(async () => {
+      const result = await setWeeklyHolidayEnabledAction(formData);
+      setError(result.error ?? "");
+    });
+  }
+
   return (
     <section>
       <PageHeader
-        actions={canEdit ? <AdminRosterActions selected={selected} view={view} /> : null}
+        actions={
+          canEdit ? (
+            <AdminRosterActions selected={selected} view={view} />
+          ) : null
+        }
         kicker="Roster"
-        subtitle="Published week for Asia/Dhaka. Admins drag people onto shifts. Executives see the published snapshot."
-        title="Current Roster"
+        subtitle={
+          view === "next"
+            ? "Plan next week’s shifts, review standing-plan changes, then publish."
+            : "Live Asia/Dhaka board. Presence appears on the shift running now."
+        }
+        title={view === "next" ? "Next Week" : "Current Roster"}
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-border bg-elevated/50 p-0.5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-lg border border-border/80 bg-background/70 p-1 shadow-sm">
           <ViewLink active={view === "current"} href="/roster/current">
             This week
           </ViewLink>
@@ -179,9 +218,15 @@ export function RosterBoard({
             Next week
           </ViewLink>
         </div>
-        {pending ? (
-          <p className="text-[12px] font-medium text-accent">Saving roster…</p>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {canEdit && view === "next" ? <ImportCsvButton /> : null}
+          {pending ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-2.5 py-0.5 text-[12px] font-medium text-accent">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+              Saving…
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <FormError message={error} />
@@ -201,6 +246,9 @@ export function RosterBoard({
           showNowBadge={view === "current"}
           shifts={board.shifts}
           today={board.today}
+          view={view}
+          weekRelation={view === "next" ? board.nextWeekRelation : null}
+          onToggleWeeklyHoliday={canEdit ? toggleWeeklyHoliday : undefined}
           week={selected}
         />
       ) : (
@@ -229,7 +277,7 @@ function AdminRosterActions({
   );
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {!selected && view === "current" ? (
         <form action={startAction}>
           <PendingButton pendingLabel="Starting…">Start this week</PendingButton>
@@ -239,9 +287,9 @@ function AdminRosterActions({
       <form action={createNextWeekDraftAction}>
         <PendingButton
           className="ui-btn px-3 py-2 font-semibold"
-          pendingLabel="Opening…"
+          pendingLabel="Resetting…"
         >
-          New shift
+          Reset
         </PendingButton>
       </form>
       {selected?.status === "DRAFT" ? (
@@ -255,6 +303,359 @@ function AdminRosterActions({
   );
 }
 
+function ImportCsvButton() {
+  const [open, setOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
+
+  return (
+    <>
+      <button
+        className="inline-flex items-center gap-2 rounded-lg border border-accent/35 bg-accent/10 px-3.5 py-2 text-sm font-semibold text-accent shadow-sm transition hover:border-accent/55 hover:bg-accent/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent/50"
+        onClick={() => {
+          setModalKey((current) => current + 1);
+          setOpen(true);
+        }}
+        type="button"
+      >
+        <FileSpreadsheet aria-hidden size={16} strokeWidth={2.25} />
+        Import roster
+      </button>
+      {open ? (
+        <ImportCsvModal key={modalKey} onClose={() => setOpen(false)} />
+      ) : null}
+    </>
+  );
+}
+
+function ImportCsvModal({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<{
+    file: File;
+    fileName: string;
+    rows: string[][];
+  } | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const [report, setReport] = useState<RosterCsvImportReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function resetFileInput() {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  async function loadPreview(file: File | null) {
+    if (!file) {
+      setPreview(null);
+      setPreviewError(null);
+      return;
+    }
+    setReading(true);
+    setPreviewError(null);
+    setError(null);
+    try {
+      const rows = readRosterSpreadsheetRowsFromBytes({
+        name: file.name,
+        bytes: await file.arrayBuffer(),
+      });
+      if (rows.length === 0) {
+        throw new Error("That file has no rows to preview.");
+      }
+      setPreview({ file, fileName: file.name, rows });
+    } catch (loadError) {
+      setPreview(null);
+      setPreviewError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Could not read that roster file.",
+      );
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function clearPreview() {
+    setPreview(null);
+    setPreviewError(null);
+    setError(null);
+    resetFileInput();
+  }
+
+  function handleConfirm() {
+    if (!preview) {
+      return;
+    }
+    const formData = new FormData();
+    formData.set("csv", preview.file);
+    startTransition(async () => {
+      const result = await importNextWeekRosterAction(emptyState, formData);
+      if (result.report) {
+        setReport(result.report);
+        router.refresh();
+        return;
+      }
+      setError(result.error ?? "The import could not be completed.");
+    });
+  }
+
+  const subtitle = preview
+    ? `Review ${preview.fileName}, then confirm to fill next week.`
+    : "Download the template, fill ID / Name / Mon–Sun, then upload Excel or CSV to preview.";
+
+  return (
+    <RosterModal
+      icon={<FileSpreadsheet aria-hidden size={20} strokeWidth={2.25} />}
+      onClose={onClose}
+      panelClassName={preview ? "max-w-4xl" : "max-w-lg"}
+      subtitle={subtitle}
+      title="Import roster"
+    >
+      {report ? (
+        <div className="space-y-5">
+          <ImportCsvReport report={report} />
+          <div className="flex justify-end border-t border-border/60 pt-4">
+            <button
+              className="ui-btn ui-btn-primary px-4 py-2 font-semibold"
+              onClick={onClose}
+              type="button"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      ) : preview ? (
+        <div className="space-y-5">
+          <ImportSheetPreview fileName={preview.fileName} rows={preview.rows} />
+          <FormError message={error} />
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
+            <button
+              className="ui-btn px-3 py-2"
+              disabled={pending || reading}
+              onClick={clearPreview}
+              type="button"
+            >
+              Choose another file
+            </button>
+            <button
+              className="ui-btn px-3 py-2"
+              disabled={pending || reading}
+              onClick={onClose}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              className="ui-btn ui-btn-primary px-4 py-2 font-semibold disabled:cursor-wait disabled:opacity-55"
+              disabled={pending || reading}
+              onClick={handleConfirm}
+              type="button"
+            >
+              {pending ? "Importing…" : "Confirm import"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-surface-2/35 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
+                <FileSpreadsheet aria-hidden size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium">Weekly roster template</p>
+                <p className="text-xs text-muted">Excel or CSV · ID, Name, Mon–Sun</p>
+              </div>
+            </div>
+            <a
+              className="ui-btn shrink-0 px-3 py-1.5 text-sm font-semibold"
+              download
+              href="/templates/roster-import-template.xlsx"
+            >
+              Download
+            </a>
+          </div>
+
+          <div>
+            <label
+              className={`group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-6 py-8 text-center transition ${
+                reading
+                  ? "cursor-wait border-border/60 bg-surface-2/20 opacity-70"
+                  : "border-border/80 bg-surface-2/25 hover:border-accent/45 hover:bg-accent/5"
+              }`}
+              htmlFor="next-week-roster-file"
+            >
+              <Upload
+                aria-hidden
+                className={reading ? "text-muted" : "text-muted group-hover:text-accent"}
+                size={28}
+                strokeWidth={1.75}
+              />
+              <span className="text-sm font-medium">
+                {reading ? "Reading sheet…" : "Choose Excel or CSV file"}
+              </span>
+              <span className="text-xs text-muted">.xlsx, .xls, or .csv</span>
+            </label>
+            <input
+              accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              className="sr-only"
+              disabled={reading}
+              id="next-week-roster-file"
+              onChange={(event) => {
+                void loadPreview(event.target.files?.[0] ?? null);
+              }}
+              ref={fileInputRef}
+              type="file"
+            />
+          </div>
+
+          <FormError message={previewError} />
+          <div className="flex justify-end border-t border-border/60 pt-4">
+            <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </RosterModal>
+  );
+}
+
+const PREVIEW_ROW_LIMIT = 200;
+
+function ImportSheetPreview({
+  fileName,
+  rows,
+}: {
+  fileName: string;
+  rows: string[][];
+}) {
+  const visibleRows = rows.slice(0, PREVIEW_ROW_LIMIT);
+  const columnCount = visibleRows.reduce(
+    (max, row) => Math.max(max, row.length),
+    0,
+  );
+  const truncated = rows.length > PREVIEW_ROW_LIMIT;
+  const headerRowIndex = findPreviewHeaderRowIndex(visibleRows);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">{fileName}</p>
+          <p className="text-xs text-muted">
+            {rows.length} row{rows.length === 1 ? "" : "s"}
+            {truncated ? ` · first ${PREVIEW_ROW_LIMIT} shown` : ""}
+          </p>
+        </div>
+        <span className="rounded-full border border-border/70 bg-surface-2/50 px-2.5 py-0.5 text-[11px] font-medium text-muted">
+          Preview
+        </span>
+      </div>
+      <div className="max-h-[min(24rem,60vh)] overflow-auto rounded-xl border border-border/70 bg-background/40 shadow-inner">
+        <table className="min-w-full border-collapse text-left text-xs">
+          <tbody>
+            {visibleRows.map((row, rowIndex) => {
+              const isHeader = rowIndex === headerRowIndex;
+              return (
+                <tr
+                  className={
+                    isHeader
+                      ? "sticky top-0 z-10 border-b border-accent/25 bg-accent/10 font-semibold text-accent"
+                      : "border-b border-border/40 last:border-b-0 even:bg-surface-2/15"
+                  }
+                  key={`${rowIndex}-${row[0] ?? "row"}`}
+                >
+                  {Array.from({ length: columnCount }, (_, columnIndex) => (
+                    <td
+                      className="max-w-[9rem] truncate whitespace-nowrap px-2.5 py-2 align-top"
+                      key={columnIndex}
+                      title={row[columnIndex] ?? ""}
+                    >
+                      {(row[columnIndex] ?? "").trim() === ""
+                        ? "\u00a0"
+                        : row[columnIndex]}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {visibleRows.length === 0 ? (
+        <p className="text-sm text-muted">No rows to preview.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function findPreviewHeaderRowIndex(rows: string[][]): number {
+  for (const [index, row] of rows.entries()) {
+    const cells = row.map((cell) => cell.trim().toLowerCase());
+    const hasId = cells.some((cell) => /^id(\s*no\.?)?$/.test(cell));
+    const hasName = cells.some((cell) => cell === "name");
+    const weekdayCount = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].filter(
+      (weekday) => cells.includes(weekday),
+    ).length;
+    if (hasId && hasName && weekdayCount >= 5) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+const UNMATCHED_REASON_LABEL: Record<RosterCsvUnmatchedReason, string> = {
+  unknown_person: "No matching CS executive",
+  unknown_shift: "Shift column not in roster",
+  admin_not_rosterable: "Admins are not assigned to shifts",
+  duplicate: "Already placed for that day or column",
+};
+
+function ImportCsvReport({ report }: { report: RosterCsvImportReport }) {
+  return (
+    <div role="status">
+      <p className="text-sm text-muted">
+        Placed {report.placedCount} executive
+        {report.placedCount === 1 ? "" : "s"} on next week. Review the board,
+        then Publish.
+      </p>
+      {report.leavePlacements.length > 0 ? (
+        <div className="mt-3">
+          <p className="text-[11px] font-semibold tracking-wide text-warning uppercase">
+            On leave
+          </p>
+          <ul className="mt-1 space-y-0.5 text-sm">
+            {report.leavePlacements.map((row) => (
+              <li key={row.employeeId}>
+                {row.name} · {row.dates.map(formatMonthDay).join(", ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {report.unmatched.length > 0 ? (
+        <div className="mt-3">
+          <p className="text-[11px] font-semibold tracking-wide text-muted uppercase">
+            Unmatched
+          </p>
+          <ul className="mt-1 space-y-0.5 text-sm">
+            {report.unmatched.map((row, index) => (
+              <li key={`${row.shiftLabel}-${row.employeeId ?? row.name}-${index}`}>
+                {row.name}
+                {row.employeeId ? ` · ${row.employeeId}` : ""} ·{" "}
+                {UNMATCHED_REASON_LABEL[row.reason]}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function EmptyRoster({
   canEdit,
   view,
@@ -263,15 +664,18 @@ function EmptyRoster({
   view: "current" | "next";
 }) {
   return (
-    <div className="ui-panel-dashed">
-      <div>
-        <h2 className="text-lg font-semibold">
+    <div className="ui-panel overflow-hidden">
+      <div className="border-b border-border bg-elevated/35 px-6 py-8 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-border bg-background/60 text-muted">
+          <CalendarDays aria-hidden size={22} strokeWidth={1.5} />
+        </div>
+        <h2 className="mt-4 text-lg font-semibold tracking-tight">
           {view === "next" ? "No next-week roster yet" : "No published roster this week"}
         </h2>
-        <p className="mt-2 max-w-md text-sm leading-6 text-muted">
+        <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
           {canEdit
             ? view === "next"
-              ? "Use New shift to clone this week into a draft, then publish."
+              ? "Import a CSV or use Reset to clone this week into a draft, then publish."
               : "Start this week to open a live board, then drag people onto Morning, Evening, or Night."
             : "Nothing is published for this week yet."}
         </p>
@@ -288,13 +692,16 @@ function PublishedBoard({
   onDropShift,
   onDropToPeople,
   onRemoveShift,
+  onToggleWeeklyHoliday,
   overtimeByKey,
   people,
   pending,
   shifts,
   showNowBadge,
   today,
+  view,
   week,
+  weekRelation,
 }: {
   canEdit: boolean;
   days: string[];
@@ -306,83 +713,127 @@ function PublishedBoard({
   ) => ((event: DragEvent<HTMLElement>) => void) | undefined;
   onDropToPeople?: (event: DragEvent<HTMLElement>) => void;
   onRemoveShift?: (shiftId: string, shiftName: string) => void;
+  onToggleWeeklyHoliday?: (day: string, enabled: boolean) => void;
   overtimeByKey: Map<string, number>;
   people: RosterPerson[];
   pending: boolean;
   shifts: RosterBoard["shifts"];
   showNowBadge: boolean;
   today: string;
+  view: "current" | "next";
   week: RosterWeekRecord;
+  weekRelation: RosterBoard["nextWeekRelation"];
 }) {
   const slotsByDayShift = new Map<string, RosterSlotRecord[]>();
+  const assignmentCountByUser = new Map<string, number>();
   for (const slot of week.slots) {
     const key = `${slot.workDate}:${slot.shiftId}`;
     const current = slotsByDayShift.get(key) ?? [];
     current.push(slot);
     slotsByDayShift.set(key, current);
+    assignmentCountByUser.set(
+      slot.userId,
+      (assignmentCountByUser.get(slot.userId) ?? 0) + 1,
+    );
   }
   const [peopleOver, setPeopleOver] = useState(false);
-  const clock = showNowBadge ? clockTimeInTimeZone(new Date()) : null;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!showNowBadge) {
+      return;
+    }
+    const tick = () => setNow(new Date());
+    tick();
+    const id = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(id);
+  }, [showNowBadge]);
+  const clock = showNowBadge ? clockTimeInTimeZone(now) : null;
+  const todayDate = parseDateKey(today);
+  const liveWorkDateByShift = new Map<string, string>();
+  if (clock) {
+    for (const shift of shifts) {
+      const liveDate = liveShiftWorkDate(
+        todayDate,
+        shift.startTime,
+        shift.endTime,
+        clock,
+      );
+      if (liveDate) {
+        liveWorkDateByShift.set(shift.id, dateKey(liveDate));
+      }
+    }
+  }
 
   return (
-    <div className={`space-y-4 ${pending ? "pointer-events-none opacity-60" : ""}`}>
-      <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <p className="font-medium tracking-tight">
-          {formatWeekRange(week.weekStart, week.weekEnd)}
+    <div className="ui-panel overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-elevated/35 px-4 py-3">
+        <p className="text-[13px] tracking-tight">
+          <span className="font-semibold">{formatWeekNumber(week)}</span>
+          <span className="text-muted">
+            {" "}
+            · {formatWeekRange(week.weekStart, week.weekEnd)}
+          </span>
         </p>
-        <span
-          className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-            week.status === "DRAFT"
-              ? "border-warning/30 bg-warning/10 text-warning"
-              : "border-success/30 bg-success/10 text-success"
-          }`}
-        >
-          {week.status === "DRAFT" ? "Draft" : "Published"}
-        </span>
+        <StatusPill
+          label={week.status === "DRAFT" ? "Draft" : "Published"}
+          tone={week.status === "DRAFT" ? "warning" : "success"}
+        />
+        {weekRelation === "same_as_current" ? (
+          <StatusPill label="Same as current week" tone="cyan" />
+        ) : null}
+        {weekRelation === "modified" ? (
+          <StatusPill label="Modified" tone="warning" />
+        ) : null}
+        {canEdit ? (
+          <span className="ml-auto text-[11px] text-muted">
+            {week.slots.length} assignment{week.slots.length === 1 ? "" : "s"}
+          </span>
+        ) : null}
       </div>
-      <div className="flex items-start gap-4">
-        <div className={`ui-panel min-w-0 overflow-auto ${canEdit ? "flex-1" : "w-full"}`}>
+      <div
+        className={`flex items-start gap-4 p-3 sm:p-4 ${pending ? "pointer-events-none opacity-60" : ""}`}
+      >
+        <div className={`min-w-0 flex-1 overflow-auto rounded-xl border border-border/70 bg-background/20 ${canEdit ? "" : "w-full"}`}>
           <div
-            className="grid min-w-[44rem] gap-2 p-3"
+            className="grid min-w-[45rem] gap-2 p-2 sm:p-3"
             style={{
-              gridTemplateColumns: `6.25rem repeat(${shifts.length}, minmax(9rem, 1fr))`,
+              gridTemplateColumns: `6rem repeat(${shifts.length}, minmax(9.5rem, 1fr))`,
             }}
           >
-            <div className="sticky left-0 z-10 bg-card" />
-            {shifts.map((shift, index) => {
+            <div className="sticky left-0 top-0 z-20 bg-card" />
+            {shifts.map((shift) => {
               const removable = Boolean(onRemoveShift) && !isBaseShiftId(shift.id);
-              const tone = SHIFT_HEADER[index % SHIFT_HEADER.length];
-              const isNow =
-                clock !== null &&
-                isShiftRunningAt(shift.startTime, shift.endTime, clock);
+              const tone = SHIFT_TONES[shiftColumnTone(shift.id)];
+              const isNow = liveWorkDateByShift.has(shift.id);
               return (
                 <div
-                  className={`rounded-lg border px-2 ${
-                    isNow
-                      ? `py-2 ${tone.now}`
-                      : `border-transparent py-1.5 ${tone.idle}`
+                  aria-current={isNow ? "true" : undefined}
+                  className={`sticky top-0 z-10 rounded-xl border px-2.5 py-2.5 shadow-sm ${
+                    isNow ? tone.now : `border-border/50 ${tone.idle}`
                   }`}
                   key={shift.id}
                 >
                   <div className="flex items-start justify-between gap-1">
                     <div className="min-w-0">
-                      <p
-                        className={`text-[13px] leading-none font-semibold tracking-tight ${
-                          isNow ? tone.title : "text-text-primary"
-                        }`}
-                      >
-                        {shift.name}
-                      </p>
+                      <div className="flex min-h-[13px] flex-wrap items-center gap-1.5">
+                        <p
+                          className={`text-[13px] leading-none font-semibold tracking-tight ${
+                            isNow ? tone.title : "text-text-primary"
+                          }`}
+                        >
+                          {shift.name}
+                        </p>
+                        {isNow ? (
+                          <span
+                            className={`rounded-full px-1.5 py-px text-[9px] font-semibold tracking-wide uppercase ${tone.badge}`}
+                          >
+                            Now
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="mt-1 text-[11px] leading-none text-muted">
                         {formatShiftRange(shift.startTime, shift.endTime)}
                       </p>
-                      {isNow ? (
-                        <span
-                          className={`mt-1.5 inline-block rounded-full px-1.5 py-px text-[9px] font-semibold tracking-wide uppercase ${tone.badge}`}
-                        >
-                          Now
-                        </span>
-                      ) : null}
                     </div>
                     {removable ? (
                       <button
@@ -398,40 +849,76 @@ function PublishedBoard({
                 </div>
               );
             })}
-            {days.map((day) => {
+            {days.map((day, dayIndex) => {
               const isToday = day === today;
               const isHoliday = holidayDates.has(day);
+              const isSunday = isWeeklyHolidayWeekday(parseDateKey(day));
+              const weeklyHolidayOn = isSunday && isHoliday;
+              const striped = dayIndex % 2 === 1;
               return (
                 <Fragment key={day}>
-                  <div className="sticky left-0 z-10 self-start bg-card pr-2">
+                  <div className="sticky left-0 z-10 self-start bg-card pr-1">
                     <div
-                      className={`rounded-lg border px-2 py-2 ${
+                      className={`rounded-xl border px-2 py-2 shadow-sm ${
                         isToday
                           ? "border-accent/40 bg-accent/10"
                           : isHoliday
-                            ? "border-cyan/25 bg-cyan/8"
-                            : "border-border/80 bg-elevated/40"
+                            ? "border-danger/30 bg-danger/10"
+                            : "border-border/70 bg-elevated/50"
                       }`}
                     >
-                      <p
-                        className={`text-[13px] leading-none font-semibold tracking-tight ${
-                          isToday ? "text-accent" : "text-text-primary"
-                        }`}
-                      >
-                        {formatWeekdayLabel(day)}
-                      </p>
-                      <p className="mt-1 text-[11px] leading-none text-muted">
-                        {formatMonthDay(day)}
-                      </p>
+                      <div className="flex items-start justify-between gap-1">
+                        <div className="min-w-0">
+                          <p
+                            className={`text-[13px] leading-none font-semibold tracking-tight ${
+                              isToday
+                                ? "text-accent"
+                                : isHoliday
+                                  ? "text-danger"
+                                  : "text-text-primary"
+                            }`}
+                          >
+                            {formatWeekdayLabel(day)}
+                          </p>
+                          <p className="mt-1 text-[11px] leading-none text-muted">
+                            {formatMonthDay(day)}
+                          </p>
+                        </div>
+                        {isSunday && onToggleWeeklyHoliday ? (
+                          <button
+                            aria-checked={weeklyHolidayOn}
+                            aria-label={
+                              weeklyHolidayOn
+                                ? "Disable Sunday weekly holiday"
+                                : "Enable Sunday weekly holiday"
+                            }
+                            className={`mt-px flex h-4 w-7 shrink-0 items-center rounded-full px-0.5 transition ${
+                              weeklyHolidayOn ? "bg-danger/70" : "bg-elevated"
+                            } ${pending ? "opacity-60" : "hover:brightness-110"}`}
+                            disabled={pending}
+                            onClick={() =>
+                              onToggleWeeklyHoliday(day, !weeklyHolidayOn)
+                            }
+                            role="switch"
+                            type="button"
+                          >
+                            <span
+                              className={`h-3 w-3 rounded-full bg-white shadow-sm transition ${
+                                weeklyHolidayOn ? "translate-x-3" : ""
+                              }`}
+                            />
+                          </button>
+                        ) : null}
+                      </div>
                       {isToday || isHoliday ? (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
                           {isToday ? (
                             <span className="rounded-full bg-accent/20 px-1.5 py-px text-[9px] font-semibold tracking-wide text-accent uppercase">
                               Today
                             </span>
                           ) : null}
                           {isHoliday ? (
-                            <span className="rounded-full bg-cyan/20 px-1.5 py-px text-[9px] font-semibold tracking-wide text-cyan uppercase">
+                            <span className="rounded-full bg-danger/20 px-1.5 py-px text-[9px] font-semibold tracking-wide text-danger uppercase">
                               Holiday
                             </span>
                           ) : null}
@@ -441,14 +928,29 @@ function PublishedBoard({
                   </div>
                   {shifts.map((shift) => {
                     const slots = slotsByDayShift.get(`${day}:${shift.id}`) ?? [];
+                    const live =
+                      !isHoliday &&
+                      liveWorkDateByShift.get(shift.id) === day;
                     return (
                       <DropZone
                         closed={isHoliday}
                         disabled={!canEdit || isHoliday}
-                        emptyHint={canEdit && !isHoliday ? "Drop here" : isHoliday ? "Closed" : ""}
+                        emptyHint={
+                          canEdit && !isHoliday
+                            ? "Drop here"
+                            : isHoliday
+                              ? "Closed"
+                              : ""
+                        }
                         key={shift.id}
-                        label={`${formatWeekdayLabel(day)} ${shift.name}`}
+                        label={`${formatWeekdayLabel(day)} ${shift.name}${live ? ", current shift" : ""}`}
+                        liveClass={
+                          live
+                            ? SHIFT_TONES[shiftColumnTone(shift.id)].cell
+                            : undefined
+                        }
                         onDrop={isHoliday ? undefined : onDropShift(shift.id, day)}
+                        striped={striped}
                       >
                         {slots.map((slot) => (
                           <PersonChip
@@ -463,6 +965,13 @@ function PublishedBoard({
                               ),
                             )}
                             person={slot.user}
+                            showPresence={rosterChipShowsLivePresence({
+                              view,
+                              workDate: parseDateKey(day),
+                              startTime: shift.startTime,
+                              endTime: shift.endTime,
+                              now,
+                            })}
                             workDate={day}
                           />
                         ))}
@@ -475,25 +984,30 @@ function PublishedBoard({
           </div>
         </div>
         {canEdit ? (
-          <aside className="ui-panel sticky top-20 flex w-64 shrink-0 flex-col p-3">
-            <div className="mb-2 flex items-baseline justify-between gap-2">
-              <h2 className="text-[13px] font-semibold tracking-tight">People</h2>
-              <p className="text-[11px] text-muted">
-                {people.length} executive{people.length === 1 ? "" : "s"}
+          <aside className="sticky top-20 flex w-[17.5rem] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-elevated/40 shadow-sm">
+            <div className="border-b border-border px-4 py-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="text-[13px] font-semibold tracking-tight">People</h2>
+                <p className="text-[11px] text-muted">
+                  {people.length} executive{people.length === 1 ? "" : "s"}
+                </p>
+              </div>
+              <p className="mt-1 text-[11px] leading-5 text-muted">
+                Drag onto the grid, or drop here to unassign.
               </p>
             </div>
             <div
-              className={`mb-2 rounded-lg border border-dashed px-2 py-2 text-center text-[11px] ${
+              className={`mx-3 mt-3 rounded-lg border border-dashed px-2.5 py-2 text-center text-[11px] transition ${
                 peopleOver
                   ? "border-accent bg-accent/10 text-accent"
-                  : "border-border text-muted"
+                  : "border-border/80 bg-background/30 text-muted"
               }`}
             >
               Drop here to unassign
             </div>
             <div
               aria-label="People. Drop here to remove from a shift."
-              className="flex max-h-[min(70vh,40rem)] min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto"
+              className="flex max-h-[min(70vh,40rem)] min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-3 pt-2"
               onDragLeave={() => setPeopleOver(false)}
               onDragOver={(event) => {
                 event.preventDefault();
@@ -505,14 +1019,18 @@ function PublishedBoard({
               }}
             >
               {people.length === 0 ? (
-                <p className="text-sm text-muted">No executives to roster.</p>
+                <p className="px-1 py-6 text-center text-sm text-muted">
+                  No executives to roster.
+                </p>
               ) : (
                 people.map((person) => (
                   <PersonChip
+                    assignmentCount={assignmentCountByUser.get(person.id) ?? 0}
                     canDrag
                     key={person.id}
                     leaveHint={false}
                     person={person}
+                    showPresence
                   />
                 ))
               )}
@@ -524,49 +1042,84 @@ function PublishedBoard({
   );
 }
 
-const SHIFT_HEADER = [
-  {
+function StatusPill({
+  label,
+  tone,
+}: {
+  label: string;
+  tone: "success" | "warning" | "cyan";
+}) {
+  const styles = {
+    success: "border-success/30 bg-success/10 text-success",
+    warning: "border-warning/30 bg-warning/10 text-warning",
+    cyan: "border-cyan/30 bg-cyan/10 text-cyan",
+  } as const;
+  return (
+    <span
+      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${styles[tone]}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+const SHIFT_TONES = {
+  morning: {
     idle: "bg-accent/8",
     now: "border-accent/40 bg-accent/10",
+    cell: "border-accent/40 bg-accent/8",
     title: "text-accent",
     badge: "bg-accent/20 text-accent",
   },
-  {
+  evening: {
     idle: "bg-cyan/8",
     now: "border-cyan/40 bg-cyan/10",
+    cell: "border-cyan/40 bg-cyan/8",
     title: "text-cyan",
     badge: "bg-cyan/20 text-cyan",
   },
-  {
+  night: {
     idle: "bg-warning/8",
     now: "border-warning/40 bg-warning/10",
+    cell: "border-warning/40 bg-warning/8",
     title: "text-warning",
     badge: "bg-warning/20 text-warning",
   },
-] as const;
+  extra: {
+    idle: "bg-success/8",
+    now: "border-success/40 bg-success/10",
+    cell: "border-success/40 bg-success/8",
+    title: "text-success",
+    badge: "bg-success/20 text-success",
+  },
+} as const;
 
 function PersonChip({
+  assignmentCount,
   canDrag,
   leaveHint,
   overtimeMinutes,
   person,
+  showPresence = false,
   workDate,
 }: {
+  assignmentCount?: number;
   canDrag: boolean;
   leaveHint: boolean;
   overtimeMinutes?: number;
   person: RosterPerson;
+  showPresence?: boolean;
   workDate?: string;
 }) {
   return (
     <div
-      className={`flex items-center gap-2 rounded-lg border px-1.5 py-1 text-[12px] ${
+      className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[12px] shadow-sm transition ${
         leaveHint
           ? "border-warning/40 bg-warning/10"
           : overtimeMinutes
             ? "border-warning/35 bg-warning/8"
-            : "border-border bg-surface"
-      } ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
+            : "border-border/80 bg-surface/90 hover:border-border"
+      } ${canDrag ? "cursor-grab active:cursor-grabbing active:scale-[0.99]" : ""}`}
       draggable={canDrag}
       onDragStart={(event) => {
         event.dataTransfer.setData(
@@ -584,13 +1137,25 @@ function PersonChip({
           strokeWidth={1.75}
         />
       ) : null}
-      <span
-        aria-hidden
-        className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-white"
-        style={{ background: avatarColor(person.name) }}
-      >
-        {personInitials(person.name)}
-      </span>
+      {showPresence ? (
+        <PresenceAvatar pipSize="xs" userId={person.id}>
+          <span
+            aria-hidden
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-white"
+            style={{ background: avatarColor(person.name) }}
+          >
+            {personInitials(person.name)}
+          </span>
+        </PresenceAvatar>
+      ) : (
+        <span
+          aria-hidden
+          className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-white"
+          style={{ background: avatarColor(person.name) }}
+        >
+          {personInitials(person.name)}
+        </span>
+      )}
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium leading-4">{person.name}</p>
         <p className="truncate text-[11px] leading-4 text-muted">{person.employeeId}</p>
@@ -605,6 +1170,14 @@ function PersonChip({
           </p>
         ) : null}
       </div>
+      {assignmentCount !== undefined ? (
+        <span
+          aria-label={`${assignmentCount} assignment${assignmentCount === 1 ? "" : "s"}`}
+          className="shrink-0 tabular-nums text-[12px] font-semibold text-muted"
+        >
+          {assignmentCount}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -615,29 +1188,37 @@ function DropZone({
   disabled,
   emptyHint,
   label,
+  liveClass,
   onDrop,
+  striped = false,
 }: {
   children?: ReactNode;
   closed?: boolean;
   disabled: boolean;
   emptyHint?: string;
   label: string;
+  liveClass?: string;
   onDrop?: (event: DragEvent<HTMLElement>) => void;
+  striped?: boolean;
 }) {
   const [over, setOver] = useState(false);
   const empty = Children.count(children) === 0;
+  const stripe = striped && !closed && !liveClass ? "bg-background/25" : "";
 
   return (
     <div
+      aria-current={liveClass ? "true" : undefined}
       aria-label={label}
-      className={`rounded-xl border border-dashed p-1.5 transition ${
+      className={`min-h-[4.25rem] rounded-xl border p-1.5 transition duration-150 ${stripe} ${
         closed
-          ? "min-h-16 border-cyan/20 bg-cyan/5"
+          ? "border-dashed border-danger/30 bg-danger/8"
           : over
-            ? "min-h-16 border-accent bg-accent/10"
-            : empty
-              ? "min-h-16 border-border bg-background/30"
-              : "border-border bg-background/50"
+            ? "border-dashed border-accent bg-accent/12 shadow-inner"
+            : liveClass
+              ? `border-solid shadow-sm ${liveClass}`
+              : empty
+                ? "border-dashed border-border/70 bg-background/20"
+                : "border-border/60 bg-background/35"
       }`}
       onDragLeave={() => setOver(false)}
       onDragOver={(event) => {
@@ -653,11 +1234,15 @@ function DropZone({
     >
       <p className="sr-only">{label}</p>
       {empty ? (
-        <p className="grid h-12 place-items-center text-[11px] text-muted/50">
+        <p
+          className={`grid h-full min-h-[3rem] place-items-center text-[11px] ${
+            closed ? "text-danger/55" : "text-muted/45"
+          }`}
+        >
           {emptyHint || "—"}
         </p>
       ) : (
-        <div className="space-y-1.5">{children}</div>
+        <div className="flex flex-col gap-1">{children}</div>
       )}
     </div>
   );
@@ -674,9 +1259,9 @@ function ViewLink({
 }) {
   return (
     <Link
-      className={`rounded-md px-3 py-1.5 text-[13px] transition ${
+      className={`rounded-md px-3.5 py-1.5 text-[13px] font-medium transition ${
         active
-          ? "bg-accent font-medium text-white"
+          ? "bg-accent text-white shadow-sm"
           : "text-muted hover:bg-[var(--hover-fill)] hover:text-text-primary"
       }`}
       href={href}
@@ -700,19 +1285,23 @@ function AddShiftTypeForm() {
   );
 
   return (
-    <form action={action} className="ui-panel mt-6 p-4">
-      <h2 className="text-[13px] font-semibold tracking-tight">Add shift type</h2>
-      <p className="mt-0.5 text-[11px] text-muted">
-        Adds a new column on the board. Extra types can be removed from the
-        column header. Overnight windows such as 23:00–07:00 are allowed.
-      </p>
-      <ShiftTypeFields key={formKey} pending={pending} />
-      {state.ok && !pending ? (
-        <p className="mt-2 text-[11px] font-medium text-success" role="status">
-          Shift type added. It is now a column on the board.
+    <form action={action} className="ui-panel mt-6 overflow-hidden">
+      <div className="border-b border-border bg-elevated/30 px-4 py-3">
+        <h2 className="text-[13px] font-semibold tracking-tight">Add shift type</h2>
+        <p className="mt-0.5 text-[11px] text-muted">
+          Adds a new column on the board. Extra types can be removed from the
+          column header. Overnight windows such as 23:00–07:00 are allowed.
         </p>
-      ) : null}
-      {state.error ? <FormError message={state.error} /> : null}
+      </div>
+      <div className="p-4">
+        <ShiftTypeFields key={formKey} pending={pending} />
+        {state.ok && !pending ? (
+          <p className="mt-2 text-[11px] font-medium text-success" role="status">
+            Shift type added. It is now a column on the board.
+          </p>
+        ) : null}
+        {state.error ? <FormError message={state.error} /> : null}
+      </div>
     </form>
   );
 }
@@ -803,5 +1392,72 @@ function ShiftTypeFields({ pending }: { pending: boolean }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+function RosterModal({
+  children,
+  icon,
+  onClose,
+  panelClassName,
+  subtitle,
+  title,
+}: {
+  children: ReactNode;
+  icon?: ReactNode;
+  onClose: () => void;
+  panelClassName?: string;
+  subtitle: string;
+  title: string;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4"
+      onClick={onClose}
+    >
+      <div
+        aria-label={title}
+        aria-labelledby="import-csv-modal-title"
+        aria-modal="true"
+        className={`ui-panel w-full p-6 ${panelClassName ?? "max-w-md"}`}
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+      >
+        <div className="mb-5 flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-start gap-3">
+            {icon ? (
+              <div className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent">
+                {icon}
+              </div>
+            ) : null}
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold" id="import-csv-modal-title">
+                {title}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted">{subtitle}</p>
+            </div>
+          </div>
+          <button
+            aria-label="Close"
+            className="rounded-lg p-1 text-muted hover:bg-white/5"
+            onClick={onClose}
+            type="button"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
   );
 }

@@ -25,7 +25,7 @@ export function toTicketRow(ticket: {
   clientDueLabel: string | null;
   actionable: boolean;
   mailbox: { address: string };
-  assignment?: { assignee?: { name: string } | null } | null;
+  assignment?: { assignee?: { id: string; name: string } | null } | null;
 }): TicketRow {
   const sla = evaluateSla(
     {
@@ -46,6 +46,7 @@ export function toTicketRow(ticket: {
     status: ticket.status,
     priority: ticket.priority,
     assigneeName: ticket.assignment?.assignee?.name ?? null,
+    assigneeId: ticket.assignment?.assignee?.id ?? null,
     createdAt: ticket.createdAt,
     mailboxAddress: ticket.mailbox.address,
     mailboxLabel:

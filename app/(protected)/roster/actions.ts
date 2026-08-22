@@ -9,15 +9,19 @@ import {
   assignRosterSlot,
   createNextWeekDraft,
   createShift,
+  importNextWeekRoster,
   publishRosterWeek,
   removeShift,
+  setWeeklyHolidayEnabled,
   startCurrentWeek,
   unassignRosterSlot,
+  type RosterCsvImportReport,
 } from "../../../lib/roster/server/roster-service";
 
 export type RosterActionState = {
   error?: string;
   ok?: boolean;
+  report?: RosterCsvImportReport;
 };
 
 function fail(error: unknown): RosterActionState {
@@ -136,6 +140,47 @@ export async function unassignRosterSlotAction(
       weekId: String(formData.get("weekId") ?? ""),
       userId: String(formData.get("userId") ?? ""),
       workDate: String(formData.get("workDate") ?? ""),
+    });
+    revalidateRoster();
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function importNextWeekRosterAction(
+  _previous: RosterActionState,
+  formData: FormData,
+): Promise<RosterActionState> {
+  try {
+    const actor = await requireRole(["ADMIN"]);
+    const file = formData.get("csv");
+    if (!(file instanceof File) || file.size === 0) {
+      throw new Error("Choose a roster file.");
+    }
+    const report = await importNextWeekRoster(getPrismaClient(), {
+      actorId: actor.id,
+      file: {
+        name: file.name,
+        buffer: Buffer.from(await file.arrayBuffer()),
+      },
+    });
+    revalidateRoster();
+    return { ok: true, report };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function setWeeklyHolidayEnabledAction(
+  formData: FormData,
+): Promise<RosterActionState> {
+  try {
+    const actor = await requireRole(["ADMIN"]);
+    await setWeeklyHolidayEnabled(getPrismaClient(), {
+      actorId: actor.id,
+      date: String(formData.get("date") ?? ""),
+      enabled: String(formData.get("enabled") ?? "") === "1",
     });
     revalidateRoster();
     return {};

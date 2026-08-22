@@ -1,4 +1,5 @@
-import { dateKey, eachDayInclusive, parseDateKey } from "../../hr/calendar";
+import { eachDayInclusive, parseDateKey } from "../../hr/calendar";
+import { createWorkingCalendar } from "../../hr/working-calendar";
 
 export type FiscalYearBounds = {
   start: Date;
@@ -24,16 +25,18 @@ export function countOverlappingDays(
   rangeStart: Date,
   rangeEnd: Date,
   skipDates: ReadonlySet<string> = new Set(),
+  workingWeeklyDates: ReadonlySet<string> = new Set(),
 ): number {
   const from = start.getTime() > rangeStart.getTime() ? start : rangeStart;
   const to = end.getTime() < rangeEnd.getTime() ? end : rangeEnd;
   if (to.getTime() < from.getTime()) {
     return 0;
   }
-  if (skipDates.size === 0) {
-    return Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
-  }
+  const calendar = createWorkingCalendar({
+    companyHolidayDates: skipDates,
+    weeklyHolidayWorkingDates: workingWeeklyDates,
+  });
   return eachDayInclusive(new Date(from), new Date(to)).filter(
-    (day) => !skipDates.has(dateKey(day)),
+    (day) => !calendar.isClosed(day),
   ).length;
 }

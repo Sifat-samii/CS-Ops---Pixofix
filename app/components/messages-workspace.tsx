@@ -1,10 +1,13 @@
 "use client";
 
+import { MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { markReadAction } from "../(protected)/messages/actions";
 import { MessagesComposer, type MessagesQuoteDraft } from "./messages-composer";
+import type { ChannelMember } from "./messages-channel-members";
+import type { ChannelTemplate } from "./messages-channel-templates";
 import { MessagesForward } from "./messages-forward";
 import {
   MessagesRail,
@@ -21,7 +24,6 @@ import {
   snippetOf,
   type MessagesUiMessage,
 } from "./messages-timeline";
-import { PageHeader } from "./page-header";
 
 const EPOCH_ISO = "1970-01-01T00:00:00.000Z";
 const RAIL_POLL_MS = 5000;
@@ -64,6 +66,8 @@ export function MessagesWorkspace({
   const [threadRootId, setThreadRootId] = useState<string | undefined>();
   const [quoted, setQuoted] = useState<MessagesQuoteDraft | null>(null);
   const [forwarding, setForwarding] = useState<MessagesUiMessage | null>(null);
+  const [channelMembers, setChannelMembers] = useState<ChannelMember[]>([]);
+  const [channelTemplates, setChannelTemplates] = useState<ChannelTemplate[]>([]);
   const railPullRef = useRef<() => void>(() => undefined);
   const syncPullRef = useRef<() => void>(() => undefined);
 
@@ -71,36 +75,42 @@ export function MessagesWorkspace({
     railItems.find((item) => item.unread) ??
     railItems.find((item) => item.type === "CHANNEL" && !item.archived) ??
     railItems.find((item) => item.type === "DIRECT");
-  if (!selectedId && fallbackConversation) {
-    setSelectedId(fallbackConversation.id);
-  }
+  const activeConversationId = selectedId ?? fallbackConversation?.id;
 
-  const selected = railItems.find((item) => item.id === selectedId);
+  const selected = railItems.find((item) => item.id === activeConversationId);
   const peopleOptions = useMemo(
     () => people.filter((person) => person.id !== viewer.id),
     [people, viewer.id],
   );
+  const memberAddCandidates = useMemo(
+    () => [
+      { id: viewer.id, name: viewer.name, employeeId: viewer.employeeId },
+      ...people,
+    ],
+    [people, viewer.employeeId, viewer.id, viewer.name],
+  );
   const mentionPeople = useMemo(() => {
     if (selected?.type === "DIRECT") {
-      const other = peopleOptions.find((person) => person.name === selected.title);
-      return other ? [other] : peopleOptions;
+      const other =
+        channelMembers.find((person) => person.id !== viewer.id) ??
+        peopleOptions.find((person) => person.name === selected.title);
+      return other ? [other] : [];
     }
-    return peopleOptions;
-  }, [peopleOptions, selected]);
-  const memberCount = peopleOptions.length + 1;
+    return channelMembers.filter((person) => person.id !== viewer.id);
+  }, [channelMembers, peopleOptions, selected, viewer.id]);
   const readOnly = Boolean(selected?.archived && selected.type === "CHANNEL");
   const openChannels = railItems.filter(
     (item) => item.type === "CHANNEL" && !item.archived,
   );
   const messages =
-    timeline.conversationId === selectedId ? timeline.messages : [];
+    timeline.conversationId === activeConversationId ? timeline.messages : [];
   const firstLoadFailed =
-    timeline.conversationId === selectedId && Boolean(timeline.error);
+    timeline.conversationId === activeConversationId && Boolean(timeline.error);
   const messagesLoading = Boolean(
-    selectedId && timeline.conversationId !== selectedId && !firstLoadFailed,
+    activeConversationId && timeline.conversationId !== activeConversationId && !firstLoadFailed,
   );
   const syncError =
-    timeline.conversationId === selectedId ? timeline.error : undefined;
+    timeline.conversationId === activeConversationId ? timeline.error : undefined;
   const highlightedMessage = messages.find(
     (message) => message.id === highlightMessageId,
   );
@@ -123,19 +133,21 @@ export function MessagesWorkspace({
     setHighlightMessageId(messageId);
     setThreadRootId(threadId);
     setQuoted(null);
+    setChannelMembers([]);
+    setChannelTemplates([]);
   }
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!activeConversationId) {
       return;
     }
     const params = new URLSearchParams();
-    params.set("c", selectedId);
+    params.set("c", activeConversationId);
     if (highlightMessageId) {
       params.set("m", highlightMessageId);
     }
     router.replace(`?${params.toString()}`);
-  }, [highlightMessageId, router, selectedId]);
+  }, [highlightMessageId, router, activeConversationId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -174,12 +186,12 @@ export function MessagesWorkspace({
   }, []);
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!activeConversationId) {
       syncPullRef.current = () => undefined;
       return;
     }
 
-    const conversationId = selectedId;
+    const conversationId = activeConversationId;
     let cancelled = false;
     let cursor = { afterUpdatedAt: EPOCH_ISO, afterId: "" };
     const formData = new FormData();
@@ -203,14 +215,16 @@ export function MessagesWorkspace({
           throw new Error("Could not refresh messages.");
         }
         const data: unknown = await response.json();
-        const incoming = parseSyncMessages(data);
-        if (incoming == null || cancelled) {
+        const parsed = parseSyncPayload(data);
+        if (parsed == null || cancelled) {
           return;
         }
+        setChannelMembers(parsed.members);
+        setChannelTemplates(parsed.templates);
         setTimeline((current) => {
           const sameConversation = current.conversationId === conversationId;
           if (
-            incoming.length === 0 &&
+            parsed.messages.length === 0 &&
             sameConversation &&
             current.error === undefined
           ) {
@@ -220,15 +234,14 @@ export function MessagesWorkspace({
             conversationId,
             messages: mergeMessageViews(
               sameConversation ? current.messages : [],
-              incoming,
+              parsed.messages,
             ),
             error: undefined,
           };
         });
-        cursor = {
-          afterUpdatedAt: new Date(Date.now() - 1000).toISOString(),
-          afterId: "",
-        };
+        if (parsed.messages.length > 0) {
+          cursor = advanceSyncCursor(parsed.messages, cursor);
+        }
       } catch {
         if (!cancelled) {
           setTimeline((current) => ({
@@ -250,7 +263,16 @@ export function MessagesWorkspace({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", pullSync);
     };
-  }, [selectedId]);
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    if (!activeConversationId || !openThreadRoot) {
+      return;
+    }
+    const formData = new FormData();
+    formData.set("conversationId", activeConversationId);
+    void markReadAction({}, formData);
+  }, [openThreadRoot, activeConversationId]);
 
   function openThread(rootId: string) {
     if (selected?.type !== "CHANNEL") {
@@ -266,12 +288,11 @@ export function MessagesWorkspace({
     setQuoted({ messageId: message.id, snippet: snippetOf(message) });
   }
 
-  const composer = selectedId ? (
+  const composer = activeConversationId ? (
     <MessagesComposer
-      key={selectedId}
+      key={activeConversationId}
       allowAll={selected?.type === "CHANNEL"}
-      conversationId={selectedId}
-      memberCount={memberCount}
+      conversationId={activeConversationId}
       onClearQuote={() => setQuoted(null)}
       onSent={() => {
         syncPullRef.current();
@@ -280,6 +301,7 @@ export function MessagesWorkspace({
       people={mentionPeople}
       quoted={quoted}
       readOnly={readOnly}
+      templates={selected?.type === "CHANNEL" ? channelTemplates : []}
     />
   ) : null;
 
@@ -291,19 +313,15 @@ export function MessagesWorkspace({
   }
 
   return (
-    <section aria-labelledby="page-title">
-      <PageHeader
-        actions={<MessagesSearch onSelectHit={onSearchHit} />}
-        kicker="Workspace"
-        subtitle="Company channels and direct messages."
-        title="Messages"
-        titleId="page-title"
-      />
+    <section
+      aria-labelledby="page-title"
+      className="-m-4 flex h-[calc(100vh-3.5rem)] min-h-[32rem] flex-col sm:-m-5"
+    >
       <div
-        className={`grid h-[calc(100vh-11rem)] min-h-[28rem] gap-4 ${
+        className={`grid min-h-0 flex-1 overflow-hidden rounded-xl border border-border/80 bg-card shadow-[0_8px_30px_rgb(0_0_0_/_0.06)] ${
           openThreadRoot
-            ? "lg:grid-cols-[16rem_minmax(0,1fr)_20rem]"
-            : "lg:grid-cols-[16rem_minmax(0,1fr)]"
+            ? "lg:grid-cols-[16.5rem_minmax(0,1fr)_18rem]"
+            : "lg:grid-cols-[16.5rem_minmax(0,1fr)]"
         }`}
       >
         <MessagesRail
@@ -316,14 +334,18 @@ export function MessagesWorkspace({
           }
           people={peopleOptions}
           rail={railItems}
-          selectedId={selectedId}
+          search={<MessagesSearch onSelectHit={onSearchHit} variant="rail" />}
+          selectedId={activeConversationId}
           viewerId={viewer.id}
         />
-        {selectedId && selected ? (
+        {activeConversationId && selected ? (
           <MessagesTimeline
-            key={selectedId}
+            key={activeConversationId}
+            addMemberCandidates={memberAddCandidates}
             archived={selected.archived}
             canManageChannels={canManageChannels}
+            channelMembers={selected.type === "CHANNEL" ? channelMembers : undefined}
+            channelTemplates={selected.type === "CHANNEL" ? channelTemplates : undefined}
             composer={composer}
             conversationId={selected.id}
             conversationType={selected.type}
@@ -339,7 +361,18 @@ export function MessagesWorkspace({
               );
               railPullRef.current();
             }}
+            onChannelMembersChange={(members) => {
+              setChannelMembers(members);
+              railPullRef.current();
+            }}
+            onChannelTemplatesChange={(templates) => {
+              setChannelTemplates(templates);
+            }}
             onForward={setForwarding}
+            onMutate={() => {
+              syncPullRef.current();
+              railPullRef.current();
+            }}
             onOpenThread={openThread}
             onQuote={onQuote}
             onRetry={() => syncPullRef.current()}
@@ -347,7 +380,7 @@ export function MessagesWorkspace({
             viewerId={viewer.id}
             viewerRole={viewer.role}
           />
-        ) : selectedId ? (
+        ) : activeConversationId ? (
           <div className="ui-panel min-h-[24rem] min-w-0">
             {messagesLoading ? (
               <MessagesSkeleton label="Loading messages" />
@@ -356,9 +389,13 @@ export function MessagesWorkspace({
             )}
           </div>
         ) : (
-          <div className="ui-panel flex min-h-[24rem] min-w-0 items-start p-4">
-            <p className="text-sm text-muted">
-              Open a channel or start a direct message.
+          <div className="flex min-h-0 flex-col items-center justify-center border-l border-border/80 bg-elevated/10 p-10 text-center">
+            <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-accent/10 text-accent">
+              <MessageSquare aria-hidden size={24} strokeWidth={1.5} />
+            </div>
+            <p className="text-base font-semibold text-text-primary">Select a conversation</p>
+            <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-muted">
+              Pick a channel or direct message from the sidebar to read and reply.
             </p>
           </div>
         )}
@@ -375,6 +412,10 @@ export function MessagesWorkspace({
               setHighlightMessageId(undefined);
             }}
             onForward={setForwarding}
+            onMutate={() => {
+              syncPullRef.current();
+              railPullRef.current();
+            }}
             onQuote={onQuote}
             onRetry={() => syncPullRef.current()}
             onSent={() => {
@@ -384,6 +425,7 @@ export function MessagesWorkspace({
             people={mentionPeople}
             quoted={null}
             readOnly={readOnly}
+            templates={channelTemplates}
             rootId={openThreadRoot}
             viewerId={viewer.id}
             viewerRole={viewer.role}
@@ -409,6 +451,50 @@ export function MessagesWorkspace({
       ) : null}
     </section>
   );
+}
+
+function parseSyncPayload(
+  data: unknown,
+): { messages: MessagesUiMessage[]; members: ChannelMember[]; templates: ChannelTemplate[] } | null {
+  const messages = parseSyncMessages(data);
+  if (messages == null) {
+    return null;
+  }
+  if (!data || typeof data !== "object") {
+    return { messages, members: [], templates: [] };
+  }
+  const rawMembers = "members" in data ? (data as { members: unknown }).members : [];
+  const rawTemplates =
+    "templates" in data ? (data as { templates: unknown }).templates : [];
+  const members: ChannelMember[] = [];
+  if (Array.isArray(rawMembers)) {
+    for (const item of rawMembers) {
+      if (
+        item &&
+        typeof item === "object" &&
+        typeof (item as ChannelMember).id === "string" &&
+        typeof (item as ChannelMember).name === "string" &&
+        typeof (item as ChannelMember).employeeId === "string"
+      ) {
+        members.push(item as ChannelMember);
+      }
+    }
+  }
+  const templates: ChannelTemplate[] = [];
+  if (Array.isArray(rawTemplates)) {
+    for (const item of rawTemplates) {
+      if (
+        item &&
+        typeof item === "object" &&
+        typeof (item as ChannelTemplate).id === "string" &&
+        typeof (item as ChannelTemplate).title === "string" &&
+        typeof (item as ChannelTemplate).body === "string"
+      ) {
+        templates.push(item as ChannelTemplate);
+      }
+    }
+  }
+  return { messages, members, templates };
 }
 
 function parseSyncMessages(data: unknown): MessagesUiMessage[] | null {
@@ -458,8 +544,26 @@ function parseMessage(value: unknown): MessagesUiMessage | null {
     edited: Boolean(row.edited),
     deleted: Boolean(row.deleted),
     createdAt: row.createdAt,
+    updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : row.createdAt,
     replyCount: typeof row.replyCount === "number" ? row.replyCount : 0,
     reactions: Array.isArray(row.reactions) ? row.reactions : [],
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
   };
+}
+
+function advanceSyncCursor(
+  incoming: MessagesUiMessage[],
+  cursor: { afterUpdatedAt: string; afterId: string },
+): { afterUpdatedAt: string; afterId: string } {
+  let next = cursor;
+  for (const message of incoming) {
+    const updatedAt = message.updatedAt;
+    if (
+      updatedAt > next.afterUpdatedAt ||
+      (updatedAt === next.afterUpdatedAt && message.id > next.afterId)
+    ) {
+      next = { afterUpdatedAt: updatedAt, afterId: message.id };
+    }
+  }
+  return next;
 }

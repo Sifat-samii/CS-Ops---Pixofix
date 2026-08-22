@@ -1,11 +1,62 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_MESSAGE_CHARS,
+  applyInlineFormat,
+  applyLinePrefix,
+  applyLinkFormat,
+  buildMentionOptions,
+  detectActiveMention,
   isConversationUnread,
+  matchChannelTemplates,
   normalizeChannelName,
+  normalizeTemplateTitle,
   parseMentions,
+  replaceActiveMention,
   sortPair,
+  splitMessageBodyBlocks,
 } from "../../lib/messages/domain";
+import {
+  isImageAttachmentMimeType,
+  normalizeAttachmentMimeType,
+  validateMessageAttachmentMeta,
+} from "../../lib/messages/domain/attachments";
+import { messageDraftKey } from "../../app/components/messages-text-editor-state";
+
+describe("attachment mime types", () => {
+  it("infers image types from file names when the browser omits mime", () => {
+    expect(normalizeAttachmentMimeType("screenshot.png", "")).toBe("image/png");
+    expect(normalizeAttachmentMimeType("photo.jpg", "")).toBe("image/jpeg");
+    expect(isImageAttachmentMimeType("", "diagram.png")).toBe(true);
+  });
+
+  it("normalizes common image mime aliases", () => {
+    expect(normalizeAttachmentMimeType("photo.jpg", "image/jpg")).toBe("image/jpeg");
+    expect(isImageAttachmentMimeType("image/x-png", "diagram.png")).toBe(true);
+    expect(isImageAttachmentMimeType("image/gif", "animation.gif")).toBe(true);
+    expect(isImageAttachmentMimeType("image/svg+xml", "logo.svg")).toBe(false);
+  });
+
+  it("accepts any file type for messages when size is valid", () => {
+    expect(() =>
+      validateMessageAttachmentMeta({
+        sizeBytes: 1024,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateMessageAttachmentMeta({
+        sizeBytes: 0,
+      }),
+    ).toThrow(/size/);
+  });
+
+  it("falls back to octet-stream for unknown extensions", () => {
+    expect(normalizeAttachmentMimeType("archive.rar", "")).toBe(
+      "application/octet-stream",
+    );
+    expect(isImageAttachmentMimeType("application/octet-stream", "archive.rar")).toBe(
+      false,
+    );
+  });
+});
 
 describe("channel names", () => {
   it("normalizes and rejects bad names", () => {
@@ -13,6 +64,29 @@ describe("channel names", () => {
     expect(normalizeChannelName("Shift_Handoff")).toBe("shift-handoff");
     expect(() => normalizeChannelName("x")).toThrow(/2–80/);
     expect(() => normalizeChannelName("Hello!")).toThrow(/letters, numbers, and hyphens/);
+  });
+});
+
+describe("channel templates", () => {
+  const templates = [
+    { id: "t1", title: "shift-handoff", body: "Handing off." },
+    { id: "t2", title: "welcome", body: "Welcome to the channel." },
+  ];
+
+  it("normalizes template titles", () => {
+    expect(normalizeTemplateTitle(" Shift Handoff ")).toBe("shift-handoff");
+    expect(() => normalizeTemplateTitle("x")).toThrow(/required/i);
+  });
+
+  it("matches slash commands and title prefixes", () => {
+    expect(matchChannelTemplates("/shift", templates).map((row) => row.id)).toEqual(["t1"]);
+    expect(matchChannelTemplates("/shift-handoff", templates).map((row) => row.id)).toEqual([
+      "t1",
+    ]);
+    expect(matchChannelTemplates("/", templates).map((row) => row.id)).toEqual(["t1", "t2"]);
+    expect(matchChannelTemplates("wel", templates).map((row) => row.id)).toEqual(["t2"]);
+    expect(matchChannelTemplates("hello", templates)).toEqual([]);
+    expect(matchChannelTemplates("", templates)).toEqual([]);
   });
 });
 
@@ -52,6 +126,100 @@ describe("mentions", () => {
       allowAll: false,
     });
     expect(parsed.userIds).toEqual([]);
+  });
+});
+
+describe("message formatting", () => {
+  it("wraps inline selections", () => {
+    expect(applyInlineFormat("hello world", 0, 5, "*", "*", "bold")).toEqual({
+      value: "*hello* world",
+      selectionStart: 1,
+      selectionEnd: 6,
+    });
+  });
+
+  it("prefixes selected lines for lists and quotes", () => {
+    expect(
+      applyLinePrefix("one\ntwo", 0, 7, () => "- ").value,
+    ).toBe("- one\n- two");
+    expect(
+      applyLinePrefix("one\ntwo", 0, 7, (index) => `${index + 1}. `).value,
+    ).toBe("1. one\n2. two");
+    expect(
+      applyLinePrefix("one\ntwo", 0, 7, () => "> ").value,
+    ).toBe("> one\n> two");
+  });
+
+  it("inserts slack-style links", () => {
+    expect(
+      applyLinkFormat("hello", 0, 0, "https://tuuo.test", "TUUO").value,
+    ).toBe("<https://tuuo.test|TUUO>hello");
+  });
+
+  it("splits body blocks", () => {
+    expect(
+      splitMessageBodyBlocks("> quote\n- one\n1. first\n2. second\nplain"),
+    ).toEqual([
+      { type: "quote", lines: ["quote"] },
+      { type: "bullet", items: ["one"] },
+      { type: "ordered", items: ["first", "second"] },
+      { type: "paragraph", lines: ["plain"] },
+    ]);
+  });
+});
+
+describe("message drafts", () => {
+  it("builds stable draft keys per conversation and thread", () => {
+    expect(messageDraftKey("c1")).toBe("c1:root");
+    expect(messageDraftKey("c1", "thread-1")).toBe("c1:thread-1");
+  });
+});
+
+describe("mention typeahead", () => {
+  const members = [
+    { id: "u1", name: "Ada Admin", employeeId: "1001" },
+    { id: "u2", name: "Eli Exec", employeeId: "2061" },
+  ];
+
+  it("opens at @ with an empty query", () => {
+    expect(detectActiveMention("hello @", 7)).toEqual({ atIndex: 6, query: "" });
+    expect(detectActiveMention("@", 1)).toEqual({ atIndex: 0, query: "" });
+  });
+
+  it("tracks the query while typing after @", () => {
+    expect(detectActiveMention("hey @ad", 7)).toEqual({ atIndex: 4, query: "ad" });
+  });
+
+  it("does not open inside an email address", () => {
+    expect(detectActiveMention("mail@company", 12)).toBeNull();
+  });
+
+  it("lists everyone and @all on an empty query", () => {
+    const options = buildMentionOptions({
+      members,
+      query: "",
+      allowAll: true,
+    });
+    expect(options.map((option) => option.insert)).toEqual([
+      "@all",
+      "@Ada",
+      "@Eli",
+    ]);
+  });
+
+  it("filters members as the query grows", () => {
+    expect(
+      buildMentionOptions({ members, query: "el", allowAll: false }).map(
+        (option) => option.name,
+      ),
+    ).toEqual(["Eli Exec"]);
+  });
+
+  it("replaces the active mention token on pick", () => {
+    expect(replaceActiveMention("hello @ad", 9, "@Ada")).toEqual({
+      value: "hello @Ada ",
+      cursor: 11,
+    });
   });
 });
 

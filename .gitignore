@@ -24,3 +24,6 @@ Thumbs.db
 
 # Generated Prisma client
 generated/prisma/
+
+# Local object-store files for dev attachment previews
+.data/

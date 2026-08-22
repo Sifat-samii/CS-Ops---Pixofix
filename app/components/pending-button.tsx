@@ -1,27 +1,37 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
+import type { ReactNode } from "react";
 
 export function PendingButton({
+  "aria-current": ariaCurrent,
   children,
   pendingLabel,
   className,
   disabled,
+  name,
+  role,
+  value,
 }: {
-  children: string;
+  "aria-current"?: boolean | "true" | "false";
+  children: ReactNode;
   pendingLabel: string;
   className?: string;
   disabled?: boolean;
+  name?: string;
+  role?: string;
+  value?: string;
 }) {
   const { pending } = useFormStatus();
   return (
     <button
-      className={
-        className ??
-        "ui-btn ui-btn-primary px-3 py-2"
-      }
+      aria-current={ariaCurrent}
+      className={className ?? "ui-btn ui-btn-primary px-3 py-2"}
       disabled={pending || disabled}
+      name={name}
+      role={role}
       type="submit"
+      value={value}
     >
       {pending ? pendingLabel : children}
     </button>

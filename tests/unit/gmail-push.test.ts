@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  authenticateGmailPush,
   decodePubSubData,
   verifyPubSubOidc,
 } from "../../lib/gmail/verify-push";
@@ -44,6 +45,37 @@ describe("Gmail Pub/Sub verification", () => {
         expectedAudience: "https://csops.example/api/webhooks/gmail",
       }).ok,
     ).toBe(false);
+  });
+
+  it("rejects a push token when the signature verifier fails", async () => {
+    const result = await authenticateGmailPush({
+      authorizationHeader: jwt({
+        iss: "https://accounts.google.com",
+        aud: "https://csops.example/api/webhooks/gmail",
+        sub: "pubsub@system.gserviceaccount.com",
+        exp: Math.floor(Date.now() / 1000) + 60,
+      }),
+      expectedAudience: "https://csops.example/api/webhooks/gmail",
+      verifySignature: async () => false,
+    });
+    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
+  });
+
+  it("accepts a push token when the signature verifier and claims pass", async () => {
+    const result = await authenticateGmailPush({
+      authorizationHeader: jwt({
+        iss: "https://accounts.google.com",
+        aud: "https://csops.example/api/webhooks/gmail",
+        sub: "pubsub@system.gserviceaccount.com",
+        exp: Math.floor(Date.now() / 1000) + 60,
+      }),
+      expectedAudience: "https://csops.example/api/webhooks/gmail",
+      verifySignature: async () => true,
+    });
+    expect(result).toEqual({
+      ok: true,
+      subject: "pubsub@system.gserviceaccount.com",
+    });
   });
 
   it("decodes the Gmail history notification payload", () => {

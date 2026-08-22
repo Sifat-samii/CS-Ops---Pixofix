@@ -5,15 +5,21 @@ import { getAntivirusScanner } from "../../../lib/antivirus/factory";
 import { getPrismaClient } from "../../../lib/prisma";
 import { getObjectStore } from "../../../lib/storage/factory";
 import { MAX_ATTACHMENT_BYTES } from "../../../lib/storage/types";
+import { normalizeAttachmentMimeType } from "../../../lib/messages/domain";
 import { signedMessageDownloadUrl } from "../../../lib/messages/server/attachments";
 import {
   archiveChannel,
+  addChannelMembers,
   createChannel,
+  createChannelTemplate,
+  deleteChannelTemplate,
   deleteMessage,
   editMessage,
   forwardMessage,
+  listConversationMembers,
   markRead,
   openDirectMessage,
+  removeChannelMember,
   searchMessages,
   sendMessage,
   toggleReaction,
@@ -26,6 +32,8 @@ export type MessageActionState = {
   messageId?: string;
   downloadUrl?: string;
   hits?: SearchHit[];
+  members?: Array<{ id: string; name: string; employeeId: string }>;
+  templates?: Array<{ id: string; title: string; body: string }>;
 };
 
 function fail(error: unknown): MessageActionState {
@@ -51,9 +59,10 @@ async function filesFromForm(formData: FormData) {
     if (entry.size > MAX_ATTACHMENT_BYTES) {
       throw new Error("Attachment exceeds the allowed size");
     }
+    const mimeType = normalizeAttachmentMimeType(entry.name, entry.type);
     files.push({
       fileName: entry.name,
-      mimeType: entry.type,
+      mimeType,
       body: Buffer.from(await entry.arrayBuffer()),
     });
   }
@@ -67,12 +76,115 @@ export async function createChannelAction(
   const actor = await requireRole(["ADMIN"]);
   try {
     const topic = String(formData.get("topic") ?? "").trim();
+    const addAllMembers = formData.get("addAllMembers") !== "false";
+    const memberIds = formData
+      .getAll("memberIds")
+      .map((value) => String(value).trim())
+      .filter((value) => value.length > 0);
     const conversation = await createChannel(getPrismaClient(), {
       actor,
       name: String(formData.get("name") ?? ""),
       topic: topic.length > 0 ? topic : undefined,
+      addAllMembers,
+      memberIds: addAllMembers ? undefined : memberIds,
     });
     return { conversationId: conversation.id };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function listChannelMembersAction(
+  _previous: MessageActionState,
+  formData: FormData,
+): Promise<MessageActionState> {
+  const actor = await requireUser();
+  try {
+    const members = await listConversationMembers(getPrismaClient(), {
+      actor,
+      conversationId: String(formData.get("conversationId") ?? ""),
+    });
+    return {
+      conversationId: String(formData.get("conversationId") ?? ""),
+      members,
+    };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function addChannelMembersAction(
+  _previous: MessageActionState,
+  formData: FormData,
+): Promise<MessageActionState> {
+  const actor = await requireRole(["ADMIN"]);
+  try {
+    const conversationId = String(formData.get("conversationId") ?? "");
+    const userIds = formData
+      .getAll("userIds")
+      .map((value) => String(value).trim())
+      .filter((value) => value.length > 0);
+    const members = await addChannelMembers(getPrismaClient(), {
+      actor,
+      conversationId,
+      userIds,
+    });
+    return { conversationId, members };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function removeChannelMemberAction(
+  _previous: MessageActionState,
+  formData: FormData,
+): Promise<MessageActionState> {
+  const actor = await requireRole(["ADMIN"]);
+  try {
+    const conversationId = String(formData.get("conversationId") ?? "");
+    const members = await removeChannelMember(getPrismaClient(), {
+      actor,
+      conversationId,
+      userId: String(formData.get("userId") ?? ""),
+    });
+    return { conversationId, members };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function createChannelTemplateAction(
+  _previous: MessageActionState,
+  formData: FormData,
+): Promise<MessageActionState> {
+  const actor = await requireRole(["ADMIN"]);
+  try {
+    const conversationId = String(formData.get("conversationId") ?? "");
+    const templates = await createChannelTemplate(getPrismaClient(), {
+      actor,
+      conversationId,
+      title: String(formData.get("title") ?? ""),
+      body: String(formData.get("body") ?? ""),
+    });
+    return { conversationId, templates };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function deleteChannelTemplateAction(
+  _previous: MessageActionState,
+  formData: FormData,
+): Promise<MessageActionState> {
+  const actor = await requireRole(["ADMIN"]);
+  try {
+    const conversationId = String(formData.get("conversationId") ?? "");
+    const templates = await deleteChannelTemplate(getPrismaClient(), {
+      actor,
+      conversationId,
+      templateId: String(formData.get("templateId") ?? ""),
+    });
+    return { conversationId, templates };
   } catch (error) {
     return fail(error);
   }

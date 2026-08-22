@@ -25,6 +25,10 @@ export class MemoryObjectStore implements ObjectStore {
     this.objects.delete(`${input.fromBucket}:${input.key}`);
   }
 
+  async get(input: { bucket: "quarantine" | "private"; key: string }) {
+    return this.objects.get(`${input.bucket}:${input.key}`) ?? null;
+  }
+
   async signedUrl(input: {
     bucket: "private";
     key: string;

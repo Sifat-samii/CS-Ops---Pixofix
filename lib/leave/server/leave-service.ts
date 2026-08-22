@@ -1,4 +1,5 @@
 import { calendarDateInTimeZone, dateKey, parseDateKey } from "../../hr/calendar";
+import { loadWorkingCalendar } from "../../hr/working-calendar";
 import {
   addLeaveUsage,
   emptyLeaveUsage,
@@ -18,6 +19,7 @@ import {
   calendarYearInTimeZone,
   hasPublicHolidayOnDate,
   HOLIDAY_ERRORS,
+  isWeeklyHolidayDateKey,
   listHolidaysForYear,
   mergeYearHolidays,
   parseCompanyHolidayName,
@@ -268,12 +270,14 @@ export async function cancelLeaveRequest(
   return toRecord(updated);
 }
 
+export async function listWeeklyHolidayWorkingDateKeys(db: Db): Promise<string[]> {
+  const calendar = await loadWorkingCalendar(db);
+  return [...calendar.weeklyHolidayWorkingDates];
+}
+
 export async function listCompanyHolidayDateKeys(db: Db): Promise<string[]> {
-  const rows = await db.companyHoliday.findMany({
-    select: { date: true },
-    orderBy: { date: "asc" },
-  });
-  return rows.map((row) => dateKey(row.date));
+  const calendar = await loadWorkingCalendar(db);
+  return calendar.companyHolidays.map((holiday) => holiday.date);
 }
 
 export async function createCompanyHoliday(
@@ -295,6 +299,9 @@ export async function createCompanyHoliday(
   }
   if (hasPublicHolidayOnDate(dateStr)) {
     throw new Error(HOLIDAY_ERRORS.PUBLIC_HOLIDAY);
+  }
+  if (isWeeklyHolidayDateKey(dateStr)) {
+    throw new Error(HOLIDAY_ERRORS.WEEKLY_HOLIDAY);
   }
   const rostered = await db.rosterSlot.count({ where: { workDate: date } });
   if (rostered > 0) {
@@ -323,6 +330,41 @@ export async function createCompanyHoliday(
     },
   });
   return { date: dateStr, name, kind: "CH" };
+}
+
+export async function deleteCompanyHoliday(
+  db: Db,
+  input: { actorId: string; date: string },
+): Promise<PublicHoliday> {
+  const date = parseDateKey(input.date);
+  const dateStr = dateKey(date);
+  const actor = await db.user.findFirst({
+    where: { id: input.actorId },
+    select: { id: true, role: true },
+  });
+  if (!actor) {
+    throw new Error(LEAVE_ERRORS.NOT_FOUND);
+  }
+  if (actor.role !== "ADMIN") {
+    throw new Error(HOLIDAY_ERRORS.NOT_ADMIN);
+  }
+  const existing = await db.companyHoliday.findUnique({
+    where: { date },
+    select: { id: true, name: true },
+  });
+  if (!existing) {
+    throw new Error(HOLIDAY_ERRORS.NOT_FOUND);
+  }
+  await db.companyHoliday.delete({ where: { id: existing.id } });
+  await db.auditLog.create({
+    data: {
+      actorId: actor.id,
+      targetId: actor.id,
+      action: "COMPANY_HOLIDAY_DELETED",
+      details: { date: dateStr, name: existing.name },
+    },
+  });
+  return { date: dateStr, name: existing.name, kind: "CH" };
 }
 
 export type LeaveBalancePerson = {
@@ -398,20 +440,13 @@ export async function listLeaveBalances(
   const yearEnd = parseDateKey(`${holidayYear}-12-31`);
   const rangeStart = fy.start.getTime() < yearStart.getTime() ? fy.start : yearStart;
   const rangeEnd = fy.end.getTime() > yearEnd.getTime() ? fy.end : yearEnd;
-  const companyRows = await db.companyHoliday.findMany({
-    where: { date: { gte: rangeStart, lte: rangeEnd } },
-    select: { date: true, name: true },
-    orderBy: { date: "asc" },
-  });
-  const companyHolidays: PublicHoliday[] = companyRows.map((row) => ({
-    date: dateKey(row.date),
-    name: row.name,
-    kind: "CH",
-  }));
-  const skipDates = new Set(
-    companyHolidays
-      .filter((holiday) => holiday.date >= dateKey(fy.start) && holiday.date <= dateKey(fy.end))
-      .map((holiday) => holiday.date),
+  const calendar = await loadWorkingCalendar(db, rangeStart, rangeEnd);
+  const companyHolidays: PublicHoliday[] = calendar.companyHolidays.map(
+    (holiday) => ({
+      date: holiday.date,
+      name: holiday.name,
+      kind: "CH",
+    }),
   );
   for (const row of approved) {
     const usage = usageByUser.get(row.userId);
@@ -421,7 +456,14 @@ export async function listLeaveBalances(
     addLeaveUsage(
       usage,
       row.leaveType,
-      countOverlappingDays(row.startDate, row.endDate, fy.start, fy.end, skipDates),
+      countOverlappingDays(
+        row.startDate,
+        row.endDate,
+        fy.start,
+        fy.end,
+        calendar.companyHolidayDates,
+        calendar.weeklyHolidayWorkingDates,
+      ),
     );
   }
   return {

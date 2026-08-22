@@ -22,6 +22,7 @@ import {
   permissionsForRole,
   personInitials,
 } from "../../lib/team/server/presenters";
+import { PresenceAvatar } from "./presence-mark";
 
 const initialState: TeamActionState = {};
 
@@ -74,14 +75,16 @@ export function TeamProfileView({
       <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
         <aside className="flex flex-col gap-4">
           <div className="ui-panel p-6 text-center">
-            <div
-              className="mx-auto mb-4 grid h-20 w-20 place-items-center rounded-full text-2xl font-bold text-white"
-              style={{
-                background: `linear-gradient(135deg, ${avatarColor(member.name)}, #A855F7)`,
-              }}
-            >
-              {personInitials(member.name)}
-            </div>
+            <PresenceAvatar className="mx-auto mb-4" pipSize="lg" userId={member.id}>
+              <div
+                className="grid h-20 w-20 place-items-center rounded-full text-2xl font-bold text-white"
+                style={{
+                  background: `linear-gradient(135deg, ${avatarColor(member.name)}, #A855F7)`,
+                }}
+              >
+                {personInitials(member.name)}
+              </div>
+            </PresenceAvatar>
             <h2 className="text-lg font-bold">{member.name}</h2>
             <p className="mt-1 text-sm text-muted">{member.designation}</p>
             <div className="mt-3 flex justify-center">

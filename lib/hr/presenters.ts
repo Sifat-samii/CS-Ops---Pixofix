@@ -1,4 +1,4 @@
-import { parseDateKey } from "./calendar";
+import { isoWeekFromDate, parseDateKey } from "./calendar";
 import { LEAVE_REQUEST_TYPES, type LeaveType } from "../leave/domain/errors";
 import type { AttendanceStatus } from "../attendance/domain/status";
 
@@ -28,6 +28,32 @@ export function formatMonthDay(value: string): string {
 
 export function formatWeekRange(start: string, end: string): string {
   return `${formatCalendarDay(start)} – ${formatCalendarDay(end)}`;
+}
+
+export function resolveRosterWeekNumber(input: {
+  weekStart: string;
+  isoWeek?: number | null;
+}): number {
+  if (typeof input.isoWeek === "number" && Number.isFinite(input.isoWeek)) {
+    return input.isoWeek;
+  }
+  return isoWeekFromDate(parseDateKey(input.weekStart)).isoWeek;
+}
+
+export function formatWeekNumber(input: {
+  weekStart: string;
+  isoWeek?: number | null;
+}): string {
+  return `Week ${resolveRosterWeekNumber(input)}`;
+}
+
+export function formatRosterWeekHeading(input: {
+  weekStart: string;
+  weekEnd: string;
+  isoWeek?: number | null;
+  isoWeekYear?: number | null;
+}): string {
+  return `${formatWeekNumber(input)} · ${formatWeekRange(input.weekStart, input.weekEnd)}`;
 }
 
 export function formatShiftClock(value: string): string {

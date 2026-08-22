@@ -4,6 +4,7 @@ import {
   CALENDAR_MONTH_LABELS,
   holidayDayNumber,
   holidaysByCalendarMonth,
+  isCalendarMonthPast,
   isHolidayPast,
 } from "../../lib/leave/domain/holidays";
 import type { LeaveBalancesBoard } from "../../lib/leave/server/leave-service";
@@ -12,6 +13,8 @@ import { avatarColor, personInitials } from "../../lib/team/server/presenters";
 import { CreateHolidayButton } from "./create-holiday-button";
 import { EditLeaveLimitsButton } from "./edit-leave-limits-button";
 import { PageHeader } from "./page-header";
+import { PresenceAvatar } from "./presence-mark";
+import { RemoveCompanyHolidayButton } from "./remove-company-holiday-button";
 
 const BAR_TONE = {
   ok: "bg-success",
@@ -59,7 +62,7 @@ export function LeaveBalances({
             <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wide text-muted uppercase">
               <span className="rounded-md bg-accent/15 px-1.5 py-0.5 text-accent">PH</span>
               Public
-              <span className="rounded-md bg-cyan/15 px-1.5 py-0.5 text-cyan">CH</span>
+              <span className="rounded-md bg-warning/15 px-1.5 py-0.5 text-warning">CH</span>
               Company
             </div>
             {canManage ? <CreateHolidayButton /> : null}
@@ -71,6 +74,7 @@ export function LeaveBalances({
               board.today.startsWith(
                 `${board.holidayYear}-${String(monthIndex + 1).padStart(2, "0")}`,
               );
+            const isPastMonth = isCalendarMonthPast(monthIndex, board.today);
             const monthLabel = CALENDAR_MONTH_LABELS[monthIndex];
             return (
               <div
@@ -83,7 +87,11 @@ export function LeaveBalances({
                 key={monthLabel}
               >
                 <div className="mb-2 flex items-center justify-between gap-1">
-                  <p className="text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
+                  <p
+                    className={`text-[11px] font-semibold tracking-[0.14em] uppercase ${
+                      isPastMonth ? "text-muted/45" : "text-text-primary"
+                    }`}
+                  >
                     {monthLabel}
                   </p>
                   {isCurrentMonth ? (
@@ -108,7 +116,7 @@ export function LeaveBalances({
                             past
                               ? "border-border/60 bg-elevated/40 opacity-70"
                               : holiday.kind === "CH"
-                                ? "border-cyan/20 bg-cyan/5"
+                                ? "border-warning/20 bg-warning/5"
                                 : "border-border bg-card"
                           }`}
                           key={`${holiday.kind}:${holiday.date}`}
@@ -122,11 +130,11 @@ export function LeaveBalances({
                             >
                               {holidayDayNumber(holiday.date)}
                             </span>
-                            <span className="flex min-w-0 flex-wrap justify-end gap-0.5">
+                            <span className="flex min-w-0 flex-wrap items-center justify-end gap-0.5">
                               <span
                                 className={`rounded px-1 py-px text-[9px] font-semibold tracking-wide ${
                                   holiday.kind === "CH"
-                                    ? "bg-cyan/15 text-cyan"
+                                    ? "bg-warning/15 text-warning"
                                     : "bg-accent/15 text-accent"
                                 }`}
                               >
@@ -136,6 +144,12 @@ export function LeaveBalances({
                                 <span className="rounded bg-elevated px-1 py-px text-[9px] font-semibold tracking-wide text-muted">
                                   Past
                                 </span>
+                              ) : null}
+                              {canManage && holiday.kind === "CH" ? (
+                                <RemoveCompanyHolidayButton
+                                  date={holiday.date}
+                                  name={holiday.name}
+                                />
                               ) : null}
                             </span>
                           </div>
@@ -202,13 +216,15 @@ export function LeaveBalances({
                   <tr className="border-t border-border" key={row.userId}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <span
-                          aria-hidden
-                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white"
-                          style={{ background: avatarColor(row.name) }}
-                        >
-                          {personInitials(row.name)}
-                        </span>
+                        <PresenceAvatar pipSize="md" userId={row.userId}>
+                          <span
+                            aria-hidden
+                            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white"
+                            style={{ background: avatarColor(row.name) }}
+                          >
+                            {personInitials(row.name)}
+                          </span>
+                        </PresenceAvatar>
                         <div className="min-w-0">
                           <p className="truncate text-[13px] font-semibold tracking-tight">
                             {row.name}

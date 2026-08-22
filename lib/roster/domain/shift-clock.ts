@@ -28,3 +28,34 @@ export function isShiftRunningAt(
   }
   return clock >= startTime && clock < endTime;
 }
+
+export function liveShiftWorkDate(
+  today: Date,
+  startTime: string,
+  endTime: string,
+  clock: string,
+): Date | null {
+  if (!isShiftRunningAt(startTime, endTime, clock)) {
+    return null;
+  }
+  return today;
+}
+
+function clockSortKey(value: string): string {
+  const match = /^(\d{2}):(\d{2})/.exec(value.trim());
+  return match ? `${match[1]}:${match[2]}` : value.trim();
+}
+
+export function sortShiftsByStartTime<T extends { name: string; startTime: string }>(
+  shifts: T[],
+): T[] {
+  return [...shifts].sort((left, right) => {
+    const byStart = clockSortKey(left.startTime).localeCompare(
+      clockSortKey(right.startTime),
+    );
+    if (byStart !== 0) {
+      return byStart;
+    }
+    return left.name.localeCompare(right.name);
+  });
+}

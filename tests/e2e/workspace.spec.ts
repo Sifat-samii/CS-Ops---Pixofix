@@ -18,6 +18,8 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
 
   await page.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
   await expect(page.getByText("Please send the latest invoice.")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "BG" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Regenerate" })).toBeVisible();
   await expect(
     page.getByText("Advisory AI is unavailable. Ticketing continues without it."),
   ).toBeVisible();
@@ -46,17 +48,31 @@ test("Admin sees email-created tickets and can assign one", async ({ page }) => 
 
   await expect(page.getByRole("link", { name: "Client mail" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Portal mail" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Assignment" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ticket Management" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Unassigned" }).click();
+  await expect(page.getByRole("link", { name: "Open Assignment" })).toBeVisible();
+  await expect(page.locator("select[name='assigneeId']")).toHaveCount(0);
 
   await page.goto("/workspace/assignment");
-  await expect(page).toHaveURL(/\/workspace\/support-desk\?view=unassigned/);
-  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
-  await expect(page.getByText("Printer jam")).toBeVisible();
-  const printerCard = page.locator("li").filter({ hasText: "Printer jam" });
+  await expect(page).toHaveURL(/\/workspace\/assignment$/);
+  await expect(page.getByRole("heading", { name: "Assignment" })).toBeVisible();
+  const queue = page.getByRole("region", { name: "Queue" });
+  await expect(queue.getByText("Printer jam")).toBeVisible();
+  const printerCard = queue.locator("li").filter({ hasText: "Printer jam" });
   await printerCard.locator("select[name='assigneeId']").selectOption({
-    label: "E2E Executive",
+    label: "E2E Busy Executive",
   });
   await printerCard.getByRole("button", { name: "Assign" }).click();
-  await expect(printerCard).toHaveCount(0);
+  await expect(queue.getByText("Printer jam")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: /E2E Busy Executive/ }),
+  ).toContainText("Printer jam");
+
+  await page.goto("/workspace/tickets");
+  await expect(page.getByRole("heading", { name: "Ticket Management" })).toBeVisible();
+  await expect(page.getByText("Printer jam")).toBeVisible();
 });
 
 test("File manager stays local and shows the backend-disabled empty state", async ({
@@ -85,12 +101,22 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
   await page.goto("/roster");
   await expect(page.getByRole("heading", { name: "Current Roster" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start this week" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "New shift" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reset" })).toBeVisible();
   await page.getByRole("button", { name: "Start this week" }).click();
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(page.getByText("Now", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Next week" })).toBeVisible();
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(page.getByText("Now", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Same as current week")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import roster" })).toBeVisible();
+  await expect(page.getByLabel("Choose Excel or CSV file")).toHaveCount(0);
+  await page.getByRole("button", { name: "Import roster" }).click();
+  await expect(page.getByRole("dialog", { name: "Import roster" })).toBeVisible();
+  await expect(page.getByText("Choose Excel or CSV file")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm import" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog", { name: "Import roster" })).toHaveCount(0);
   await page.getByRole("link", { name: "This week" }).click();
 
   await page.goto("/roster/overtime");
@@ -117,6 +143,15 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Balance + Holidays" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Holidays", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create holiday" })).toBeVisible();
+  await page.getByRole("button", { name: "Create holiday" }).click();
+  await page.getByRole("dialog").getByLabel("Date").fill("2026-11-04");
+  await page.getByRole("dialog").getByLabel("Name").fill("E2E office closed");
+  await page.getByRole("dialog").getByRole("button", { name: "Create holiday" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("E2E office closed")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Remove E2E office closed" }).click();
+  await expect(page.getByText("E2E office closed")).toHaveCount(0);
   await expect(page.getByRole("columnheader", { name: "Casual Leave" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Early Leave" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Edit leave limits for / }).first()).toBeVisible();
@@ -135,9 +170,12 @@ test("CS Executive can view roster and request leave, but not attendance", async
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
   await page.goto("/roster/current");
   await expect(page.getByRole("heading", { name: "Current Roster" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "New shift" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Import roster" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "People" })).toHaveCount(0);
   await expect(page.getByText("Drop here to unassign")).toHaveCount(0);
+  await page.getByRole("link", { name: "Next week" }).click();
+  await expect(page.getByRole("button", { name: "Import roster" })).toHaveCount(0);
   await page.goto("/leave/requests");
   await expect(page.getByRole("heading", { name: "My requests" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Submit request" })).toBeVisible();
@@ -148,6 +186,7 @@ test("CS Executive can view roster and request leave, but not attendance", async
   await expect(page.getByRole("heading", { name: "Balance + Holidays" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Holidays", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create holiday" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Edit leave limits for / })).toHaveCount(0);
   await expect(page.locator("table").getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
   await expect(page.locator("table").getByText(E2E_FORCE_CHANGE_EMPLOYEE_ID)).toHaveCount(0);

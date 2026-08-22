@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   E2E_ADMIN_EMPLOYEE_ID,
+  E2E_BUSY_EMPLOYEE_ID,
   E2E_EXECUTIVE_EMPLOYEE_ID,
   E2E_FORCE_CHANGE_EMPLOYEE_ID,
   E2E_PASSWORD,
@@ -22,10 +23,12 @@ test("Admin can open Assignment while Executive is denied", async ({ page }) => 
     page.getByRole("banner").getByText("Administrator", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("banner").getByText("9001", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Assignment" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ticket Management" })).toBeVisible();
   await page.goto("/workspace/assignment");
-  await expect(page).toHaveURL(/\/workspace\/support-desk\?view=unassigned/);
-  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Unassigned" })).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace\/assignment$/);
+  await expect(page.getByRole("heading", { name: "Assignment" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Queue" })).toBeVisible();
   await logout(page);
 
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
@@ -45,9 +48,28 @@ test("Executive Support Desk has no Assignment navigation", async ({ page }) => 
   ).toBeVisible();
   await expect(page.getByRole("banner").getByText("9002", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ticket Management" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Assigned Task" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Assignment" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Ticket Management" })).toHaveCount(0);
+});
+
+test("Present executive can set Online, Busy, or On Break; Admin cannot", async ({
+  page,
+}) => {
+  await signIn(page, E2E_BUSY_EMPLOYEE_ID);
+  await page
+    .getByRole("button", { name: /E2E Busy Executive, CS Executive, 9004/ })
+    .click();
+  await expect(page.getByRole("menuitemradio", { name: "Busy" })).toBeVisible();
+  await expect(
+    page.getByRole("banner").getByRole("img", { name: "Busy" }),
+  ).toBeVisible();
+  await logout(page);
+
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await expect(
+    page.getByRole("button", { name: /Availability / }),
+  ).toHaveCount(0);
 });
 
 test("logout invalidates the authenticated session", async ({ page }) => {

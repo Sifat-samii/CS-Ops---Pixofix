@@ -1,6 +1,6 @@
 # Authentication and database security
 
-Last updated: 2026-08-17
+Last updated: 2026-08-22
 
 Task 3 uses Auth.js Credentials with encrypted, signed JWT session cookies.
 A `UserSession` row is created at sign-in, `lastActiveAt` is refreshed while
@@ -47,12 +47,17 @@ test database exists, so local `migrate deploy` uses
 The `withDatabaseIdentity()` helper sets `app.current_user_id` with
 transaction-local scope for employee-owned records. Ticket assignment,
 messages, notifications, AI insight review, roster, leave, attendance,
-overtime, and company holidays now reference `User`, but there are still no
-row-level security policies. This document does **not**
-claim RLS protection for `User`, `Credential`, `UserSession`, `AuditLog`, `LoginThrottle`,
-ticket models, or HR models (`Shift`, `RosterWeek`, `RosterSlot`, `LeaveRequest`,
-`LeaveEntitlement`, `AttendanceDay`, `CompanyHoliday`, `OvertimeEntry`); policies must be introduced and tested
-with the models they protect.
+overtime, company holidays, availability intervals, ticket presence, and
+Internal Messages (`Conversation*`) now
+reference `User`, but there are still no row-level security policies. This
+document does **not** claim RLS protection for `User`, `Credential`,
+`UserSession`, `AuditLog`, `LoginThrottle`, ticket models (`TicketAssignment`,
+`TicketPresence`), availability (`AvailabilityInterval`), Messages models
+(`Conversation`, `ConversationMember`, `DirectPair`, `ConversationMessage`,
+`ConversationMention`, `ConversationReaction`, `ConversationAttachment`), or HR models
+(`Shift`, `RosterWeek`, `RosterSlot`, `LeaveRequest`, `LeaveEntitlement`,
+`AttendanceDay`, `CompanyHoliday`, `WeeklyHolidayWorkingDay`, `OvertimeEntry`); policies must be
+introduced and tested with the models they protect.
 
 `pnpm test:e2e` starts an isolated, loopback-only PGlite PostgreSQL server,
 applies the checked-in migrations, creates two test-only users with Argon2id

@@ -19,6 +19,13 @@ export const MESSAGES_ERRORS = {
   CANNOT_DELETE: "You cannot delete that message.",
   ATTACHMENT: "That file could not be attached.",
   DOWNLOAD: "Attachment is not available for download.",
+  INVALID_MEMBERS: "One or more selected people could not be added.",
+  CANNOT_REMOVE_LAST: "A channel must keep at least one member.",
+  ALREADY_MEMBER: "That person is already in this channel.",
+  TEMPLATE_TITLE_REQUIRED: "Template name is required.",
+  TEMPLATE_BODY_REQUIRED: "Template text is required.",
+  TEMPLATE_TITLE_TAKEN: "A template with that name already exists in this channel.",
+  TEMPLATE_NOT_FOUND: "That template could not be found.",
 } as const;
 
 export const MAX_MESSAGE_CHARS = 8000;

@@ -59,12 +59,27 @@ model User {
   reviewedOvertime       OvertimeEntry[]    @relation("OvertimeReviewer")
   ticketPresence         TicketPresence[]
   createdConversations   Conversation[]          @relation("ConversationCreator")
+  createdConversationTemplates ConversationTemplate[] @relation("ConversationTemplateCreator")
   conversationMembers    ConversationMember[]
   directPairsLow         DirectPair[]            @relation("DirectPairLow")
   directPairsHigh        DirectPair[]            @relation("DirectPairHigh")
   conversationMessages   ConversationMessage[]
   conversationMentions   ConversationMention[]
   conversationReactions  ConversationReaction[]
+  availabilityIntervals  AvailabilityInterval[]
+  rosterPatternSlots     RosterPatternSlot[]
+  weeklyHolidayWorkingDays WeeklyHolidayWorkingDay[] @relation("WeeklyHolidayWorkingDayCreator")
+}
+
+enum AvailabilityStatus {
+  ONLINE
+  BUSY
+  ON_BREAK
+}
+
+enum TicketAssignmentSource {
+  AUTO
+  ADMIN
 }
 
 enum RosterWeekStatus {
@@ -120,12 +135,15 @@ model Shift {
   updatedAt       DateTime        @updatedAt
   slots           RosterSlot[]
   overtimeEntries OvertimeEntry[]
+  patternSlots    RosterPatternSlot[]
 }
 
 model RosterWeek {
   id          String           @id @default(cuid())
   weekStart   DateTime         @db.Date
   weekEnd     DateTime         @db.Date
+  isoWeekYear Int
+  isoWeek     Int
   status      RosterWeekStatus
   createdById String
   publishedAt DateTime?
@@ -135,7 +153,9 @@ model RosterWeek {
   slots       RosterSlot[]
 
   @@unique([weekStart])
+  @@unique([isoWeekYear, isoWeek])
   @@index([status, weekStart])
+  @@index([isoWeekYear, isoWeek])
 }
 
 model RosterSlot {
@@ -151,6 +171,40 @@ model RosterSlot {
 
   @@unique([rosterWeekId, userId, workDate])
   @@index([workDate, shiftId])
+}
+
+model RosterPatternSlot {
+  id        String   @id @default(cuid())
+  weekday   Int
+  userId    String
+  shiftId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  shift     Shift    @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, weekday])
+  @@index([shiftId])
+}
+
+model WeeklyHolidayWorkingDay {
+  date        DateTime @id @db.Date
+  createdById String
+  createdAt   DateTime @default(now())
+  createdBy   User     @relation("WeeklyHolidayWorkingDayCreator", fields: [createdById], references: [id], onDelete: Restrict)
+}
+
+model AvailabilityInterval {
+  id        String             @id @default(cuid())
+  userId    String
+  workDate  DateTime           @db.Date
+  status    AvailabilityStatus
+  startedAt DateTime
+  endedAt   DateTime?
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, endedAt])
+  @@index([userId, workDate])
 }
 
 model LeaveRequest {
@@ -447,12 +501,13 @@ model Ticket {
 }
 
 model TicketAssignment {
-  id         String   @id @default(cuid())
-  ticketId   String   @unique
+  id         String                 @id @default(cuid())
+  ticketId   String                 @unique
   assigneeId String
-  assignedAt DateTime @default(now())
-  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  assignee   User     @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  source     TicketAssignmentSource @default(ADMIN)
+  assignedAt DateTime               @default(now())
+  ticket     Ticket                 @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  assignee   User                   @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
 
   @@index([assigneeId])
 }
@@ -642,21 +697,38 @@ enum ConversationMentionKind {
 }
 
 model Conversation {
-  id          String           @id @default(cuid())
-  type        ConversationType
-  name        String?
-  topic       String?
-  createdById String
-  archivedAt  DateTime?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id              String           @id @default(cuid())
+  type            ConversationType
+  name            String?
+  topic           String?
+  createdById     String
+  archivedAt      DateTime?
+  autoAddMembers  Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
   createdBy   User             @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Restrict)
   members     ConversationMember[]
   directPair  DirectPair?
   messages    ConversationMessage[]
+  templates   ConversationTemplate[]
 
   @@unique([type, name])
   @@index([type, archivedAt])
+}
+
+model ConversationTemplate {
+  id             String       @id @default(cuid())
+  conversationId String
+  title          String
+  body           String
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdBy      User         @relation("ConversationTemplateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([conversationId, title])
+  @@index([conversationId])
 }
 
 model ConversationMember {

@@ -1,4 +1,5 @@
-import { dateKey, eachDayInclusive, parseDateKey } from "../../hr/calendar";
+import { parseDateKey } from "../../hr/calendar";
+import { createWorkingCalendar } from "../../hr/working-calendar";
 import type { LeaveRequestStatus, LeaveType } from "./errors";
 
 export const LEAVE_REVIEW_FILTERS = [
@@ -18,10 +19,12 @@ export function leaveDayCount(
   startDate: string,
   endDate: string,
   skipDates: ReadonlySet<string> = new Set(),
+  workingWeeklyDates: ReadonlySet<string> = new Set(),
 ): number {
-  return eachDayInclusive(parseDateKey(startDate), parseDateKey(endDate)).filter(
-    (day) => !skipDates.has(dateKey(day)),
-  ).length;
+  return createWorkingCalendar({
+    companyHolidayDates: skipDates,
+    weeklyHolidayWorkingDates: workingWeeklyDates,
+  }).workDateKeys(parseDateKey(startDate), parseDateKey(endDate)).length;
 }
 
 export function isLeaveReviewFilter(

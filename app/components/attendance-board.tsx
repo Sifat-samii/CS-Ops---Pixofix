@@ -15,6 +15,7 @@ import {
   personInitials,
 } from "../../lib/team/server/presenters";
 import { PageHeader } from "./page-header";
+import { PresenceAvatar } from "./presence-mark";
 
 const unavailable = "—";
 
@@ -51,6 +52,10 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
       {board.companyHolidayName ? (
         <p className="mb-4 rounded-xl border border-accent/25 bg-accent/8 px-4 py-3 text-sm text-accent">
           Company holiday: {board.companyHolidayName}
+        </p>
+      ) : board.weeklyHolidayName ? (
+        <p className="mb-4 rounded-xl border border-warning/25 bg-warning/8 px-4 py-3 text-sm text-warning">
+          Weekly holiday: {board.weeklyHolidayName}
         </p>
       ) : null}
 
@@ -112,7 +117,9 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
             <p className="mt-2 max-w-md text-sm leading-6 text-muted">
               {board.companyHolidayName
                 ? "This day is a company holiday. Attendance is not taken."
-                : "Attendance lists people who are rostered or on approved leave."}
+                : board.weeklyHolidayName
+                  ? "This day is a weekly holiday. Attendance is not taken."
+                  : "Attendance lists people who are rostered or on approved leave."}
             </p>
           </div>
         </div>
@@ -129,6 +136,8 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
                 <th className="px-4 py-3">Late</th>
                 <th className="px-4 py-3">Left early</th>
                 <th className="px-4 py-3">Idle</th>
+                <th className="px-4 py-3">Break</th>
+                <th className="px-4 py-3">Busy</th>
                 <th className="px-4 py-3">Working</th>
                 <th className="px-4 py-3">Tags</th>
               </tr>
@@ -141,12 +150,17 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <span
-                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white"
-                        style={{ background: avatarColor(row.name) }}
+                      <PresenceAvatar
+                        pipSize="md"
+                        userId={viewingToday ? row.userId : ""}
                       >
-                        {personInitials(row.name)}
-                      </span>
+                        <span
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white"
+                          style={{ background: avatarColor(row.name) }}
+                        >
+                          {personInitials(row.name)}
+                        </span>
+                      </PresenceAvatar>
                       <div>
                         <p className="font-semibold">{row.name}</p>
                         <p className="text-xs text-muted">
@@ -184,6 +198,12 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
                     {row.leftEarlyAt || unavailable}
                   </td>
                   <td className="px-4 py-3 text-muted/50">{unavailable}</td>
+                  <td className="px-4 py-3 text-sm">
+                    {row.breakTime || unavailable}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    {row.busyTime || unavailable}
+                  </td>
                   <td className="px-4 py-3 text-sm">
                     {row.working || unavailable}
                   </td>

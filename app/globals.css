@@ -126,6 +126,128 @@ h3 {
   scrollbar-color: rgb(148 163 184 / 0.28) transparent;
 }
 
+@keyframes presence-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(0.88);
+  }
+}
+
+.presence-pulse {
+  animation: presence-pulse 2.2s ease-in-out infinite;
+}
+
+.presence-glow-online {
+  box-shadow: 0 0 0 1px rgb(52 211 153 / 0.35), 0 0 8px rgb(52 211 153 / 0.55);
+}
+
+.presence-glow-busy {
+  box-shadow: 0 0 0 1px rgb(251 191 36 / 0.35), 0 0 8px rgb(251 191 36 / 0.45);
+}
+
+.presence-glow-absent {
+  box-shadow: 0 0 0 1px rgb(248 113 113 / 0.4), 0 0 8px rgb(248 113 113 / 0.5);
+}
+
+.presence-glow-online-subtle {
+  box-shadow: 0 0 0 1px rgb(52 211 153 / 0.45), 0 0 5px rgb(52 211 153 / 0.28);
+}
+
+.presence-glow-busy-subtle {
+  box-shadow: 0 0 0 1px rgb(251 191 36 / 0.45), 0 0 5px rgb(251 191 36 / 0.22);
+}
+
+.presence-glow-absent-subtle {
+  box-shadow: 0 0 0 1px rgb(248 113 113 / 0.5), 0 0 5px rgb(248 113 113 / 0.28);
+}
+
+.presence-pip-break {
+  box-shadow: 0 0 0 1px rgb(139 151 179 / 0.35);
+}
+
+.presence-avatar-wrap {
+  isolation: isolate;
+}
+
+.presence-avatar-ring {
+  display: inline-grid;
+  border-radius: 9999px;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.18),
+    0 0 0 2px rgb(255 255 255 / 0.04),
+    inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+
+html[data-theme="light"] .presence-avatar-ring {
+  box-shadow:
+    0 0 0 1px rgb(15 23 42 / 0.1),
+    0 0 0 2px rgb(255 255 255 / 0.75),
+    inset 0 1px 0 rgb(255 255 255 / 0.95);
+}
+
+.presence-pip-overlay {
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.presence-pip-shiny-online {
+  background: linear-gradient(145deg, #8ff5d2 0%, #34d399 48%, #059669 100%);
+  box-shadow:
+    0 0 0 1.5px var(--surface),
+    0 0 0 2.5px rgb(255 255 255 / 0.16),
+    0 0 7px rgb(52 211 153 / 0.72),
+    inset 0 1px 0 rgb(255 255 255 / 0.55);
+}
+
+.presence-pip-shiny-busy {
+  background: linear-gradient(145deg, #fde68a 0%, #fbbf24 48%, #d97706 100%);
+  box-shadow:
+    0 0 0 1.5px var(--surface),
+    0 0 0 2.5px rgb(255 255 255 / 0.16),
+    0 0 7px rgb(251 191 36 / 0.62),
+    inset 0 1px 0 rgb(255 255 255 / 0.5);
+}
+
+.presence-pip-shiny-break {
+  background: linear-gradient(145deg, #d1dae8 0%, #8b97b3 52%, #64748b 100%);
+  box-shadow:
+    0 0 0 1.5px var(--surface),
+    0 0 0 2.5px rgb(255 255 255 / 0.14),
+    0 0 5px rgb(139 151 179 / 0.42),
+    inset 0 1px 0 rgb(255 255 255 / 0.42);
+}
+
+.presence-pip-shiny-absent {
+  background: linear-gradient(145deg, #fecaca 0%, #f87171 48%, #dc2626 100%);
+  box-shadow:
+    0 0 0 1.5px var(--surface),
+    0 0 0 2.5px rgb(255 255 255 / 0.16),
+    0 0 7px rgb(248 113 113 / 0.68),
+    inset 0 1px 0 rgb(255 255 255 / 0.48);
+}
+
+@keyframes presence-pulse-subtle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.82;
+    transform: scale(0.92);
+  }
+}
+
+.presence-pulse-subtle {
+  animation: presence-pulse-subtle 2.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

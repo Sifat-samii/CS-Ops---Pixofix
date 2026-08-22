@@ -1,6 +1,12 @@
-import { calendarDateInTimeZone, dateKey, parseDateKey } from "../../hr/calendar";
+import {
+  calendarDateInTimeZone,
+  dateKey,
+  isWeeklyHolidayDate,
+  parseDateKey,
+  weeklyHolidayDateKeysInRange,
+} from "../../hr/calendar";
 
-export type HolidayKind = "PH" | "Opt" | "CH";
+export type HolidayKind = "PH" | "Opt" | "CH" | "WH";
 
 export type PublicHoliday = {
   date: string;
@@ -9,14 +15,17 @@ export type PublicHoliday = {
 };
 
 export const COMPANY_HOLIDAY_NAME_MAX = 80;
+export const WEEKLY_HOLIDAY_NAME = "Weekly holiday";
 
 export const HOLIDAY_ERRORS = {
   INVALID_NAME: "Enter a holiday name.",
   NAME_TOO_LONG: "Holiday name must be 80 characters or fewer.",
   DUPLICATE_DATE: "A company holiday already exists on that date.",
   PUBLIC_HOLIDAY: "That date is already a public holiday.",
+  WEEKLY_HOLIDAY: "That date is already a weekly holiday.",
   ROSTERED: "Unassign rostered people before creating a holiday on that date.",
-  NOT_ADMIN: "Only an Admin can create a company holiday.",
+  NOT_FOUND: "That company holiday could not be found.",
+  NOT_ADMIN: "Only an Admin can manage a company holiday.",
 } as const;
 
 export const CALENDAR_MONTH_LABELS = [
@@ -61,6 +70,24 @@ export function listHolidaysForYear(
   return holidays
     .filter((holiday) => holiday.date.startsWith(prefix))
     .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+export function isWeeklyHolidayDateKey(
+  date: string,
+  workingDates: ReadonlySet<string> = new Set(),
+): boolean {
+  return isWeeklyHolidayDate(parseDateKey(date), workingDates);
+}
+
+export function listWeeklyHolidaysForYear(year: number): PublicHoliday[] {
+  return weeklyHolidayDateKeysInRange(
+    parseDateKey(`${year}-01-01`),
+    parseDateKey(`${year}-12-31`),
+  ).map((date) => ({
+    date,
+    name: WEEKLY_HOLIDAY_NAME,
+    kind: "WH",
+  }));
 }
 
 export function parseCompanyHolidayName(name: string): string {
@@ -124,6 +151,11 @@ export function holidaysByCalendarMonth(
 
 export function isHolidayPast(date: string, today: string): boolean {
   return date < today;
+}
+
+export function isCalendarMonthPast(monthIndex: number, today: string): boolean {
+  const currentMonthIndex = Number(today.slice(5, 7)) - 1;
+  return monthIndex < currentMonthIndex;
 }
 
 export function calendarYearInTimeZone(now = new Date()): number {

@@ -1,7 +1,7 @@
 # TUUO CS Ops Attendance Clock-in / Clock-out
 
 Date: 2026-08-17  
-Last updated: 2026-08-17  
+Last updated: 2026-08-22  
 Status: Implemented
 
 Related: [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md).
@@ -36,7 +36,7 @@ Backfill: existing `PRESENT` rows with null `clockInAt` become `ABSENT` (they we
 
 Row create (board open or first clock action): approved leave → `LEAVE`; rostered → `ABSENT`. Never auto-`PRESENT`. Unassigned people with no leave are not listed.
 
-- Present: `ABSENT` → `PRESENT`, set `clockInAt`. Reject if already clocked in, already signed off, on leave, not rostered, outside the Present window, Admin, or company holiday.
+- Present: `ABSENT` → `PRESENT`, set `clockInAt`. Reject if already clocked in, already signed off, on leave, not rostered, outside the Present window, Admin, company holiday, or weekly holiday.
 - Sign off: set `signOffAt`, leave status `PRESENT`. Reject if not clocked in or already signed off.
 - One Present and one Sign off per shift (`workDate`). The day is then closed.
 
@@ -55,7 +55,7 @@ Late only after clock-in: `clockInAt` is strictly after shift start + 15 minutes
 
 Left early only after sign-off: `signOffAt` is strictly before shift end − 15 minutes. Left early column = sign-off time. Tag `Left early {duration before shift end}`. At exactly end − 15 minutes is not left early.
 
-Working = elapsed clock-in to sign-off. Blank until sign-off. Idle stays `—`. On leave tag unchanged. Tags may combine.
+Working = elapsed clock-in to sign-off minus Break after sign-off ([assignment-availability](./2026-08-21-assignment-availability-design.md)). Blank until sign-off. Idle stays `—`. On leave tag unchanged. Tags may combine.
 
 Duration copy: `22m`, `1h 5m`, `8h`.
 
@@ -72,7 +72,7 @@ Disabled while submitting. Errors stay on the menu. Admin chip stays non-clickab
 
 ## Admin board
 
-Same table. Status Absent until clock-in, Present after, On leave when approved leave applies. Login / Sign-off / Late / Left early show `HH:mm` or `—`. Working shows duration after sign-off. Idle `—`. Late and Early leave pills count people with those flags. OT stays 0. History uses the same columns.
+Same table. Status Absent until clock-in, Present after, On leave when approved leave applies. Login / Sign-off / Late / Left early show `HH:mm` or `—`. Break and Busy come from availability intervals. Working shows duration after sign-off minus Break. Idle `—`. Late and Early leave pills count people with those flags. OT stays 0. History uses the same columns.
 
 ## Mutations
 

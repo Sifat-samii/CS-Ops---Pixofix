@@ -130,7 +130,7 @@ export function AppShell({
       ) : null}
 
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-xl sm:px-6">
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 overflow-visible border-b border-border bg-background/80 px-4 backdrop-blur-xl sm:px-6">
           <button
             aria-expanded={menuOpen}
             aria-label="Open navigation"
@@ -154,11 +154,13 @@ export function AppShell({
             <Bell aria-hidden size={15} />
           </button>
           <ClientTimeZones clients={timeZones} error={timeZonesError} />
-          <HeaderIdentity
-            availabilityStatus={availabilityStatus}
-            clockMenu={clockMenu}
-            user={user}
-          />
+          <div className="relative shrink-0 overflow-visible">
+            <HeaderIdentity
+              availabilityStatus={availabilityStatus}
+              clockMenu={clockMenu}
+              user={user}
+            />
+          </div>
         </header>
         <main className="mx-auto w-full max-w-[96rem] p-4 sm:p-5">{children}</main>
       </div>

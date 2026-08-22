@@ -4,16 +4,46 @@ import {
   dateKey,
   eachDayOfWeek,
   isDateInRange,
+  isWeeklyHolidayWeekday,
+  isoWeekFromDate,
   nextWeekBounds,
   parseDateKey,
+  storedDateKey,
   weekBoundsContaining,
   type WeekBounds,
 } from "../../hr/calendar";
+import {
+  loadWorkingCalendar,
+  type WorkingCalendar,
+} from "../../hr/working-calendar";
+import {
+  compareWeekAssignments,
+  patternFromSlots,
+  workDateForWeekday,
+  type NextWeekRelation,
+  type StandingPatternSlot,
+} from "../domain/standing-plan";
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { BASE_SHIFTS, isBaseShiftId } from "../domain/base-shifts";
 import { isShiftEligibleRole } from "../domain/eligibility";
 import { ROSTER_ERRORS } from "../domain/errors";
-import { assertShiftOrder, parseShiftClock } from "../domain/shift-clock";
+import {
+  matchRosterCsv,
+  parseRosterImportRows,
+  ROSTER_WEEKDAY_KEYS,
+  type RosterCsvPlacement,
+  type RosterCsvUnmatched,
+  type RosterWeekdayKey,
+} from "../domain/roster-csv";
+import {
+  readRosterSpreadsheetRows,
+  type RosterImportFile,
+} from "../domain/roster-spreadsheet";
+import {
+  assertShiftOrder,
+  parseShiftClock,
+  sortShiftsByStartTime,
+} from "../domain/shift-clock";
 import {
   sumOvertimeMinutesByPersonDay,
   overtimePersonShiftKey,
@@ -62,6 +92,8 @@ export type RosterWeekRecord = {
   id: string;
   weekStart: string;
   weekEnd: string;
+  isoWeekYear: number;
+  isoWeek: number;
   status: "DRAFT" | "PUBLISHED";
   publishedAt: Date | null;
   slots: RosterSlotRecord[];
@@ -77,6 +109,8 @@ export type RosterBoard = {
   approvedLeaveKeys: string[];
   approvedOvertime: OvertimePersonDayHours[];
   companyHolidayDates: string[];
+  weeklyHolidayWorkingDates: string[];
+  nextWeekRelation: NextWeekRelation | null;
 };
 
 function isUniqueViolation(error: unknown, field: string): boolean {
@@ -115,10 +149,14 @@ function toShift(shift: {
 }
 
 function toWeek(week: Prisma.RosterWeekGetPayload<{ include: typeof weekInclude }>): RosterWeekRecord {
+  const iso = rosterWeekIsoFields(week.weekStart);
   return {
     id: week.id,
     weekStart: dateKey(week.weekStart),
     weekEnd: dateKey(week.weekEnd),
+    isoWeekYear:
+      typeof week.isoWeekYear === "number" ? week.isoWeekYear : iso.isoWeekYear,
+    isoWeek: typeof week.isoWeek === "number" ? week.isoWeek : iso.isoWeek,
     status: week.status,
     publishedAt: week.publishedAt,
     slots: week.slots.map((slot) => ({
@@ -132,8 +170,272 @@ function toWeek(week: Prisma.RosterWeekGetPayload<{ include: typeof weekInclude 
   };
 }
 
+function rosterWeekIsoFields(weekStart: Date) {
+  return isoWeekFromDate(weekStart);
+}
+
 export function leaveAssignmentKey(userId: string, workDate: string): string {
   return `${userId}:${workDate}`;
+}
+
+function slotWorkDate(date: Date): Date {
+  return parseDateKey(storedDateKey(date));
+}
+
+async function resolveRosterActorId(
+  db: Db,
+  preferred?: string,
+): Promise<string | null> {
+  if (preferred) {
+    return preferred;
+  }
+  const previous = await db.rosterWeek.findFirst({
+    orderBy: { weekStart: "desc" },
+    select: { createdById: true },
+  });
+  if (previous) {
+    return previous.createdById;
+  }
+  const admin = await db.user.findFirst({
+    where: { role: "ADMIN" },
+    select: { id: true },
+  });
+  return admin?.id ?? null;
+}
+
+async function replaceWeekSlots(
+  db: Db,
+  weekId: string,
+  slots: Array<{ userId: string; shiftId: string; workDate: Date }>,
+): Promise<void> {
+  await db.rosterSlot.deleteMany({ where: { rosterWeekId: weekId } });
+  if (slots.length === 0) {
+    return;
+  }
+  await db.rosterSlot.createMany({
+    data: slots.map((slot) => ({
+      rosterWeekId: weekId,
+      userId: slot.userId,
+      shiftId: slot.shiftId,
+      workDate: slot.workDate,
+    })),
+  });
+}
+
+async function writeStandingPlan(
+  db: Db,
+  slots: StandingPatternSlot[],
+): Promise<void> {
+  await db.rosterPatternSlot.deleteMany();
+  if (slots.length === 0) {
+    return;
+  }
+  await db.rosterPatternSlot.createMany({
+    data: slots.map((slot) => ({
+      weekday: slot.weekday,
+      userId: slot.userId,
+      shiftId: slot.shiftId,
+    })),
+  });
+}
+
+function applyPatternToWeek(
+  pattern: StandingPatternSlot[],
+  weekStart: Date,
+  weekEnd: Date,
+  calendar: WorkingCalendar,
+): Array<{ userId: string; shiftId: string; workDate: Date }> {
+  return pattern.flatMap((row) => {
+    const workDate = workDateForWeekday(weekStart, row.weekday);
+    if (!isDateInRange(workDate, weekStart, weekEnd)) {
+      return [];
+    }
+    if (calendar.isClosed(workDate)) {
+      return [];
+    }
+    return [
+      {
+        userId: row.userId,
+        shiftId: row.shiftId,
+        workDate,
+      },
+    ];
+  });
+}
+
+function shiftSlotsByDays(
+  slots: Array<{ userId: string; shiftId: string; workDate: Date }>,
+  days: number,
+  weekStart: Date,
+  weekEnd: Date,
+  calendar: WorkingCalendar,
+): Array<{ userId: string; shiftId: string; workDate: Date }> {
+  return slots.flatMap((slot) => {
+    const workDate = addUtcDays(slotWorkDate(slot.workDate), days);
+    if (!isDateInRange(workDate, weekStart, weekEnd)) {
+      return [];
+    }
+    if (calendar.isClosed(workDate)) {
+      return [];
+    }
+    return [
+      {
+        userId: slot.userId,
+        shiftId: slot.shiftId,
+        workDate,
+      },
+    ];
+  });
+}
+
+export async function ensureStandingRoster(
+  db: Db,
+  input: { now?: Date; actorId?: string } = {},
+): Promise<void> {
+  await ensureDefaultShifts(db);
+  const today = calendarDateInTimeZone(input.now ?? new Date());
+  const bounds = weekBoundsContaining(today);
+  const nextBounds = nextWeekBounds(bounds);
+  const actorId = await resolveRosterActorId(db, input.actorId);
+  if (!actorId) {
+    return;
+  }
+  const previousStart = addUtcDays(bounds.weekStart, -7);
+  const [current, next, patternRows, previous] = await Promise.all([
+    db.rosterWeek.findUnique({
+      where: { weekStart: bounds.weekStart },
+      include: { slots: true },
+    }),
+    db.rosterWeek.findUnique({
+      where: { weekStart: nextBounds.weekStart },
+      select: { id: true },
+    }),
+    db.rosterPatternSlot.findMany({
+      select: { weekday: true, userId: true, shiftId: true },
+    }),
+    db.rosterWeek.findUnique({
+      where: { weekStart: previousStart },
+      include: { slots: true },
+    }),
+  ]);
+  const calendar = await loadWorkingCalendar(
+    db,
+    previous?.weekStart ?? bounds.weekStart,
+    nextBounds.weekEnd,
+  );
+  let pattern: StandingPatternSlot[] = patternRows;
+  let currentId = current?.id ?? null;
+
+  if (current?.status === "DRAFT") {
+    const sourceSlots =
+      pattern.length > 0
+        ? applyPatternToWeek(
+            pattern,
+            bounds.weekStart,
+            bounds.weekEnd,
+            calendar,
+          )
+        : previous
+          ? shiftSlotsByDays(
+              previous.slots,
+              7,
+              bounds.weekStart,
+              bounds.weekEnd,
+              calendar,
+            )
+          : [];
+    if (pattern.length === 0) {
+      pattern = patternFromSlots(sourceSlots);
+      await writeStandingPlan(db, pattern);
+    }
+    await replaceWeekSlots(db, current.id, sourceSlots);
+    await db.rosterWeek.update({
+      where: { id: current.id },
+      data: { status: "PUBLISHED", publishedAt: new Date() },
+    });
+  } else if (!current && (pattern.length > 0 || previous?.status === "PUBLISHED")) {
+    const sourceSlots =
+      pattern.length > 0
+        ? applyPatternToWeek(
+            pattern,
+            bounds.weekStart,
+            bounds.weekEnd,
+            calendar,
+          )
+        : shiftSlotsByDays(
+            previous?.slots ?? [],
+            7,
+            bounds.weekStart,
+            bounds.weekEnd,
+            calendar,
+          );
+    if (pattern.length === 0) {
+      pattern = patternFromSlots(sourceSlots);
+      await writeStandingPlan(db, pattern);
+    }
+    const created = await db.rosterWeek.create({
+      data: {
+        weekStart: bounds.weekStart,
+        weekEnd: bounds.weekEnd,
+        ...rosterWeekIsoFields(bounds.weekStart),
+        status: "PUBLISHED",
+        createdById: actorId,
+        publishedAt: new Date(),
+        slots: {
+          create: sourceSlots,
+        },
+      },
+      select: { id: true },
+    });
+    currentId = created.id;
+  } else if (current) {
+    currentId = current.id;
+  }
+
+  if (!currentId || next) {
+    return;
+  }
+
+  const currentWeek = await db.rosterWeek.findUnique({
+    where: { id: currentId },
+    include: { slots: true },
+  });
+  if (!currentWeek) {
+    return;
+  }
+  if (pattern.length === 0) {
+    if (currentWeek.slots.length > 0) {
+      pattern = patternFromSlots(currentWeek.slots);
+      await writeStandingPlan(db, pattern);
+    }
+  } else {
+    pattern = patternFromSlots(currentWeek.slots);
+    await writeStandingPlan(db, pattern);
+  }
+  const nextSlots = applyPatternToWeek(
+    pattern,
+    nextBounds.weekStart,
+    nextBounds.weekEnd,
+    calendar,
+  );
+  try {
+    await db.rosterWeek.create({
+      data: {
+        weekStart: nextBounds.weekStart,
+        weekEnd: nextBounds.weekEnd,
+        ...rosterWeekIsoFields(nextBounds.weekStart),
+        status: "DRAFT",
+        createdById: actorId,
+        slots: {
+          create: nextSlots,
+        },
+      },
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error, "weekStart")) {
+      throw error;
+    }
+  }
 }
 
 export async function ensureDefaultShifts(db: Db): Promise<void> {
@@ -145,7 +447,6 @@ export async function ensureDefaultShifts(db: Db): Promise<void> {
         name: shift.name,
         startTime: shift.startTime,
         endTime: shift.endTime,
-        sortOrder: shift.sortOrder,
         active: true,
       },
     });
@@ -159,9 +460,24 @@ export async function listShifts(db: Db): Promise<RosterShiftRecord[]> {
   await ensureDefaultShifts(db);
   const shifts = await db.shift.findMany({
     where: { active: true },
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
-  return shifts.map(toShift);
+  return sortShiftsByStartTime(shifts.map(toShift));
+}
+
+async function reindexShiftSortOrders(db: Db): Promise<RosterShiftRecord[]> {
+  const ordered = sortShiftsByStartTime(await db.shift.findMany());
+  const next: RosterShiftRecord[] = [];
+  for (const [index, shift] of ordered.entries()) {
+    const sortOrder = index + 1;
+    if (shift.sortOrder !== sortOrder) {
+      await db.shift.update({
+        where: { id: shift.id },
+        data: { sortOrder },
+      });
+    }
+    next.push(toShift({ ...shift, sortOrder }));
+  }
+  return next;
 }
 
 export async function createShift(
@@ -185,6 +501,7 @@ export async function createShift(
         sortOrder: (maxSort._max.sortOrder ?? 0) + 1,
       },
     });
+    const ordered = await reindexShiftSortOrders(db);
     await db.auditLog.create({
       data: {
         actorId: input.actorId,
@@ -193,7 +510,7 @@ export async function createShift(
         details: { name, startTime, endTime },
       },
     });
-    return toShift(shift);
+    return ordered.find((row) => row.id === shift.id) ?? toShift(shift);
   } catch (error) {
     if (isUniqueViolation(error, "name")) {
       throw new Error(ROSTER_ERRORS.DUPLICATE_SHIFT);
@@ -339,8 +656,12 @@ async function listApprovedOvertime(
 
 export async function loadRosterBoard(
   db: Db,
-  input: { now?: Date; includeDrafts: boolean },
+  input: { now?: Date; includeDrafts: boolean; actorId?: string },
 ): Promise<RosterBoard> {
+  await ensureStandingRoster(db, {
+    now: input.now,
+    actorId: input.actorId,
+  });
   const today = calendarDateInTimeZone(input.now ?? new Date());
   const bounds = weekBoundsContaining(today);
   const nextBounds = nextWeekBounds(bounds);
@@ -367,11 +688,8 @@ export async function loadRosterBoard(
     bounds.weekStart,
     rangeEnd,
   );
-  const [companyHolidays, approvedOvertime] = await Promise.all([
-    db.companyHoliday.findMany({
-      where: { date: { gte: bounds.weekStart, lte: rangeEnd } },
-      select: { date: true },
-    }),
+  const [calendar, approvedOvertime] = await Promise.all([
+    loadWorkingCalendar(db, bounds.weekStart, rangeEnd),
     listApprovedOvertime(
       db,
       people.map((person) => person.id),
@@ -388,7 +706,12 @@ export async function loadRosterBoard(
     people,
     approvedLeaveKeys,
     approvedOvertime,
-    companyHolidayDates: companyHolidays.map((holiday) => dateKey(holiday.date)),
+    weeklyHolidayWorkingDates: [...calendar.weeklyHolidayWorkingDates],
+    companyHolidayDates: calendar.closedDateKeys(bounds.weekStart, rangeEnd),
+    nextWeekRelation:
+      visibleCurrent && visibleNext
+        ? compareWeekAssignments(visibleCurrent.slots, visibleNext.slots)
+        : null,
   };
 }
 
@@ -397,6 +720,7 @@ export async function startCurrentWeek(
   input: { actorId: string; now?: Date },
 ): Promise<RosterWeekRecord> {
   await ensureDefaultShifts(db);
+  await ensureStandingRoster(db, input);
   const today = calendarDateInTimeZone(input.now ?? new Date());
   const bounds = weekBoundsContaining(today);
   const existing = await findWeekByStart(db, bounds.weekStart);
@@ -407,6 +731,7 @@ export async function startCurrentWeek(
     data: {
       weekStart: bounds.weekStart,
       weekEnd: bounds.weekEnd,
+      ...rosterWeekIsoFields(bounds.weekStart),
       status: "PUBLISHED",
       createdById: input.actorId,
       publishedAt: new Date(),
@@ -421,7 +746,9 @@ export async function startCurrentWeek(
       details: { weekStart: dateKey(bounds.weekStart) },
     },
   });
-  return toWeek(week);
+  await ensureStandingRoster(db, input);
+  const seeded = await findWeekByStart(db, bounds.weekStart);
+  return seeded ?? toWeek(week);
 }
 
 export async function createNextWeekDraft(
@@ -429,32 +756,48 @@ export async function createNextWeekDraft(
   input: { actorId: string; now?: Date },
 ): Promise<RosterWeekRecord> {
   await ensureDefaultShifts(db);
+  await ensureStandingRoster(db, input);
   const today = calendarDateInTimeZone(input.now ?? new Date());
   const currentBounds = weekBoundsContaining(today);
   const nextBounds = nextWeekBounds(currentBounds);
-  const existing = await findWeekByStart(db, nextBounds.weekStart);
-  if (existing) {
-    return existing;
-  }
-  const current = await db.rosterWeek.findUnique({
-    where: { weekStart: currentBounds.weekStart },
-    include: { slots: true },
+  const [current, calendar] = await Promise.all([
+    db.rosterWeek.findUnique({
+      where: { weekStart: currentBounds.weekStart },
+      include: { slots: true },
+    }),
+    loadWorkingCalendar(db, nextBounds.weekStart, nextBounds.weekEnd),
+  ]);
+  const slots = current
+    ? shiftSlotsByDays(
+        current.slots,
+        7,
+        nextBounds.weekStart,
+        nextBounds.weekEnd,
+        calendar,
+      )
+    : [];
+  const existing = await db.rosterWeek.findUnique({
+    where: { weekStart: nextBounds.weekStart },
+    select: { id: true, status: true },
   });
+  if (existing) {
+    await replaceWeekSlots(db, existing.id, slots);
+    const week = await db.rosterWeek.findUniqueOrThrow({
+      where: { id: existing.id },
+      include: weekInclude,
+    });
+    return toWeek(week);
+  }
   const week = await db.rosterWeek.create({
     data: {
       weekStart: nextBounds.weekStart,
       weekEnd: nextBounds.weekEnd,
+      ...rosterWeekIsoFields(nextBounds.weekStart),
       status: "DRAFT",
       createdById: input.actorId,
-      slots: current
-        ? {
-            create: current.slots.map((slot) => ({
-              userId: slot.userId,
-              shiftId: slot.shiftId,
-              workDate: addUtcDays(slot.workDate, 7),
-            })),
-          }
-        : undefined,
+      slots: {
+        create: slots,
+      },
     },
     include: weekInclude,
   });
@@ -467,6 +810,176 @@ export async function createNextWeekDraft(
     },
   });
   return toWeek(week);
+}
+
+export type RosterCsvImportReport = {
+  placedCount: number;
+  unmatched: RosterCsvUnmatched[];
+  leavePlacements: Array<{
+    name: string;
+    employeeId: string;
+    dates: string[];
+  }>;
+};
+
+export async function importNextWeekRoster(
+  db: Db,
+  input: {
+    actorId: string;
+    csv?: string;
+    file?: RosterImportFile;
+    now?: Date;
+  },
+): Promise<RosterCsvImportReport> {
+  await ensureDefaultShifts(db);
+  await ensureStandingRoster(db, input);
+  const rows = input.file
+    ? readRosterSpreadsheetRows(input.file)
+    : readRosterSpreadsheetRows({
+        name: "import.csv",
+        buffer: Buffer.from(input.csv ?? "", "utf-8"),
+      });
+  const parsed = parseRosterImportRows(rows);
+  const [shifts, people] = await Promise.all([
+    listShifts(db),
+    db.user.findMany({
+      where: { accountStatus: "ACTIVE" },
+      select: { id: true, name: true, employeeId: true, role: true },
+    }),
+  ]);
+  const matched = matchRosterCsv({ parsed, shifts, people });
+  if (matched.placements.length === 0) {
+    throw new Error(ROSTER_ERRORS.CSV_NO_MATCHES);
+  }
+  const today = calendarDateInTimeZone(input.now ?? new Date());
+  const nextBounds = nextWeekBounds(weekBoundsContaining(today));
+  let week = await db.rosterWeek.findUnique({
+    where: { weekStart: nextBounds.weekStart },
+  });
+  if (week?.status === "PUBLISHED") {
+    throw new Error(ROSTER_ERRORS.CSV_NEXT_WEEK_PUBLISHED);
+  }
+  if (!week) {
+    week = await db.rosterWeek.create({
+      data: {
+        weekStart: nextBounds.weekStart,
+        weekEnd: nextBounds.weekEnd,
+        ...rosterWeekIsoFields(nextBounds.weekStart),
+        status: "DRAFT",
+        createdById: input.actorId,
+      },
+    });
+  }
+  const [calendar, leaveKeyList] = await Promise.all([
+    loadWorkingCalendar(db, nextBounds.weekStart, nextBounds.weekEnd),
+    listApprovedLeaveKeys(
+      db,
+      matched.placements.map((row) => row.userId),
+      nextBounds.weekStart,
+      nextBounds.weekEnd,
+    ),
+  ]);
+  const leaveKeys = new Set(leaveKeyList);
+  const weekDays = eachDayOfWeek(nextBounds.weekStart);
+  const weekdayToDate = new Map<RosterWeekdayKey, Date>(
+    ROSTER_WEEKDAY_KEYS.map((weekday, index) => [
+      weekday,
+      weekDays[index] ?? nextBounds.weekStart,
+    ]),
+  );
+  const workDates = weekDays.filter((day) => !calendar.isClosed(day));
+  const slotRows = matched.placements.flatMap((placement) =>
+    resolveImportPlacementDates(placement, workDates, calendar, weekdayToDate),
+  );
+  await db.rosterSlot.deleteMany({ where: { rosterWeekId: week.id } });
+  if (slotRows.length > 0) {
+    await db.rosterSlot.createMany({
+      data: slotRows.map((slot) => ({
+        rosterWeekId: week.id,
+        userId: slot.userId,
+        shiftId: slot.shiftId,
+        workDate: slot.workDate,
+      })),
+    });
+  }
+  const leaveByUser = new Map<
+    string,
+    { name: string; employeeId: string; dates: Set<string> }
+  >();
+  for (const slot of slotRows) {
+    const dayKey = dateKey(slot.workDate);
+    if (!leaveKeys.has(leaveAssignmentKey(slot.userId, dayKey))) {
+      continue;
+    }
+    const existing = leaveByUser.get(slot.userId);
+    if (existing) {
+      existing.dates.add(dayKey);
+      continue;
+    }
+    leaveByUser.set(slot.userId, {
+      name: slot.name,
+      employeeId: slot.employeeId,
+      dates: new Set([dayKey]),
+    });
+  }
+  const placedCount = new Set(matched.placements.map((row) => row.userId)).size;
+  await db.auditLog.create({
+    data: {
+      actorId: input.actorId,
+      targetId: input.actorId,
+      action: "ROSTER_CSV_IMPORTED",
+      details: {
+        weekStart: dateKey(nextBounds.weekStart),
+        placedCount,
+        unmatchedCount: matched.unmatched.length,
+      },
+    },
+  });
+  return {
+    placedCount,
+    unmatched: matched.unmatched,
+    leavePlacements: [...leaveByUser.values()].map((row) => ({
+      name: row.name,
+      employeeId: row.employeeId,
+      dates: [...row.dates].sort(),
+    })),
+  };
+}
+
+function resolveImportPlacementDates(
+  placement: RosterCsvPlacement,
+  workDates: Date[],
+  calendar: WorkingCalendar,
+  weekdayToDate: Map<RosterWeekdayKey, Date>,
+): Array<{
+  userId: string;
+  shiftId: string;
+  workDate: Date;
+  name: string;
+  employeeId: string;
+}> {
+  if (placement.weekday) {
+    const day = weekdayToDate.get(placement.weekday);
+    if (!day || calendar.isClosed(day)) {
+      return [];
+    }
+    return [
+      {
+        userId: placement.userId,
+        shiftId: placement.shiftId,
+        workDate: day,
+        name: placement.name,
+        employeeId: placement.employeeId,
+      },
+    ];
+  }
+  return workDates.map((day) => ({
+    userId: placement.userId,
+    shiftId: placement.shiftId,
+    workDate: day,
+    name: placement.name,
+    employeeId: placement.employeeId,
+  }));
 }
 
 export async function publishRosterWeek(
@@ -488,6 +1001,7 @@ export async function publishRosterWeek(
     data: { status: "PUBLISHED", publishedAt: new Date() },
     include: weekInclude,
   });
+  await writeStandingPlan(db, patternFromSlots(published.slots));
   await db.auditLog.create({
     data: {
       actorId: input.actorId,
@@ -528,11 +1042,14 @@ export async function assignRosterSlot(
   if (!isDateInRange(workDate, week.weekStart, week.weekEnd)) {
     throw new Error(ROSTER_ERRORS.DATE_OUTSIDE_WEEK);
   }
-  const companyHoliday = await db.companyHoliday.findUnique({
-    where: { date: workDate },
-    select: { id: true },
-  });
-  if (companyHoliday) {
+  const calendar = await loadWorkingCalendar(db, workDate, workDate);
+  if (
+    isWeeklyHolidayWeekday(workDate) &&
+    !calendar.weeklyHolidayWorkingDates.has(dateKey(workDate))
+  ) {
+    throw new Error(ROSTER_ERRORS.WEEKLY_HOLIDAY);
+  }
+  if (calendar.companyHolidayDates.has(dateKey(workDate))) {
     throw new Error(ROSTER_ERRORS.COMPANY_HOLIDAY);
   }
   const [person, shift] = await Promise.all([
@@ -593,6 +1110,58 @@ export async function assignRosterSlot(
   });
 }
 
+export async function setWeeklyHolidayEnabled(
+  db: Db,
+  input: { actorId: string; date: string; enabled: boolean; now?: Date },
+): Promise<void> {
+  const actor = await db.user.findFirst({
+    where: { id: input.actorId },
+    select: { id: true, role: true },
+  });
+  if (!actor || actor.role !== "ADMIN") {
+    throw new Error(ROSTER_ERRORS.NOT_ADMIN);
+  }
+  const workDate = parseDateKey(input.date);
+  if (!isWeeklyHolidayWeekday(workDate)) {
+    throw new Error(ROSTER_ERRORS.WEEKLY_HOLIDAY_NOT_SUNDAY);
+  }
+  const bounds = weekBoundsContaining(workDate);
+  const week = await findWeekByStart(db, bounds.weekStart);
+  if (!week) {
+    throw new Error(ROSTER_ERRORS.NOT_FOUND);
+  }
+  await requireEditableWeek(db, week.id, input.now);
+  if (input.enabled) {
+    await db.weeklyHolidayWorkingDay.deleteMany({ where: { date: workDate } });
+    const deleted = await db.rosterSlot.deleteMany({ where: { workDate } });
+    await db.auditLog.create({
+      data: {
+        actorId: actor.id,
+        targetId: actor.id,
+        action: "WEEKLY_HOLIDAY_ENABLED",
+        details: {
+          date: dateKey(workDate),
+          unassigned: deleted.count,
+        },
+      },
+    });
+    return;
+  }
+  await db.weeklyHolidayWorkingDay.upsert({
+    where: { date: workDate },
+    create: { date: workDate, createdById: actor.id },
+    update: {},
+  });
+  await db.auditLog.create({
+    data: {
+      actorId: actor.id,
+      targetId: actor.id,
+      action: "WEEKLY_HOLIDAY_DISABLED",
+      details: { date: dateKey(workDate) },
+    },
+  });
+}
+
 export async function unassignRosterSlot(
   db: Db,
   input: { actorId: string; weekId: string; userId: string; workDate: string },
@@ -630,7 +1199,7 @@ export async function listRosterHistory(
       weekEnd: { lt: today },
     },
     include: weekInclude,
-    orderBy: { weekStart: "desc" },
+    orderBy: [{ isoWeekYear: "desc" }, { isoWeek: "desc" }],
   });
   return weeks.map(toWeek);
 }

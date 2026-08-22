@@ -1,4 +1,6 @@
 export const ROSTER_TIME_ZONE = "Asia/Dhaka";
+export const WEEKLY_HOLIDAY_WEEKDAY = 0;
+export const WEEKLY_HOLIDAY_WEEKDAY_LABEL = "Sunday";
 
 export type WeekBounds = {
   weekStart: Date;
@@ -49,6 +51,10 @@ export function dateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+export function storedDateKey(date: Date): string {
+  return dateKey(calendarDateInTimeZone(date));
+}
+
 export function parseDateKey(value: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
   if (!match) {
@@ -75,6 +81,27 @@ export function weekBoundsContaining(date: Date): WeekBounds {
   return { weekStart, weekEnd: addUtcDays(weekStart, 6) };
 }
 
+export type IsoWeek = {
+  isoWeekYear: number;
+  isoWeek: number;
+};
+
+export function isoWeekFromDate(date: Date): IsoWeek {
+  const target = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
+  const dayNr = (target.getUTCDay() + 6) % 7;
+  target.setUTCDate(target.getUTCDate() - dayNr + 3);
+  const isoWeekYear = target.getUTCFullYear();
+  const firstThursday = new Date(Date.UTC(isoWeekYear, 0, 4));
+  const firstDayNr = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstDayNr + 3);
+  const isoWeek =
+    1 +
+    Math.round((target.getTime() - firstThursday.getTime()) / 604_800_000);
+  return { isoWeekYear, isoWeek };
+}
+
 export function nextWeekBounds(current: WeekBounds): WeekBounds {
   return {
     weekStart: addUtcDays(current.weekStart, 7),
@@ -88,6 +115,27 @@ export function eachDayOfWeek(weekStart: Date): Date[] {
 
 export function isDateInRange(date: Date, start: Date, end: Date): boolean {
   return date.getTime() >= start.getTime() && date.getTime() <= end.getTime();
+}
+
+export function isWeeklyHolidayWeekday(date: Date): boolean {
+  return date.getUTCDay() === WEEKLY_HOLIDAY_WEEKDAY;
+}
+
+export function isWeeklyHolidayDate(
+  date: Date,
+  workingDates: ReadonlySet<string> = new Set(),
+): boolean {
+  return isWeeklyHolidayWeekday(date) && !workingDates.has(dateKey(date));
+}
+
+export function weeklyHolidayDateKeysInRange(
+  start: Date,
+  end: Date,
+  workingDates: ReadonlySet<string> = new Set(),
+): string[] {
+  return eachDayInclusive(start, end)
+    .filter((day) => isWeeklyHolidayDate(day, workingDates))
+    .map(dateKey);
 }
 
 export function eachDayInclusive(start: Date, end: Date): Date[] {

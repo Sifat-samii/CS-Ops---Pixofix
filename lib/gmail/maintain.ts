@@ -1,0 +1,76 @@
+import type { PrismaClient } from "../../generated/prisma/client";
+
+import { getGmailAdapter } from "./adapter-factory";
+import {
+  hasGmailCredentials,
+  type GmailMailboxRef,
+} from "./credentials";
+import { syncMailbox } from "./sync";
+import type { GmailAdapter } from "./types";
+import { nextCursorAfterWatch, watchRenewalDue } from "./watch";
+
+const defaultFallbackAt = new Map<string, number>();
+
+export async function maintainGmailMailboxes(
+  prisma: PrismaClient,
+  options: {
+    now?: Date;
+    getAdapter?: (mailbox: GmailMailboxRef) => GmailAdapter;
+    shouldMaintain?: (address: string) => boolean;
+    lastFallbackAt?: Map<string, number>;
+    fallbackIntervalMs?: number;
+  } = {},
+) {
+  const now = options.now ?? new Date();
+  const getAdapter = options.getAdapter ?? getGmailAdapter;
+  const shouldMaintain =
+    options.shouldMaintain ??
+    ((address: string) => hasGmailCredentials(address));
+  const lastFallbackAt = options.lastFallbackAt ?? defaultFallbackAt;
+  const fallbackIntervalMs =
+    options.fallbackIntervalMs ??
+    Number(process.env.GMAIL_FALLBACK_SYNC_MS ?? 60_000);
+
+  const mailboxes = await prisma.emailMailbox.findMany({
+    include: { cursor: true },
+  });
+
+  for (const mailbox of mailboxes) {
+    if (!shouldMaintain(mailbox.address)) {
+      continue;
+    }
+    const adapter = getAdapter({
+      id: mailbox.id,
+      address: mailbox.address,
+    });
+    try {
+      if (watchRenewalDue(mailbox.cursor?.watchExpiry ?? null, now)) {
+        const watch = await adapter.renewWatch();
+        const cursor = nextCursorAfterWatch({
+          existingHistoryId: mailbox.cursor?.historyId ?? null,
+          watch,
+        });
+        await prisma.emailSyncCursor.upsert({
+          where: { mailboxId: mailbox.id },
+          create: {
+            mailboxId: mailbox.id,
+            historyId: cursor.historyId,
+            watchExpiry: cursor.watchExpiry,
+          },
+          update: {
+            historyId: cursor.historyId,
+            watchExpiry: cursor.watchExpiry,
+          },
+        });
+      }
+
+      const last = lastFallbackAt.get(mailbox.id) ?? 0;
+      if (now.getTime() - last >= fallbackIntervalMs) {
+        lastFallbackAt.set(mailbox.id, now.getTime());
+        await syncMailbox(prisma, adapter, mailbox.id);
+      }
+    } catch {
+      process.stderr.write(`gmail_maintain_failed mailbox=${mailbox.id}\n`);
+    }
+  }
+}

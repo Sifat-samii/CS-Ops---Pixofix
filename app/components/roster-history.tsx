@@ -1,6 +1,9 @@
 import Link from "next/link";
 
-import { formatWeekRange } from "../../lib/hr/presenters";
+import {
+  formatWeekNumber,
+  formatWeekRange,
+} from "../../lib/hr/presenters";
 import type { RosterWeekRecord } from "../../lib/roster/server/roster-service";
 import { PageHeader } from "./page-header";
 
@@ -34,6 +37,7 @@ export function RosterHistory({
             <thead className="text-xs tracking-[0.12em] text-muted uppercase">
               <tr>
                 <th className="px-4 py-3">Week</th>
+                <th className="px-4 py-3">Dates</th>
                 <th className="px-4 py-3">Assignments</th>
                 <th className="px-4 py-3">Status</th>
               </tr>
@@ -46,8 +50,11 @@ export function RosterHistory({
                       className="font-medium text-accent hover:underline"
                       href={`/roster/history?week=${week.id}`}
                     >
-                      {formatWeekRange(week.weekStart, week.weekEnd)}
+                      {formatWeekNumber(week)}
                     </Link>
+                  </td>
+                  <td className="px-4 py-3 text-muted">
+                    {formatWeekRange(week.weekStart, week.weekEnd)}
                   </td>
                   <td className="px-4 py-3">{week.slots.length}</td>
                   <td className="px-4 py-3">Published</td>
@@ -60,8 +67,12 @@ export function RosterHistory({
 
       {selected ? (
         <div className="ui-panel mt-6 p-4">
-          <h2 className="text-lg font-semibold">
-            {formatWeekRange(selected.weekStart, selected.weekEnd)}
+          <h2 className="text-lg font-semibold tracking-tight">
+            <span>{formatWeekNumber(selected)}</span>
+            <span className="font-normal text-muted">
+              {" "}
+              · {formatWeekRange(selected.weekStart, selected.weekEnd)}
+            </span>
           </h2>
           {selected.slots.length === 0 ? (
             <p className="mt-3 text-sm text-muted">

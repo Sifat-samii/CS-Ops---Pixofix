@@ -18,6 +18,7 @@ export type MessageView = {
   edited: boolean;
   deleted: boolean;
   createdAt: string;
+  updatedAt: string;
   replyCount: number;
   reactions: Array<{ emoji: string; count: number; mine: boolean }>;
   attachments: Array<{
@@ -39,6 +40,8 @@ export type RailView = {
 
 export type SyncView = {
   messages: MessageView[];
+  members: Array<{ id: string; name: string; employeeId: string }>;
+  templates: Array<{ id: string; title: string; body: string }>;
   lastReadAt: string | null;
   mentioned: boolean;
 };
@@ -80,6 +83,7 @@ export function toMessageView(
     edited: message.editedAt != null,
     deleted,
     createdAt: message.createdAt.toISOString(),
+    updatedAt: message.updatedAt.toISOString(),
     replyCount: message.replyCount,
     reactions: message.reactions.map((reaction) => ({
       emoji: reaction.emoji,
@@ -88,12 +92,14 @@ export function toMessageView(
     })),
     attachments: deleted
       ? []
-      : message.attachments.map((attachment) => ({
-          id: attachment.id,
-          fileName: attachment.fileName,
-          mimeType: attachment.mimeType,
-          sizeBytes: attachment.sizeBytes,
-        })),
+      : message.attachments
+          .filter((attachment) => attachment.scanStatus === "CLEAN")
+          .map((attachment) => ({
+            id: attachment.id,
+            fileName: attachment.fileName,
+            mimeType: attachment.mimeType,
+            sizeBytes: attachment.sizeBytes,
+          })),
   };
 }
 
@@ -114,6 +120,8 @@ export function toSyncView(payload: SyncPayload, viewerId: string): SyncView {
           : null,
       ),
     ),
+    members: payload.members,
+    templates: payload.templates,
     lastReadAt: payload.viewer.lastReadAt?.toISOString() ?? null,
     mentioned: payload.viewer.mentionedAt != null,
   };

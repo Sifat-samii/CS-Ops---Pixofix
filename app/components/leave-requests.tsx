@@ -26,6 +26,7 @@ import {
 import { FormError } from "./form-error";
 import { LeaveStatusPill, LeaveTypePill } from "./leave-badges";
 import { PageHeader } from "./page-header";
+import { PersonName } from "./presence-mark";
 import { PendingButton } from "./pending-button";
 
 const emptyState: LeaveActionState = {};
@@ -38,12 +39,14 @@ const REVIEW_TABS: Array<{ id: LeaveReviewFilter; label: string }> = [
 
 export function LeaveRequests({
   companyHolidayDates,
+  workingWeeklyHolidayDates,
   filter,
   isAdmin,
   inbox,
   mine,
 }: {
   companyHolidayDates: string[];
+  workingWeeklyHolidayDates: string[];
   filter: LeaveReviewFilter;
   isAdmin: boolean;
   inbox: LeaveRequestRecord[];
@@ -53,6 +56,7 @@ export function LeaveRequests({
     ? inbox.filter((row) => matchesLeaveReviewFilter(row.status, filter))
     : mine;
   const skipDates = new Set(companyHolidayDates);
+  const workingWeeklyDates = new Set(workingWeeklyHolidayDates);
 
   return (
     <section>
@@ -127,7 +131,9 @@ export function LeaveRequests({
                     {leaveDisplayId(row.id)}
                   </td>
                   {isAdmin ? (
-                    <td className="px-4 py-3 font-semibold">{row.user.name}</td>
+                    <td className="px-4 py-3 font-semibold">
+                      <PersonName name={row.user.name} userId={row.user.id} />
+                    </td>
                   ) : null}
                   <td className="px-4 py-3">
                     <LeaveTypePill type={row.leaveType} />
@@ -136,7 +142,12 @@ export function LeaveRequests({
                     {formatMonthDay(row.startDate)} → {formatMonthDay(row.endDate)}
                   </td>
                   <td className="px-4 py-3">
-                    {leaveDayCount(row.startDate, row.endDate, skipDates)}d
+                    {leaveDayCount(
+                      row.startDate,
+                      row.endDate,
+                      skipDates,
+                      workingWeeklyDates,
+                    )}d
                   </td>
                   <td className="px-4 py-3 text-muted">
                     {formatMonthDay(

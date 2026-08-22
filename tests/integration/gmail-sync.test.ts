@@ -2,7 +2,9 @@ import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
+import { connectMailbox } from "../../lib/gmail/connect";
 import { FakeGmailAdapter } from "../../lib/gmail/fake";
+import { maintainGmailMailboxes } from "../../lib/gmail/maintain";
 import { syncMailbox } from "../../lib/gmail/sync";
 
 describe("Gmail mailbox sync", () => {
@@ -113,5 +115,53 @@ describe("Gmail mailbox sync", () => {
       ticketIds: [],
     });
     await expect(prisma.ticket.count()).resolves.toBe(0);
+  });
+
+  it("connectMailbox seeds the cursor from the first watch", async () => {
+    const gmail = new FakeGmailAdapter();
+    gmail.latestHistoryId = "50";
+    const connected = await connectMailbox(prisma, {
+      address: "support@pixofix.com",
+      googleUserId: "google-support",
+      adapter: gmail,
+    });
+    expect(connected.historyId).toBe("50");
+    const cursor = await prisma.emailSyncCursor.findUniqueOrThrow({
+      where: { mailboxId: connected.mailboxId },
+    });
+    expect(cursor.historyId).toBe("50");
+    expect(cursor.watchExpiry).toBeInstanceOf(Date);
+  });
+
+  it("renews watch expiry without moving an existing historyId", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    await prisma.emailSyncCursor.create({
+      data: {
+        mailboxId: mailbox.id,
+        historyId: "100",
+        watchExpiry: new Date("2020-01-01T00:00:00.000Z"),
+      },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.latestHistoryId = "999";
+    const now = new Date("2026-08-22T00:00:00.000Z");
+
+    await maintainGmailMailboxes(prisma, {
+      now,
+      getAdapter: () => gmail,
+      shouldMaintain: () => true,
+      lastFallbackAt: new Map([[mailbox.id, now.getTime()]]),
+      fallbackIntervalMs: 60_000,
+    });
+
+    const cursor = await prisma.emailSyncCursor.findUniqueOrThrow({
+      where: { mailboxId: mailbox.id },
+    });
+    expect(cursor.historyId).toBe("100");
+    expect(cursor.watchExpiry?.getTime()).toBeGreaterThan(
+      Date.parse("2026-08-22T00:00:00.000Z"),
+    );
   });
 });

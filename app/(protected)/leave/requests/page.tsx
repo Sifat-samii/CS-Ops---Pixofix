@@ -1,12 +1,12 @@
 import { LeaveRequests } from "../../../components/leave-requests";
 import { requireRole } from "../../../../lib/auth/guards";
+import { loadWorkingCalendar } from "../../../../lib/hr/working-calendar";
 import { getPrismaClient } from "../../../../lib/prisma";
 import {
   isLeaveReviewFilter,
   type LeaveReviewFilter,
 } from "../../../../lib/leave/domain/display";
 import {
-  listCompanyHolidayDateKeys,
   listLeaveReviews,
   listMyLeaveRequests,
 } from "../../../../lib/leave/server/leave-service";
@@ -25,15 +25,16 @@ export default async function LeaveRequestsPage({
   const filter: LeaveReviewFilter = isLeaveReviewFilter(raw) ? raw : "all";
   const prisma = getPrismaClient();
   const isAdmin = user.role === "ADMIN";
-  const [inbox, mine, companyHolidayDates] = await Promise.all([
+  const [inbox, mine, calendar] = await Promise.all([
     isAdmin ? listLeaveReviews(prisma) : Promise.resolve([]),
     isAdmin ? Promise.resolve([]) : listMyLeaveRequests(prisma, user.id),
-    listCompanyHolidayDateKeys(prisma),
+    loadWorkingCalendar(prisma),
   ]);
 
   return (
     <LeaveRequests
-      companyHolidayDates={companyHolidayDates}
+      companyHolidayDates={[...calendar.companyHolidayDates]}
+      workingWeeklyHolidayDates={[...calendar.weeklyHolidayWorkingDates]}
       filter={filter}
       inbox={inbox}
       isAdmin={isAdmin}

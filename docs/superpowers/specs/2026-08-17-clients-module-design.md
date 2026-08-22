@@ -1,16 +1,16 @@
 # TUUO CS Ops Clients Module Design
 
 Date: 2026-08-17  
-Last updated: 2026-08-17  
+Last updated: 2026-08-22  
 Status: Implemented
 
-This spec is the contract for the Clients directory. It does not link Clients to ticket `customerEmail`. Related: [2026-08-16-team-module-design.md](./2026-08-16-team-module-design.md).
+This spec is the contract for the Clients directory. Related: [2026-08-16-team-module-design.md](./2026-08-16-team-module-design.md), [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md).
 
-## Implementation status (2026-08-17)
+## Implementation status (2026-08-22)
 
-Shipped: Prisma `Client` + `ClientContact`, CSV seed `pnpm db:import-clients` (insert by `internalName`, skip existing), `/clients` directory with search and completeness / country / House filters, `/clients/[clientId]` account card, Admin `/clients/new` and edit, both-role browse with Admin-only mutations.
+Shipped: Prisma `Client` + `ClientContact`, CSV seed `pnpm db:import-clients` (insert by `internalName`, skip existing), `/clients` directory with search and completeness / country / House filters, `/clients/[clientId]` account card, Admin `/clients/new` and edit, both-role browse with Admin-only mutations. Later Support Desk ingest sets optional `Ticket.clientId` when `customerEmail` matches a `ClientContact.email`; tickets remain valid unmatched. Ticket detail shows the Client internal name when matched. Header **Time zones** (`listClientTimeZones`, `app/components/client-time-zones.tsx`) groups accounts by IANA (`ianaTimeZone` + country) with live local and Bangladesh (`Asia/Dhaka`) clocks; weekday 09:00–17:00 local is **Open**, else **Sleeping**; unmapped accounts sit in **Timezone not set**.
 
-Not in this slice: ticket linkage, delete/archive, photos, public REST API.
+Not in this slice: delete/archive, photos, public REST API.
 
 ## Goal
 

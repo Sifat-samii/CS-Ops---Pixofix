@@ -1,13 +1,13 @@
 # Office-server deployment
 
-Last updated: 2026-08-17
+Last updated: 2026-08-22
 
 TUUO CS Ops runs on the office server. Cloudflare Tunnel is the only public ingress. 99.9% availability is an operations SLO for this host, not an in-app dashboard.
 
 ## Topology
 
 - `app` serves HTTPS through Cloudflare Tunnel on port 3000 inside the compose network.
-- `worker` polls queued Gmail events and advisory AI jobs.
+- `worker` polls queued Gmail events, renews Gmail watch, runs the 60s `history.list` fallback, and processes advisory AI jobs.
 - PostgreSQL, Redis, MinIO, ClamAV, and Ollama stay on the private network. Do not publish their ports.
 
 ## Start
@@ -32,6 +32,8 @@ docker compose -f infra/compose.prod.yml up -d
 5. Confirm `/api/health` returns `{ "ready": true }`. AI may report `degraded` without making the app unready.
 
 ## Stop and update
+
+After pulling schema changes, apply migrations before rolling the app (`pnpm db:migrate` with `MIGRATION_DATABASE_URL` in the Prisma CLI environment and `TEST_DATABASE_URL` unset). Runtime `APP_DATABASE_URL` does not apply migrations; a missing-table error means the app database is behind the repo.
 
 ```bash
 docker compose -f infra/compose.prod.yml pull

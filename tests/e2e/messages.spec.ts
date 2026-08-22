@@ -19,7 +19,7 @@ test("Admin creates a channel, executives DM, mention and unread work", async ({
   await expect(page.getByRole("link", { name: "Messages" })).toBeVisible();
   await page.getByRole("link", { name: "Messages" }).click();
   await expect(page).toHaveURL(/\/workspace\/messages/);
-  await page.getByRole("button", { name: "New channel" }).click();
+  await page.getByRole("button", { name: "Add channels" }).click();
   await page.getByLabel("Channel name").fill("shift-handoff");
   await page.getByRole("button", { name: "Create channel" }).click();
   await expect(page.getByRole("heading", { name: "#shift-handoff" })).toBeVisible();
@@ -52,7 +52,7 @@ test("Admin creates a channel, executives DM, mention and unread work", async ({
     await expect(
       execPage.getByRole("heading", { name: "#shift-handoff" }),
     ).toBeVisible({ timeout: 20_000 });
-    await execPage.getByRole("button", { name: "New message" }).click();
+    await execPage.getByRole("button", { name: "New direct message" }).click();
     await execPage
       .getByRole("button", { name: /E2E Admin · 9001/ })
       .click();

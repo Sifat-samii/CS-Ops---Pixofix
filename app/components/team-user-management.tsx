@@ -12,6 +12,7 @@ import {
 } from "../(protected)/team/actions";
 import { PendingButton } from "./pending-button";
 import { PageHeader } from "./page-header";
+import { PersonName } from "./presence-mark";
 import { StatusPill } from "./team-status";
 import type { TeamMemberRecord } from "../../lib/team/server/team-service";
 import {
@@ -103,7 +104,9 @@ export function TeamUserManagement({
                 >
                   <td className="px-4 py-3 font-medium">
                     <div className="flex items-center gap-2">
-                      <span>{member.name}</span>
+                      <span>
+                        <PersonName name={member.name} userId={member.id} />
+                      </span>
                       {member.accountStatus === "DISABLED" ? (
                         <StatusPill status={member.accountStatus} />
                       ) : null}

@@ -8,6 +8,7 @@ import {
   cancelLeaveRequest,
   createCompanyHoliday,
   createLeaveRequest,
+  deleteCompanyHoliday,
   reviewLeaveRequest,
   updateLeaveLimits,
 } from "../../../lib/leave/server/leave-service";
@@ -104,6 +105,23 @@ export async function createCompanyHolidayAction(
       actorId: actor.id,
       date: String(formData.get("date") ?? ""),
       name: String(formData.get("name") ?? ""),
+    });
+    revalidateLeave();
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function deleteCompanyHolidayAction(
+  _previous: LeaveActionState,
+  formData: FormData,
+): Promise<LeaveActionState> {
+  try {
+    const actor = await requireRole(["ADMIN"]);
+    await deleteCompanyHoliday(getPrismaClient(), {
+      actorId: actor.id,
+      date: String(formData.get("date") ?? ""),
     });
     revalidateLeave();
     return {};
