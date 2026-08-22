@@ -2,13 +2,15 @@
 
 Date: 2026-08-22  
 Last updated: 2026-08-22  
-Status: Approved, not shipped
+Status: Shipped
 
 Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-foundation-workspace-design.md), [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md). Slack evidence: [2026-08-22-internal-messages-slack-ux.md](../../research/2026-08-22-internal-messages-slack-ux.md).
 
 ## Implementation status (2026-08-22)
 
-Not shipped. This spec is the approved v1 contract. Do not implement until an implementation plan exists.
+Shipped: `/workspace/messages` for both roles; nav after Support Desk with unread badge (`MessagesUnreadBadge`, SSR `unreadCount` + 10s poll on `/api/messages/unread-count`). Prisma `Conversation*` models. `lib/messages/domain`, `lib/messages/server/message-service.ts` (channels, DMs, send/edit/delete, threads, quotes, mentions, reactions, forward, search, sync, attachments). `app/(protected)/messages/actions.ts`, `app/api/messages/*` (sync, rail, unread-count). Workspace UI (`messages-workspace`, rail, timeline, composer, thread pane). E2E in `tests/e2e/messages.spec.ts`. Post-login landing stays Support Desk; header bell unwired.
+
+Isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
 
 ## Goal
 

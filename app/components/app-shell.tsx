@@ -36,12 +36,14 @@ import {
   navigationForRole,
   type NavigationItem,
 } from "../../lib/auth/authorization";
+import type { AvailabilityStatus } from "../../lib/availability/domain/status";
 import { HeaderIdentity } from "./header-identity";
 import type { ClockMenuState } from "../../lib/attendance/server/attendance-service";
 import type { ClientTimeZoneSource } from "../../lib/clients/domain/time-zones";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
 import { ClientTimeZones } from "./client-time-zones";
+import { MessagesUnreadBadge } from "./messages-unread-badge";
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/workspace/support-desk": LayoutDashboard,
@@ -67,14 +69,18 @@ const NAV_ICONS: Record<string, LucideIcon> = {
 };
 
 export function AppShell({
+  availabilityStatus,
   children,
   clockMenu,
+  messagesUnreadCount = 0,
   timeZones,
   timeZonesError,
   user,
 }: {
+  availabilityStatus: AvailabilityStatus | null;
   children: ReactNode;
   clockMenu: ClockMenuState;
+  messagesUnreadCount?: number;
   timeZones: ClientTimeZoneSource[];
   timeZonesError?: string;
   user: AuthenticatedUser;
@@ -88,6 +94,7 @@ export function AppShell({
     <div className="min-h-screen bg-background text-text-primary">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-border bg-surface lg:block">
         <SidebarContent
+          messagesUnreadCount={messagesUnreadCount}
           navigation={navigation}
           pathname={pathname}
           userName={user.name}
@@ -112,6 +119,7 @@ export function AppShell({
               <X aria-hidden size={16} />
             </button>
             <SidebarContent
+              messagesUnreadCount={messagesUnreadCount}
               navigation={navigation}
               onNavigate={() => setMenuOpen(false)}
               pathname={pathname}
@@ -146,7 +154,11 @@ export function AppShell({
             <Bell aria-hidden size={15} />
           </button>
           <ClientTimeZones clients={timeZones} error={timeZonesError} />
-          <HeaderIdentity clockMenu={clockMenu} user={user} />
+          <HeaderIdentity
+            availabilityStatus={availabilityStatus}
+            clockMenu={clockMenu}
+            user={user}
+          />
         </header>
         <main className="mx-auto w-full max-w-[96rem] p-4 sm:p-5">{children}</main>
       </div>
@@ -155,11 +167,13 @@ export function AppShell({
 }
 
 function SidebarContent({
+  messagesUnreadCount,
   navigation,
   onNavigate,
   pathname,
   userName,
 }: {
+  messagesUnreadCount: number;
   navigation: ReturnType<typeof navigationForRole>;
   onNavigate?: () => void;
   pathname: string;
@@ -201,6 +215,14 @@ function SidebarContent({
                     item={item}
                     key={item.href}
                     onNavigate={onNavigate}
+                    trailing={
+                      item.href === "/workspace/messages" ? (
+                        <MessagesUnreadBadge
+                          count={messagesUnreadCount}
+                          key={messagesUnreadCount}
+                        />
+                      ) : undefined
+                    }
                   />
                 ),
               )}
@@ -283,10 +305,12 @@ function NavigationLink({
   active,
   item,
   onNavigate,
+  trailing,
 }: {
   active: boolean;
   item: NavigationItem;
   onNavigate?: () => void;
+  trailing?: ReactNode;
 }) {
   const Icon = NAV_ICONS[item.href] ?? FileUp;
 
@@ -294,7 +318,7 @@ function NavigationLink({
     <li>
       <Link
         aria-current={active ? "page" : undefined}
-        className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
           active
             ? "bg-accent/15 font-medium text-accent shadow-[inset_0_0_0_1px_rgb(59_130_246_/_0.22)]"
             : "text-muted hover:bg-hover-fill hover:text-text-primary"
@@ -304,6 +328,7 @@ function NavigationLink({
       >
         <Icon aria-hidden size={16} strokeWidth={1.75} />
         <span>{item.label}</span>
+        {trailing}
       </Link>
     </li>
   );
@@ -316,6 +341,7 @@ function headerTrail(pathname: string): { parent: string; current: string } {
     assignment: "Assignment",
     "assigned-task": "Assigned Task",
     tickets: "Ticket Management",
+    messages: "Messages",
     files: "Upload / Download",
     roster: "Roster",
     current: "Current Roster",

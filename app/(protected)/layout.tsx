@@ -6,6 +6,7 @@ import { getPrismaClient } from "../../lib/prisma";
 import { getClockMenuState } from "../../lib/attendance/server/attendance-service";
 import type { ClientTimeZoneSource } from "../../lib/clients/domain/time-zones";
 import { listClientTimeZones } from "../../lib/clients/server/client-service";
+import { unreadCount } from "../../lib/messages/server/message-service";
 
 export default async function ProtectedLayout({
   children,
@@ -24,9 +25,16 @@ export default async function ProtectedLayout({
   } catch {
     timeZonesError = "Could not load client time zones.";
   }
+  let messagesUnreadCount = 0;
+  try {
+    messagesUnreadCount = await unreadCount(prisma, { actor: user });
+  } catch {
+    messagesUnreadCount = 0;
+  }
   return (
     <AppShell
       clockMenu={clockMenu}
+      messagesUnreadCount={messagesUnreadCount}
       timeZones={timeZones}
       timeZonesError={timeZonesError}
       user={user}
