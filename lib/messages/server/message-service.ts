@@ -12,6 +12,7 @@ import {
 import {
   scanConversationFiles,
   storeCleanConversationFile,
+  type StagedConversationFile,
 } from "./attachments";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -561,7 +562,33 @@ export async function sendMessage(
   if (scanResults.some((status) => status !== "CLEAN")) {
     throw new Error(MESSAGES_ERRORS.ATTACHMENT);
   }
-  const staged = [];
+
+  const body = trimMessageBody(input.body, files.length > 0);
+  if (input.parentId) {
+    if (membershipPreview.conversation.type !== "CHANNEL") {
+      throw new Error(MESSAGES_ERRORS.THREAD_NOT_ALLOWED);
+    }
+    const parent = await prisma.conversationMessage.findUnique({
+      where: { id: input.parentId },
+    });
+    if (
+      !parent ||
+      parent.conversationId !== input.conversationId ||
+      parent.parentId != null
+    ) {
+      throw new Error(MESSAGES_ERRORS.THREAD_PARENT);
+    }
+  }
+  if (input.quotedMessageId) {
+    const quoted = await prisma.conversationMessage.findUnique({
+      where: { id: input.quotedMessageId },
+    });
+    if (!quoted || quoted.conversationId !== input.conversationId) {
+      throw new Error(MESSAGES_ERRORS.QUOTE_MISMATCH);
+    }
+  }
+
+  const staged: StagedConversationFile[] = [];
   for (const file of files) {
     staged.push(
       await storeCleanConversationFile(store, {
@@ -581,32 +608,6 @@ export async function sendMessage(
     );
     const conversation = membership.conversation;
     assertChannelNotArchived(conversation);
-    const body = trimMessageBody(input.body, staged.length > 0);
-
-    if (input.parentId) {
-      if (conversation.type !== "CHANNEL") {
-        throw new Error(MESSAGES_ERRORS.THREAD_NOT_ALLOWED);
-      }
-      const parent = await transaction.conversationMessage.findUnique({
-        where: { id: input.parentId },
-      });
-      if (
-        !parent ||
-        parent.conversationId !== input.conversationId ||
-        parent.parentId != null
-      ) {
-        throw new Error(MESSAGES_ERRORS.THREAD_PARENT);
-      }
-    }
-
-    if (input.quotedMessageId) {
-      const quoted = await transaction.conversationMessage.findUnique({
-        where: { id: input.quotedMessageId },
-      });
-      if (!quoted || quoted.conversationId !== input.conversationId) {
-        throw new Error(MESSAGES_ERRORS.QUOTE_MISMATCH);
-      }
-    }
 
     const members = await loadMemberPeople(transaction, input.conversationId);
     const allowAll = conversation.type === "CHANNEL" && !input.parentId;

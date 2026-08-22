@@ -800,6 +800,47 @@ describe("messages channels, DMs, and activation membership", () => {
     await expect(prisma.conversationMessage.count()).resolves.toBe(0);
   });
 
+  it("does not store CLEAN files when a quote comes from another conversation", async () => {
+    const people = await seedPeople(prisma);
+    const store = new MemoryObjectStore();
+    const admin = asActor(people.admin);
+    const source = await createChannel(prisma, { actor: admin, name: "alpha" });
+    const dest = await createChannel(prisma, { actor: admin, name: "beta" });
+    const original = await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: admin,
+        conversationId: source.id,
+        body: "original",
+      },
+    );
+
+    await expect(
+      sendMessage(prisma, store, new MemoryAntivirus("CLEAN"), {
+        actor: admin,
+        conversationId: dest.id,
+        body: "quoting",
+        quotedMessageId: original.id,
+        files: [
+          {
+            fileName: "error.pdf",
+            mimeType: "application/pdf",
+            body: Buffer.from("%PDF-clean"),
+          },
+        ],
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.QUOTE_MISMATCH);
+
+    await expect(
+      prisma.conversationMessage.count({ where: { conversationId: dest.id } }),
+    ).resolves.toBe(0);
+    expect(
+      [...store.objects.keys()].filter((key) => key.startsWith("private:")),
+    ).toEqual([]);
+  });
+
   it("toggles a reaction off on the second click", async () => {
     const people = await seedPeople(prisma);
     const channel = await createChannel(prisma, {
