@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import type { AppRole } from "../../auth/authorization";
+import type { AntivirusScanner, ObjectStore } from "../../storage/types";
 import {
   MAX_MESSAGE_CHARS,
   MESSAGES_ERRORS,
@@ -8,6 +9,10 @@ import {
   parseMentions,
   sortPair,
 } from "../domain";
+import {
+  scanConversationFiles,
+  storeCleanConversationFile,
+} from "./attachments";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -55,6 +60,50 @@ export type MessageRecord = {
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+};
+
+export type SearchHit = {
+  conversationId: string;
+  messageId: string;
+  parentId: string | null;
+  snippet: string;
+  conversationTitle: string;
+};
+
+export type SyncReaction = {
+  emoji: string;
+  count: number;
+  userIds: string[];
+};
+
+export type SyncMessage = {
+  id: string;
+  conversationId: string;
+  authorId: string;
+  author: { name: string; employeeId: string };
+  body: string;
+  parentId: string | null;
+  quotedMessageId: string | null;
+  forwardedFromId: string | null;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  attachments: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    scanStatus: string;
+  }>;
+  reactions: SyncReaction[];
+  mentions: Array<{ userId: string; kind: "ALL" | "USER" }>;
+  replyCount: number;
+};
+
+export type SyncPayload = {
+  messages: SyncMessage[];
+  viewer: { lastReadAt: Date | null; mentionedAt: Date | null };
 };
 
 function requireAdmin(actor: MessagesActor): void {
@@ -375,9 +424,9 @@ function railGroup(item: RailItem): number {
   return 2;
 }
 
-function trimMessageBody(body: string): string {
+function trimMessageBody(body: string, allowEmpty = false): string {
   const trimmed = body.trim();
-  if (trimmed.length === 0) {
+  if (trimmed.length === 0 && !allowEmpty) {
     throw new Error(MESSAGES_ERRORS.BODY_REQUIRED);
   }
   if (trimmed.length > MAX_MESSAGE_CHARS) {
@@ -488,15 +537,42 @@ async function persistMentions(
 
 export async function sendMessage(
   prisma: PrismaClient,
+  store: ObjectStore,
+  scanner: AntivirusScanner,
   input: {
     actor: MessagesActor;
     conversationId: string;
     body: string;
     parentId?: string;
     quotedMessageId?: string;
+    files?: Array<{ fileName: string; mimeType: string; body: Buffer }>;
     mentionedUserIds?: string[];
   },
 ): Promise<MessageRecord> {
+  const membershipPreview = await assertMember(
+    prisma,
+    input.conversationId,
+    input.actor.id,
+  );
+  assertChannelNotArchived(membershipPreview.conversation);
+
+  const files = input.files ?? [];
+  const scanResults = await scanConversationFiles(scanner, files);
+  if (scanResults.some((status) => status !== "CLEAN")) {
+    throw new Error(MESSAGES_ERRORS.ATTACHMENT);
+  }
+  const staged = [];
+  for (const file of files) {
+    staged.push(
+      await storeCleanConversationFile(store, {
+        conversationId: input.conversationId,
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        body: file.body,
+      }),
+    );
+  }
+
   return prisma.$transaction(async (transaction) => {
     const membership = await assertMember(
       transaction,
@@ -505,7 +581,7 @@ export async function sendMessage(
     );
     const conversation = membership.conversation;
     assertChannelNotArchived(conversation);
-    const body = trimMessageBody(input.body);
+    const body = trimMessageBody(input.body, staged.length > 0);
 
     if (input.parentId) {
       if (conversation.type !== "CHANNEL") {
@@ -551,6 +627,18 @@ export async function sendMessage(
         quotedMessageId: input.quotedMessageId ?? null,
       },
     });
+    if (staged.length > 0) {
+      await transaction.conversationAttachment.createMany({
+        data: staged.map((file) => ({
+          messageId: message.id,
+          fileName: file.fileName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          scanStatus: file.scanStatus,
+          objectKey: file.objectKey,
+        })),
+      });
+    }
     const now = new Date();
     await persistMentions(transaction, {
       conversationId: input.conversationId,
@@ -688,4 +776,311 @@ export async function markRead(
       mentionedAt: null,
     },
   });
+}
+
+export async function toggleReaction(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; messageId: string; emoji: string },
+): Promise<MessageRecord> {
+  return prisma.$transaction(async (transaction) => {
+    const message = await transaction.conversationMessage.findUnique({
+      where: { id: input.messageId },
+      include: { conversation: true },
+    });
+    if (!message) {
+      throw new Error(MESSAGES_ERRORS.MESSAGE_NOT_FOUND);
+    }
+    await assertMember(transaction, message.conversationId, input.actor.id);
+    assertChannelNotArchived(message.conversation);
+    if (message.deletedAt != null) {
+      throw new Error(MESSAGES_ERRORS.CANNOT_EDIT);
+    }
+
+    const existing = await transaction.conversationReaction.findUnique({
+      where: {
+        messageId_userId_emoji: {
+          messageId: message.id,
+          userId: input.actor.id,
+          emoji: input.emoji,
+        },
+      },
+    });
+    if (existing) {
+      await transaction.conversationReaction.delete({
+        where: { id: existing.id },
+      });
+    } else {
+      await transaction.conversationReaction.create({
+        data: {
+          messageId: message.id,
+          userId: input.actor.id,
+          emoji: input.emoji,
+        },
+      });
+    }
+
+    const updated = await transaction.conversationMessage.update({
+      where: { id: message.id },
+      data: { updatedAt: new Date() },
+    });
+    return toMessageRecord(updated);
+  });
+}
+
+export async function forwardMessage(
+  prisma: PrismaClient,
+  input: {
+    actor: MessagesActor;
+    messageId: string;
+    destinationConversationId?: string;
+    destinationUserId?: string;
+    note?: string;
+  },
+): Promise<MessageRecord> {
+  const hasConversation = Boolean(input.destinationConversationId);
+  const hasUser = Boolean(input.destinationUserId);
+  if (hasConversation === hasUser) {
+    throw new Error(MESSAGES_ERRORS.FORWARD_TARGET);
+  }
+
+  const source = await prisma.conversationMessage.findUnique({
+    where: { id: input.messageId },
+    include: { attachments: true },
+  });
+  if (!source) {
+    throw new Error(MESSAGES_ERRORS.MESSAGE_NOT_FOUND);
+  }
+  await assertMember(prisma, source.conversationId, input.actor.id);
+
+  const destination = input.destinationConversationId
+    ? (await assertMember(
+        prisma,
+        input.destinationConversationId,
+        input.actor.id,
+      )).conversation
+    : await openDirectMessage(prisma, {
+        actor: input.actor,
+        otherUserId: input.destinationUserId!,
+      });
+  assertChannelNotArchived(destination);
+
+  const note = (input.note ?? "").trim();
+  const cleanAttachments = source.attachments.filter(
+    (attachment) => attachment.scanStatus === "CLEAN",
+  );
+  if (
+    note.length === 0 &&
+    cleanAttachments.length === 0 &&
+    source.body.trim().length === 0
+  ) {
+    throw new Error(MESSAGES_ERRORS.BODY_REQUIRED);
+  }
+  if (note.length > MAX_MESSAGE_CHARS) {
+    throw new Error(MESSAGES_ERRORS.BODY_TOO_LONG);
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const membership = await assertMember(
+      transaction,
+      destination.id,
+      input.actor.id,
+    );
+    assertChannelNotArchived(membership.conversation);
+    const members = await loadMemberPeople(transaction, destination.id);
+    const allowAll = membership.conversation.type === "CHANNEL";
+    const mentions = resolveMentions({
+      body: note,
+      members,
+      allowAll,
+      authorId: input.actor.id,
+    });
+    const message = await transaction.conversationMessage.create({
+      data: {
+        conversationId: destination.id,
+        authorId: input.actor.id,
+        body: note,
+        forwardedFromId: source.id,
+      },
+    });
+    if (cleanAttachments.length > 0) {
+      await transaction.conversationAttachment.createMany({
+        data: cleanAttachments.map((attachment) => ({
+          messageId: message.id,
+          fileName: attachment.fileName,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          scanStatus: "CLEAN" as const,
+          objectKey: attachment.objectKey,
+        })),
+      });
+    }
+    const now = new Date();
+    await persistMentions(transaction, {
+      conversationId: destination.id,
+      messageId: message.id,
+      allUserIds: mentions.allUserIds,
+      userMentionIds: mentions.userMentionIds,
+      now,
+    });
+    await transaction.conversationMember.update({
+      where: {
+        conversationId_userId: {
+          conversationId: destination.id,
+          userId: input.actor.id,
+        },
+      },
+      data: {
+        lastReadAt: now,
+        lastReadMessageId: message.id,
+      },
+    });
+    return toMessageRecord(message);
+  });
+}
+
+export async function searchMessages(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor; query: string },
+): Promise<SearchHit[]> {
+  const query = input.query.trim();
+  if (query.length < 1) {
+    return [];
+  }
+
+  const rows = await prisma.conversationMessage.findMany({
+    where: {
+      deletedAt: null,
+      body: { contains: query, mode: "insensitive" },
+      conversation: {
+        members: { some: { userId: input.actor.id } },
+      },
+    },
+    include: {
+      conversation: {
+        include: {
+          members: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+
+  return rows.map((row) => {
+    const other = row.conversation.members.find(
+      (member) => member.userId !== input.actor.id,
+    );
+    return {
+      conversationId: row.conversationId,
+      messageId: row.id,
+      parentId: row.parentId,
+      snippet: row.body,
+      conversationTitle:
+        row.conversation.type === "CHANNEL"
+          ? `#${row.conversation.name ?? ""}`
+          : (other?.user.name ?? "Direct message"),
+    };
+  });
+}
+
+export async function syncConversation(
+  prisma: PrismaClient,
+  input: {
+    actor: MessagesActor;
+    conversationId: string;
+    afterUpdatedAt: Date;
+    afterId: string;
+  },
+): Promise<SyncPayload> {
+  const membership = await assertMember(
+    prisma,
+    input.conversationId,
+    input.actor.id,
+  );
+  const rows = await prisma.conversationMessage.findMany({
+    where: {
+      conversationId: input.conversationId,
+      OR: [
+        { createdAt: { gt: input.afterUpdatedAt } },
+        { updatedAt: { gt: input.afterUpdatedAt } },
+        {
+          AND: [
+            { updatedAt: input.afterUpdatedAt },
+            { id: { gt: input.afterId } },
+          ],
+        },
+      ],
+    },
+    include: {
+      author: { select: { name: true, employeeId: true } },
+      attachments: true,
+      reactions: true,
+      mentions: true,
+      _count: { select: { replies: true } },
+    },
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+  });
+
+  return {
+    messages: rows.map((row) => ({
+      id: row.id,
+      conversationId: row.conversationId,
+      authorId: row.authorId,
+      author: {
+        name: row.author.name,
+        employeeId: row.author.employeeId,
+      },
+      body: row.body,
+      parentId: row.parentId,
+      quotedMessageId: row.quotedMessageId,
+      forwardedFromId: row.forwardedFromId,
+      editedAt: row.editedAt,
+      deletedAt: row.deletedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      attachments: row.attachments.map((attachment) => ({
+        id: attachment.id,
+        fileName: attachment.fileName,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+        scanStatus: attachment.scanStatus,
+      })),
+      reactions: groupReactions(row.reactions),
+      mentions: row.mentions.map((mention) => ({
+        userId: mention.userId,
+        kind: mention.kind,
+      })),
+      replyCount: row.parentId == null ? row._count.replies : 0,
+    })),
+    viewer: {
+      lastReadAt: membership.lastReadAt,
+      mentionedAt: membership.mentionedAt,
+    },
+  };
+}
+
+export async function unreadCount(
+  prisma: PrismaClient,
+  input: { actor: MessagesActor },
+): Promise<number> {
+  const rail = await listRail(prisma, input);
+  return rail.filter((item) => item.unread).length;
+}
+
+function groupReactions(
+  rows: Array<{ emoji: string; userId: string }>,
+): SyncReaction[] {
+  const grouped = new Map<string, string[]>();
+  for (const row of rows) {
+    const userIds = grouped.get(row.emoji) ?? [];
+    userIds.push(row.userId);
+    grouped.set(row.emoji, userIds);
+  }
+  return [...grouped.entries()].map(([emoji, userIds]) => ({
+    emoji,
+    count: userIds.length,
+    userIds,
+  }));
 }

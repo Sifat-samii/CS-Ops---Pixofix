@@ -2,19 +2,28 @@ import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
+import { MemoryAntivirus } from "../../lib/antivirus/memory";
 import { MAX_MESSAGE_CHARS, MESSAGES_ERRORS } from "../../lib/messages/domain";
+import { signedMessageDownloadUrl } from "../../lib/messages/server/attachments";
 import {
   archiveChannel,
   createChannel,
   deleteMessage,
   editMessage,
+  forwardMessage,
   listPeople,
   listRail,
   markRead,
   openDirectMessage,
+  searchMessages,
   sendMessage,
+  syncConversation,
+  toggleReaction,
+  unreadCount,
 } from "../../lib/messages/server/message-service";
+import { MemoryObjectStore } from "../../lib/storage/memory";
 import { setTeamAccountStatus } from "../../lib/team/server/team-service";
+import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 import { activateAllUsersWithSharedPassword } from "../../scripts/activate-all-users";
 import { activateAdminWithCredential } from "../../scripts/bootstrap-admin";
 
@@ -303,7 +312,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.admin),
       conversationId: channel.id,
       body: "  shift notes  ",
@@ -340,14 +349,14 @@ describe("messages channels, DMs, and activation membership", () => {
       name: "general",
     });
     await expect(
-      sendMessage(prisma, {
+      sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
         actor: asActor(people.admin),
         conversationId: channel.id,
         body: "   ",
       }),
     ).rejects.toThrow(MESSAGES_ERRORS.BODY_REQUIRED);
     await expect(
-      sendMessage(prisma, {
+      sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
         actor: asActor(people.admin),
         conversationId: channel.id,
         body: "a".repeat(MAX_MESSAGE_CHARS + 1),
@@ -361,7 +370,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.admin),
       conversationId: channel.id,
       body: "please read @all",
@@ -404,7 +413,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.admin),
       conversationId: channel.id,
       body: "please check @2002",
@@ -435,12 +444,12 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const root = await sendMessage(prisma, {
+    const root = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.admin),
       conversationId: channel.id,
       body: "root",
     });
-    const reply = await sendMessage(prisma, {
+    const reply = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.e1),
       conversationId: channel.id,
       body: "thread @all",
@@ -461,7 +470,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.e1),
       otherUserId: people.e2.id,
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.e1),
       conversationId: dm.id,
       body: "hey @all",
@@ -480,13 +489,13 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.e1),
       otherUserId: people.e2.id,
     });
-    const root = await sendMessage(prisma, {
+    const root = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.e1),
       conversationId: dm.id,
       body: "hello",
     });
     await expect(
-      sendMessage(prisma, {
+      sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
         actor: asActor(people.e2),
         conversationId: dm.id,
         body: "thread",
@@ -501,19 +510,19 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const root = await sendMessage(prisma, {
+    const root = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.admin),
       conversationId: channel.id,
       body: "root",
     });
-    const reply = await sendMessage(prisma, {
+    const reply = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.e1),
       conversationId: channel.id,
       body: "reply",
       parentId: root.id,
     });
     await expect(
-      sendMessage(prisma, {
+      sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
         actor: asActor(people.e2),
         conversationId: channel.id,
         body: "nested",
@@ -527,13 +536,13 @@ describe("messages channels, DMs, and activation membership", () => {
     const admin = asActor(people.admin);
     const source = await createChannel(prisma, { actor: admin, name: "alpha" });
     const dest = await createChannel(prisma, { actor: admin, name: "beta" });
-    const original = await sendMessage(prisma, {
+    const original = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: admin,
       conversationId: source.id,
       body: "original",
     });
     await expect(
-      sendMessage(prisma, {
+      sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
         actor: admin,
         conversationId: dest.id,
         body: "quoting",
@@ -548,7 +557,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.e1),
       conversationId: channel.id,
       body: "draft",
@@ -576,7 +585,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.e1),
       conversationId: channel.id,
       body: "remove me",
@@ -607,7 +616,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.e1),
       conversationId: channel.id,
       body: "off topic",
@@ -634,7 +643,7 @@ describe("messages channels, DMs, and activation membership", () => {
     const channel = await createChannel(prisma, { actor, name: "old-news" });
     await archiveChannel(prisma, { actor, conversationId: channel.id });
     await expect(
-      sendMessage(prisma, {
+      sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
         actor,
         conversationId: channel.id,
         body: "too late",
@@ -648,7 +657,7 @@ describe("messages channels, DMs, and activation membership", () => {
       actor: asActor(people.admin),
       name: "general",
     });
-    const sent = await sendMessage(prisma, {
+    const sent = await sendMessage(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
       actor: asActor(people.admin),
       conversationId: channel.id,
       body: "please check @2001",
@@ -683,6 +692,324 @@ describe("messages channels, DMs, and activation membership", () => {
       mentionedAt: null,
       lastReadAt: expect.any(Date),
     });
+  });
+
+  it("attaches a CLEAN pdf and denies download to a ticket assignee who is not a member", async () => {
+    const people = await seedPeople(prisma);
+    const store = new MemoryObjectStore();
+    const dm = await openDirectMessage(prisma, {
+      actor: asActor(people.e1),
+      otherUserId: people.e2.id,
+    });
+    const sent = await sendMessage(
+      prisma,
+      store,
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: dm.id,
+        body: "",
+        files: [
+          {
+            fileName: "error.pdf",
+            mimeType: "application/pdf",
+            body: Buffer.from("%PDF-clean"),
+          },
+        ],
+      },
+    );
+
+    const attachment = await prisma.conversationAttachment.findFirst({
+      where: { messageId: sent.id },
+    });
+    expect(attachment).toMatchObject({
+      fileName: "error.pdf",
+      mimeType: "application/pdf",
+      scanStatus: "CLEAN",
+    });
+    expect(attachment?.objectKey).toMatch(
+      new RegExp(`^messages/${dm.id}/`),
+    );
+    await expect(
+      signedMessageDownloadUrl(prisma, store, {
+        actor: asActor(people.e1),
+        attachmentId: attachment!.id,
+      }),
+    ).resolves.toContain("https://files.local/");
+
+    const e3 = await prisma.user.create({
+      data: {
+        employeeId: "2004",
+        name: "Ezra Extra",
+        designation: "CS Executive",
+        role: "CS_EXECUTIVE",
+        accountStatus: "ACTIVE",
+      },
+    });
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-msg-acl" },
+    });
+    const { ticket } = await ingestInboundEmail(prisma, {
+      mailboxId: mailbox.id,
+      gmailThreadId: "th-msg-acl",
+      gmailMessageId: "m-msg-acl",
+      subject: "Attachment",
+      customerEmail: "ada@example.com",
+      fromAddress: "ada@example.com",
+      toAddresses: ["support@pixofix.test"],
+      textBody: "See attached",
+      sentAt: new Date(),
+    });
+    await prisma.ticketAssignment.create({
+      data: { ticketId: ticket.id, assigneeId: e3.id },
+    });
+
+    await expect(
+      signedMessageDownloadUrl(prisma, store, {
+        actor: asActor(e3),
+        attachmentId: attachment!.id,
+      }),
+    ).rejects.toThrow(MESSAGES_ERRORS.NOT_MEMBER);
+  });
+
+  it("does not create a ConversationMessage when a file is INFECTED", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    await expect(
+      sendMessage(
+        prisma,
+        new MemoryObjectStore(),
+        new MemoryAntivirus("INFECTED"),
+        {
+          actor: asActor(people.admin),
+          conversationId: channel.id,
+          body: "please see attached",
+          files: [
+            {
+              fileName: "payload.pdf",
+              mimeType: "application/pdf",
+              body: Buffer.from("infected"),
+            },
+          ],
+        },
+      ),
+    ).rejects.toThrow(MESSAGES_ERRORS.ATTACHMENT);
+    await expect(prisma.conversationMessage.count()).resolves.toBe(0);
+  });
+
+  it("toggles a reaction off on the second click", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        body: "ready",
+      },
+    );
+
+    const first = await toggleReaction(prisma, {
+      actor: asActor(people.e1),
+      messageId: sent.id,
+      emoji: "👍",
+    });
+    await expect(
+      prisma.conversationReaction.count({ where: { messageId: sent.id } }),
+    ).resolves.toBe(1);
+    expect(first.updatedAt.getTime()).toBeGreaterThanOrEqual(
+      sent.updatedAt.getTime(),
+    );
+
+    await toggleReaction(prisma, {
+      actor: asActor(people.e1),
+      messageId: sent.id,
+      emoji: "👍",
+    });
+    await expect(
+      prisma.conversationReaction.count({ where: { messageId: sent.id } }),
+    ).resolves.toBe(0);
+  });
+
+  it("forwards CLEAN attachments by objectKey and hides the copy from Admin search", async () => {
+    const people = await seedPeople(prisma);
+    const store = new MemoryObjectStore();
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(
+      prisma,
+      store,
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        body: "handoff notes",
+        files: [
+          {
+            fileName: "notes.pdf",
+            mimeType: "application/pdf",
+            body: Buffer.from("%PDF-notes"),
+          },
+        ],
+      },
+    );
+    const original = await prisma.conversationAttachment.findFirstOrThrow({
+      where: { messageId: sent.id },
+    });
+
+    const forwarded = await forwardMessage(prisma, {
+      actor: asActor(people.e1),
+      messageId: sent.id,
+      destinationUserId: people.e2.id,
+      note: "please-review-forwarded",
+    });
+    expect(forwarded.forwardedFromId).toBe(sent.id);
+    expect(forwarded.parentId).toBeNull();
+    const copy = await prisma.conversationAttachment.findFirstOrThrow({
+      where: { messageId: forwarded.id },
+    });
+    expect(copy.objectKey).toBe(original.objectKey);
+    expect(copy.scanStatus).toBe("CLEAN");
+
+    const adminHits = await searchMessages(prisma, {
+      actor: asActor(people.admin),
+      query: "please-review-forwarded",
+    });
+    expect(adminHits.map((hit) => hit.messageId)).not.toContain(forwarded.id);
+  });
+
+  it("searches channel text for both members and excludes another pair's DM from Admin", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        body: "alpha-unique-phrase",
+      },
+    );
+    const dm = await openDirectMessage(prisma, {
+      actor: asActor(people.e1),
+      otherUserId: people.e2.id,
+    });
+    await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: dm.id,
+        body: "alpha-unique-phrase",
+      },
+    );
+
+    const e1Hits = await searchMessages(prisma, {
+      actor: asActor(people.e1),
+      query: "alpha-unique-phrase",
+    });
+    const e2Hits = await searchMessages(prisma, {
+      actor: asActor(people.e2),
+      query: "alpha-unique-phrase",
+    });
+    const adminHits = await searchMessages(prisma, {
+      actor: asActor(people.admin),
+      query: "alpha-unique-phrase",
+    });
+
+    expect(e1Hits.some((hit) => hit.conversationId === channel.id)).toBe(true);
+    expect(e2Hits.some((hit) => hit.conversationId === channel.id)).toBe(true);
+    expect(
+      e1Hits.find((hit) => hit.conversationId === channel.id),
+    ).toMatchObject({
+      conversationTitle: "#general",
+      snippet: expect.stringContaining("alpha-unique-phrase"),
+    });
+    expect(adminHits.some((hit) => hit.conversationId === channel.id)).toBe(
+      true,
+    );
+    expect(adminHits.some((hit) => hit.conversationId === dm.id)).toBe(false);
+  });
+
+  it("syncs an edited message when the cursor is the original createdAt", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    const sent = await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e1),
+        conversationId: channel.id,
+        body: "draft",
+      },
+    );
+    await editMessage(prisma, {
+      actor: asActor(people.e1),
+      messageId: sent.id,
+      body: "final",
+    });
+
+    const payload = await syncConversation(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      afterUpdatedAt: sent.createdAt,
+      afterId: sent.id,
+    });
+    expect(payload.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: sent.id,
+          body: "final",
+          author: { name: people.e1.name, employeeId: "2001" },
+          replyCount: 0,
+        }),
+      ]),
+    );
+    expect(payload.viewer).toEqual({
+      lastReadAt: expect.any(Date),
+      mentionedAt: null,
+    });
+  });
+
+  it("returns unreadCount 1 after E2 sends to a channel E1 has not opened", async () => {
+    const people = await seedPeople(prisma);
+    const channel = await createChannel(prisma, {
+      actor: asActor(people.admin),
+      name: "general",
+    });
+    await sendMessage(
+      prisma,
+      new MemoryObjectStore(),
+      new MemoryAntivirus("CLEAN"),
+      {
+        actor: asActor(people.e2),
+        conversationId: channel.id,
+        body: "shift notes",
+      },
+    );
+
+    await expect(
+      unreadCount(prisma, { actor: asActor(people.e1) }),
+    ).resolves.toBe(1);
   });
 });
 
