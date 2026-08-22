@@ -2,9 +2,11 @@ import { redirect } from "next/navigation";
 
 import { ComingLater } from "../../../components/coming-later";
 import { FileManagerView } from "../../../components/file-manager";
+import { MessagesWorkspace } from "../../../components/messages-workspace";
 import { SupportDeskView, type DeskMailboxFacet } from "../../../components/support-desk";
 import { requiredRolesForPath } from "../../../../lib/auth/authorization";
 import { requireRole } from "../../../../lib/auth/guards";
+import { listPeople, listRail } from "../../../../lib/messages/server/message-service";
 import { getPrismaClient } from "../../../../lib/prisma";
 import { mailboxPurpose } from "../../../../lib/tickets/domain/mailbox-purpose";
 import { evaluateSla } from "../../../../lib/tickets/domain/sla";
@@ -19,6 +21,7 @@ import {
 const TITLES: Record<string, string> = {
   "support-desk": "Support Desk",
   files: "Upload / Download",
+  messages: "Messages",
 };
 
 const STATUSES = new Set<TicketStatus>([
@@ -44,6 +47,8 @@ export default async function WorkspaceSectionPage({
     view?: string;
     work?: string;
     cursor?: string;
+    c?: string;
+    m?: string;
   }>;
 }) {
   const { section } = await params;
@@ -64,6 +69,21 @@ export default async function WorkspaceSectionPage({
 
   if (section === "files") {
     return <FileManagerView />;
+  }
+
+  if (section === "messages") {
+    const rail = await listRail(prisma, { actor: user });
+    const people = await listPeople(prisma, { actor: user });
+    return (
+      <MessagesWorkspace
+        canManageChannels={user.role === "ADMIN"}
+        initialConversationId={query.c}
+        initialMessageId={query.m}
+        people={people}
+        rail={rail}
+        viewer={{ id: user.id, name: user.name, employeeId: user.employeeId, role: user.role }}
+      />
+    );
   }
 
   if (section !== "support-desk") {
