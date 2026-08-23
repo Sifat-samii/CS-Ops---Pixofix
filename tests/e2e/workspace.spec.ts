@@ -80,7 +80,7 @@ test("Admin sees email-created tickets and can assign one", async ({ page }) => 
   await expect(page.getByText("Printer jam")).toBeVisible();
 });
 
-test("File manager stays local and shows the backend-disabled empty state", async ({
+test("File manager states that selected files remain in the local browser", async ({
   page,
 }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
@@ -88,7 +88,9 @@ test("File manager stays local and shows the backend-disabled empty state", asyn
   await expect(
     page.getByRole("heading", { name: "Upload / Download Manager" }),
   ).toBeVisible();
-  await expect(page.getByText("Backend integration not enabled")).toBeVisible();
+  await expect(
+    page.getByText("Local browser only — files are not stored on the server."),
+  ).toBeVisible();
   await expect(page.getByText("No local files selected yet.")).toBeVisible();
 });
 

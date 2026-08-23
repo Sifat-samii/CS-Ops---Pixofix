@@ -34,15 +34,15 @@ export function FileManagerView() {
     <section>
       <PageHeader
         kicker="Workspace"
-        subtitle="Local-only file manager preview. Backend integration is not enabled."
+        subtitle="Preview a temporary working set without uploading it."
         title="Upload / Download Manager"
       />
       <div className="ui-panel-dashed">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Backend integration not enabled</h2>
+          <h2 className="text-lg font-semibold tracking-tight">Local browser only</h2>
           <p className="mt-2 max-w-md text-sm leading-6 text-muted">
-            You can browse this screen, but no upload leaves the browser. Email
-            attachments continue to use the private scanned store.
+            Local browser only — files are not stored on the server.
+            Email attachments continue to use the private scanned store.
           </p>
           <label className="ui-btn ui-btn-primary mt-5 cursor-pointer px-4 py-2">
             Add local files

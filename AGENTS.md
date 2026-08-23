@@ -44,7 +44,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/workspace/support-desk` | both | Default post-login landing. Mailbox facets (All / Client mail / Portal mail), Work vs Noise, Admin All/Unassigned/Mine, executive Mine + Unassigned peek. Intelligent rows (SLA chips, unread inbound, AI summary). Table/board toggle (`layout=board`). Admin unassigned peek links to Assignment — no inline assign. Executives **Take** unassigned tickets. |
 | `/workspace/tickets` | both | **Ticket Management** — full ticket list with filters (Admin all; executive assigned). |
 | `/workspace/tickets/[ticketId]` | both | Ticket detail (thread, reply send, internal note, triage, assets, templates, collapsible activity timeline). Marks read cursor on load. |
-| `/workspace/files` | both | Local-only upload/download preview |
+| `/workspace/files` | both | Local browser-only file preview. Selected files are not uploaded or stored on the server; ticket and Messages attachments use their separate authenticated scanned object-store flows |
 | `/workspace/messages` | both | Internal Messages. Channels and 1:1 DMs. Unread badge on nav. Post-login remains Support Desk. |
 | `/workspace/assignment` | ADMIN | Kanban assignment board: present executives (Busy/On Break), unassigned queue, drag or pick assignee. Requires assignee Busy or On Break. |
 | `/workspace/templates` | ADMIN | Reply template CRUD per mailbox (merge fields on ticket detail **Insert**). |
@@ -113,6 +113,6 @@ The compose template uses database name `pixofix_cs_ops` and separate app/worker
 - MinIO and ClamAV adapters activate when their env vars are set; otherwise local file store (dev) or in-memory fallbacks apply.
 - **Human-only client email:** Outbound to customers only via explicit **Send reply** on ticket detail; no auto-ack or worker-sent mail. See `docs/superpowers/specs/2026-08-23-human-only-client-email-policy.md`. First-response panel inserts AI/template text into draft only.
 - No RLS policies yet (`withDatabaseIdentity()` is prepared only).
-- Upload/Download Manager is frontend-only.
+- Upload/Download Manager is intentionally frontend-only: selected files stay in that browser session and are not a shared drive.
 - Team profile view polish is approved and not shipped.
 - Internal Messages isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
