@@ -16,7 +16,7 @@ import {
 } from "../../lib/leave/server/leave-service";
 import { ROSTER_ERRORS } from "../../lib/roster/domain/errors";
 import {
-  assignRosterSlot,
+  assignRosterSlot as assignRosterSlotAt,
   createNextWeekDraft,
   createShift,
   importNextWeekRoster,
@@ -29,6 +29,13 @@ import {
 
 const now = new Date("2026-08-17T06:00:00.000Z");
 const tempPassword = "TempPassw0rd12";
+
+function assignRosterSlot(
+  db: Parameters<typeof assignRosterSlotAt>[0],
+  input: Omit<Parameters<typeof assignRosterSlotAt>[1], "now">,
+) {
+  return assignRosterSlotAt(db, { ...input, now });
+}
 
 describe("roster, leave, and attendance", () => {
   let bridge: PGliteBridge;

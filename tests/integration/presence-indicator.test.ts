@@ -14,7 +14,7 @@ import {
 } from "../../lib/leave/server/leave-service";
 import { listPresenceStatuses } from "../../lib/presence/server/presence-service";
 import {
-  assignRosterSlot,
+  assignRosterSlot as assignRosterSlotAt,
   startCurrentWeek,
 } from "../../lib/roster/server/roster-service";
 import {
@@ -27,6 +27,13 @@ const midMorning = new Date("2026-08-17T04:00:00.000Z");
 const beforeMorning = new Date("2026-08-17T00:59:00.000Z");
 const onTime = new Date("2026-08-17T01:05:00.000Z");
 const overnight = new Date("2026-08-17T19:00:00.000Z");
+
+function assignRosterSlot(
+  db: Parameters<typeof assignRosterSlotAt>[0],
+  input: Omit<Parameters<typeof assignRosterSlotAt>[1], "now">,
+) {
+  return assignRosterSlotAt(db, { ...input, now: onTime });
+}
 
 describe("live presence statuses", () => {
   let bridge: PGliteBridge;

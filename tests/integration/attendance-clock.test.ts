@@ -11,13 +11,20 @@ import {
   signOff,
   snapshotFirstAttendanceLogin,
 } from "../../lib/attendance/server/attendance-service";
-import { assignRosterSlot, startCurrentWeek } from "../../lib/roster/server/roster-service";
+import { assignRosterSlot as assignRosterSlotAt, startCurrentWeek } from "../../lib/roster/server/roster-service";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 
 const tempPassword = "TempPassw0rd12";
 const onTime = new Date("2026-08-17T01:05:00.000Z");
 const late = new Date("2026-08-17T01:22:00.000Z");
 const leftEarly = new Date("2026-08-17T08:30:00.000Z");
+
+function assignRosterSlot(
+  db: Parameters<typeof assignRosterSlotAt>[0],
+  input: Omit<Parameters<typeof assignRosterSlotAt>[1], "now">,
+) {
+  return assignRosterSlotAt(db, { ...input, now: onTime });
+}
 
 describe("attendance clock-in and sign-off", () => {
   let bridge: PGliteBridge;

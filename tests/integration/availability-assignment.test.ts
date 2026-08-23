@@ -6,7 +6,7 @@ import { PrismaClient } from "../../generated/prisma/client";
 import { ATTENDANCE_ERRORS } from "../../lib/attendance/domain/errors";
 import { clockIn, getAttendanceBoard, signOff } from "../../lib/attendance/server/attendance-service";
 import { setAvailability } from "../../lib/availability/server/availability-service";
-import { assignRosterSlot, startCurrentWeek } from "../../lib/roster/server/roster-service";
+import { assignRosterSlot as assignRosterSlotAt, startCurrentWeek } from "../../lib/roster/server/roster-service";
 import { ASSIGNMENT_ERRORS } from "../../lib/tickets/domain/assignment";
 import {
   assignTicket,
@@ -17,6 +17,13 @@ const tempPassword = "TempPassw0rd12";
 const onTime = new Date("2026-08-17T01:05:00.000Z");
 const midShift = new Date("2026-08-17T04:00:00.000Z");
 const signOffAt = new Date("2026-08-17T09:00:00.000Z");
+
+function assignRosterSlot(
+  db: Parameters<typeof assignRosterSlotAt>[0],
+  input: Omit<Parameters<typeof assignRosterSlotAt>[1], "now">,
+) {
+  return assignRosterSlotAt(db, { ...input, now: onTime });
+}
 
 describe("availability auto-assign and manual queue assign", () => {
   let bridge: PGliteBridge;

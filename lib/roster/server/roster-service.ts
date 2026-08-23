@@ -1034,10 +1034,11 @@ export async function assignRosterSlot(
     shiftId: string;
     workDate: string;
     acknowledgeLeaveConflict?: boolean;
+    now?: Date;
   },
 ): Promise<void> {
   await ensureDefaultShifts(db);
-  const week = await requireEditableWeek(db, input.weekId);
+  const week = await requireEditableWeek(db, input.weekId, input.now);
   const workDate = parseDateKey(input.workDate);
   if (!isDateInRange(workDate, week.weekStart, week.weekEnd)) {
     throw new Error(ROSTER_ERRORS.DATE_OUTSIDE_WEEK);

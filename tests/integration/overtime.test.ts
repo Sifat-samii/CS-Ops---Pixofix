@@ -9,9 +9,17 @@ import {
   listOvertimeBoard,
   reviewOvertime,
 } from "../../lib/overtime/server/overtime-service";
-import { assignRosterSlot, loadRosterBoard, startCurrentWeek } from "../../lib/roster/server/roster-service";
+import { assignRosterSlot as assignRosterSlotAt, loadRosterBoard, startCurrentWeek } from "../../lib/roster/server/roster-service";
 
 const tempPassword = "TempPassw0rd12";
+const rosterTestNow = new Date("2026-08-17T06:00:00.000Z");
+
+function assignRosterSlot(
+  db: Parameters<typeof assignRosterSlotAt>[0],
+  input: Omit<Parameters<typeof assignRosterSlotAt>[1], "now">,
+) {
+  return assignRosterSlotAt(db, { ...input, now: rosterTestNow });
+}
 
 describe("overtime", () => {
   let bridge: PGliteBridge;
