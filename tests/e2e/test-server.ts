@@ -21,6 +21,7 @@ import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
 import { isShiftRunningAt } from "../../lib/roster/domain/shift-clock";
 import { ensureDefaultShifts } from "../../lib/roster/server/roster-service";
 import { MemoryObjectStore } from "../../lib/storage/memory";
+import { seedSopProcedures } from "../../lib/sop/server/sop-seed";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 import {
   E2E_ADMIN_EMPLOYEE_ID,
@@ -312,6 +313,7 @@ await prisma.client.create({
     houseAccount: false,
   },
 });
+await seedSopProcedures(prisma);
 void unassigned;
 await prisma.$disconnect();
 

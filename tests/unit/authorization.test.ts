@@ -42,6 +42,13 @@ describe("role route matrix and navigation", () => {
     ]);
   });
 
+  it("allows both roles on SOP detail paths", () => {
+    expect(requiredRolesForPath("/sop/procedure-id")).toEqual([
+      "ADMIN",
+      "CS_EXECUTIVE",
+    ]);
+  });
+
   it("allows nested Roster and Leave paths for both roles and keeps Attendance Admin-only", () => {
     expect(requiredRolesForPath("/roster/history")).toEqual([
       "ADMIN",

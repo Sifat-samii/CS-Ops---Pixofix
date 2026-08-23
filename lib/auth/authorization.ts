@@ -138,6 +138,9 @@ const EXECUTIVE_NAVIGATION: NavigationGroup[] = [
 ];
 
 export function requiredRolesForPath(pathname: string): readonly AppRole[] {
+  if (pathname === "/sop" || pathname.startsWith("/sop/")) {
+    return BOTH_ROLES;
+  }
   if (pathname.startsWith("/workspace/tickets/")) {
     return BOTH_ROLES;
   }
