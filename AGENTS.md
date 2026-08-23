@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # TUUO CS Ops
 
-Last updated: 2026-08-23
+Last updated: 2026-08-24
 
 Single Next.js App Router app for TUUO customer-support operations. Roles are contract values: `ADMIN` and `CS_EXECUTIVE`. Authorization is enforced on the server (`proxy.ts`, `lib/auth/guards.ts`, `lib/auth/authorization.ts`); hiding UI is not authorization. Visible brand is TUUO (`app/components/brand-logo.tsx`, `public/tuuo-logo.png`). Compose database name `pixofix_cs_ops`, npm package `pixofix-cs-ops`, and test mailbox `support@pixofix.test` are leftover identifiers — do not rename them as part of UI work.
 
@@ -19,7 +19,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 - [docs/authentication-and-database-security.md](docs/authentication-and-database-security.md) — Auth.js, principals, Prisma CLI URL, local host trust
 - [docs/superpowers/specs/2026-08-16-cs-ops-foundation-workspace-design.md](docs/superpowers/specs/2026-08-16-cs-ops-foundation-workspace-design.md) — approved architecture and current implementation notes
 - [docs/superpowers/specs/2026-08-16-team-module-design.md](docs/superpowers/specs/2026-08-16-team-module-design.md) — Admin Team directory, profiles, and account admin
-- [docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md](docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md) — Team member profile view polish (approved, not shipped)
+- [docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md](docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md) — shipped Team member profile view polish
 - [docs/superpowers/specs/2026-08-17-roster-leave-attendance-design.md](docs/superpowers/specs/2026-08-17-roster-leave-attendance-design.md) — Roster, Leave, and Attendance
 - [docs/superpowers/specs/2026-08-18-roster-now-shift-badge-design.md](docs/superpowers/specs/2026-08-18-roster-now-shift-badge-design.md) — Current Roster this-week **Now** badge on the running shift header
 - [docs/superpowers/specs/2026-08-17-attendance-clock-design.md](docs/superpowers/specs/2026-08-17-attendance-clock-design.md) — CS executive Present / Sign off
@@ -28,10 +28,11 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 - [docs/superpowers/specs/2026-08-21-support-desk-workspace-design.md](docs/superpowers/specs/2026-08-21-support-desk-workspace-design.md) — Support Desk as the email workspace
 - [docs/superpowers/specs/2026-08-22-internal-messages-design.md](docs/superpowers/specs/2026-08-22-internal-messages-design.md) — Internal Messages workspace (channels, 1:1 DMs, nav unread badge)
 - [docs/runbooks/office-server.md](docs/runbooks/office-server.md) — office-server start/stop
+- [docs/runbooks/production-launch-checklist.md](docs/runbooks/production-launch-checklist.md) — required production launch verification
 - [docs/runbooks/gmail-pubsub.md](docs/runbooks/gmail-pubsub.md) — inbound mail
 - [CONTEXT.md](CONTEXT.md) — product language
 - `.env.example` — local template (copy to gitignored `.env`)
-- [docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md](docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md) — remaining work Phase 6–7
+- [docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md](docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md) — Phase 5–7 implementation history
 - [docs/superpowers/plans/2026-08-23-codex-agent-prompt.md](docs/superpowers/plans/2026-08-23-codex-agent-prompt.md) — paste-ready Codex prompt
 
 ## Routes
@@ -72,7 +73,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/profile` | CS_EXECUTIVE | Read-only own profile (same layout as Team member profile; no directory, no edit, no other people) |
 | `/api/auth/[...nextauth]` | Auth.js | Credentials provider |
 | `/api/webhooks/gmail` | Pub/Sub | OIDC-validated ingest |
-| `/api/health` | public | Ready when database answers; AI may be `degraded` |
+| `/api/health` | public | Ready when database answers. Reports database, Ollama, Gmail watch age, BullMQ mode, and worker heartbeat without secrets or mail content; AI may be `degraded` |
 
 Unknown or forbidden protected paths redirect to `/workspace/support-desk?notice=forbidden`.
 
@@ -83,12 +84,13 @@ Unknown or forbidden protected paths redirect to `/workspace/support-desk?notice
 - **Shell chrome**: `app/components/app-shell.tsx` — header identity chip shows initials avatar, `name`, `designation`, and `employeeId` (not `AppRole`; no uploaded photo yet). CS executives click the chip for **Present** / **Sign off**. Left of that chip, **Time zones** opens a live client-clock popover (`app/components/client-time-zones.tsx`, `lib/clients/domain/time-zones.ts`). Header **bell** opens `/notifications` and shows unread count (`NotificationsBell`, 10s poll of `/api/notifications/unread-count`). Sidebar footer is an account chip (avatar, name, chevron) that opens SOP, dark/light appearance, and Sign out. Shared page title: `app/components/page-header.tsx`
 - **Ticket domain**: `lib/tickets/domain/status.ts` (`NEW`, `OPEN`, `IN_PROGRESS`, `PENDING_CUSTOMER`, `ON_HOLD`, `RESOLVED`, `CLOSED`); classify/extract in `lib/tickets/domain/classify.ts` and extract helpers. Ticket kind is `category` + `intakeChannel`. A ticket is one Gmail thread `(mailboxId, gmailThreadId)`. Per-user unread inbound via `TicketReadCursor` (`markTicketRead` on detail load).
 - **Ticket APIs**: `lib/tickets/server/ticket-service.ts`, `app/(protected)/tickets/actions.ts`. Support Desk: `app/components/support-desk.tsx`, optional board `support-desk-board.tsx`. Assignment board: `assignment-board.tsx`, `assignment-service.ts`. Ticket Management: `ticket-management.tsx`. Activity: `ticket-activity.ts` / `ticket-activity-panel.tsx`. Ticket detail presence: heartbeat + 5s poll via `app/api/presence/route.ts` (`POST` heartbeat, `GET ?ticketId=`), `app/components/ticket-presence-banner.tsx` (banner + reply collision disable).
-- **Team**: `lib/team/domain`, `lib/team/server/team-service.ts`, `lib/team/server/presenters.ts`, `app/(protected)/team/actions.ts`, `app/components/team-profile.tsx`. Member-profile optional fields and unavailable performance metrics still render blank (`displayBlank`); directory email already uses `Not set`. View polish is approved in [2026-08-17-team-profile-view-polish-design.md](docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md) and is not shipped. CS Executive `/profile` reuses `TeamProfileView` for the signed-in person only (`canManage={false}`).
+- **Team**: `lib/team/domain`, `lib/team/server/team-service.ts`, `lib/team/server/presenters.ts`, `app/(protected)/team/actions.ts`, `app/components/team-profile.tsx`. Optional profile fields render `Not set`; metrics that do not exist render `Not available yet`. Edit inputs remain empty for null values. CS Executive `/profile` reuses `TeamProfileView` for the signed-in person only (`canManage={false}`).
 - **Clients**: `lib/clients/domain`, `lib/clients/server/client-service.ts` (`listClients`, `listClientTimeZones`), `lib/clients/server/presenters.ts`, `app/(protected)/clients`, `app/components/client-directory.tsx`. `Client` + `ClientContact` (`POC` / `CC` / `INTERNAL`). CSV seed `pnpm db:import-clients` inserts by `internalName` and skips existing. Inbound tickets set nullable `clientId` when `customerEmail` matches a contact. Header time-zone board groups by IANA (`ianaTimeZone` + country), ticks in the browser, and uses office clock `Asia/Dhaka`.
 - **Roster / leave / attendance**: `lib/hr/calendar.ts`, `lib/roster`, `lib/leave`, `lib/attendance`, `lib/overtime`, `app/(protected)/roster`, `leave`, `attendance`. Current roster board: `app/components/roster-board.tsx`. Overtime: `OvertimeEntry` + `assignOvertime` / `reviewOvertime` (assign requires a current-week `RosterSlot`; roster shows **OT** hours on that shift cell for `PENDING` and `APPROVED`; reject removes auto OT from the roster). Company holidays: `CompanyHoliday` + `createCompanyHoliday`. Leave balances: `listLeaveBalances({ viewerId })` returns the holiday year grid plus all active CS executives for Admin, or only the signed-in executive’s row. Leave limits: `LeaveEntitlement` + `updateLeaveLimits` (`CASUAL`, `SICK`, `UNPAID`, `EARLY`; default 5 days). Attendance: rostered people start `ABSENT`; CS executives clock in with **Present** (`clockInAt`) and **Sign off** (`signOffAt`); first shift login is `firstLoginAt`. Sign-off is server-blocked while actionable assigned work or a sent `PENDING` handover exists. Idle stays blank.
 - **Handover**: `lib/handover/domain`, `lib/handover/server/handover-service.ts`, `app/(protected)/workspace/handover`, `app/components/handover-workspace.tsx`. Recipient eligibility comes from the published next-shift `RosterSlot` in `Asia/Dhaka`. Create keeps ticket ownership on the sender; only incoming **Accept** updates `TicketAssignment` with source `HANDOVER`. Decline/cancel do not change ownership. No handover path sends Gmail.
 - **SOP knowledge base**: Prisma `SopProcedure` → `SopScenario` → `SopStep`; `lib/sop/server/sop-service.ts`, `sop-seed.ts`, `sop-matcher.ts`; `app/(protected)/sop`; `app/components/sop-library.tsx`, `sop-editor.tsx`, `sop-wizard.tsx`, `ticket-guidance-panel.tsx`. `pnpm db:seed-sops` idempotently installs SOP-CS-01..04. Admin-only writes are enforced in actions and services. Wizard completion is session-only and never mutates tickets or sends Gmail.
 - **Analytics / notices**: `lib/analytics/server/support-metrics.ts` aggregates read-only range metrics for `/analytics`. Prisma `Notice` + `lib/notices/server/notice-service.ts` back Admin CRUD at `/notice`; both roles can read active notices and pinned notices render in `app/components/support-desk.tsx`. Neither feature sends Gmail.
+- **Health / worker heartbeat**: `app/api/health/route.ts` reports non-secret dependency state. `worker.ts` updates `SystemSetting` key `worker.lastTickAt` through `lib/health/worker-heartbeat.ts`; readiness remains database-driven.
 - **Mail ingest**: `POST /api/webhooks/gmail` → `EmailEvent` upsert → `gmailSyncQueue` / `worker.ts` poll of `QUEUED` → `lib/gmail/sync.ts` → Prisma
 - **Messages**: Spec [2026-08-22-internal-messages-design.md](docs/superpowers/specs/2026-08-22-internal-messages-design.md). Plan [2026-08-22-internal-messages.md](docs/superpowers/plans/2026-08-22-internal-messages.md). Prisma `Conversation*`, `lib/messages/domain`, `lib/messages/server` (`unreadCount`, channels, DMs, send, threads, search, attachments), `app/(protected)/messages/actions.ts`, `app/api/messages/*` (sync, rail, unread-count), workspace UI (`messages-workspace`, rail, timeline, composer), nav unread badge (`MessagesUnreadBadge`, 10s poll). Do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
 - **Prisma CLI**: `prisma.config.ts` (not the app runtime URL)
@@ -114,5 +116,4 @@ The compose template uses database name `pixofix_cs_ops` and separate app/worker
 - **Human-only client email:** Outbound to customers only via explicit **Send reply** on ticket detail; no auto-ack or worker-sent mail. See `docs/superpowers/specs/2026-08-23-human-only-client-email-policy.md`. First-response panel inserts AI/template text into draft only.
 - No RLS policies yet (`withDatabaseIdentity()` is prepared only).
 - Upload/Download Manager is intentionally frontend-only: selected files stay in that browser session and are not a shared drive.
-- Team profile view polish is approved and not shipped.
 - Internal Messages isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.

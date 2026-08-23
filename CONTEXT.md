@@ -1,6 +1,6 @@
 # TUUO CS Ops
 
-Last updated: 2026-08-22
+Last updated: 2026-08-24
 
 Customer-support operations for TUUO. Roles are `ADMIN` and `CS_EXECUTIVE`.
 
@@ -101,3 +101,26 @@ _Avoid_: Quote, Gmail forward
 **Mention**:
 `@` plus a person, or `@all` for every member of that channel. `@all` is not used in DMs or thread replies.
 _Avoid_: @channel, @here, @everyone as UI labels
+
+**Handover**:
+A batch of actionable assigned tickets offered by the outgoing executive to an executive rostered on the next shift. Ownership changes only when the incoming executive presses **Accept**. A pending sent handover blocks Sign-off.
+_Avoid_: Transfer on send, auto-accept, emailing the Client
+
+**SOP**:
+A native CS Ops procedure in `/sop`, run as a session-only guided checklist. Admin authors and publishes procedures; completing one does not mutate a ticket or send Gmail.
+_Avoid_: Google Sheets, WhatsApp, Box, the old HTML SOP pack
+
+**Notice**:
+An in-app operational announcement. Admin manages notices at `/notice`; active pinned notices appear on Support Desk for both roles.
+_Avoid_: Client email, Gmail broadcast, external notification
+
+**Support analytics**:
+Read-only Admin metrics at `/analytics` over the last 7 or 30 days. Metrics summarize tickets and SLA events; they do not trigger workflow or email.
+_Avoid_: Performance automation, customer outreach
+
+**Leave History**:
+Closed leave records at `/leave/history`. Admin sees all executives; a CS executive sees only their own records.
+
+**Human-only client reply**:
+Outbound Client email is allowed only after a signed-in human presses **Send reply** on ticket detail. Workers, ingest, AI, SLA, handover, SOP, analytics, and notices never send Client email.
+_Avoid_: Auto-ack, auto-response, background Gmail send
