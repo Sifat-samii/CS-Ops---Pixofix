@@ -111,11 +111,11 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
     await startThisWeek.click();
   }
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
-  await expect(page.getByText("Now", { exact: true })).toBeVisible();
+  await expect(page.getByText("Now", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Next week" })).toBeVisible();
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(page.getByText("Now", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Same as current week")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Next Week" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Import roster" })).toBeVisible();
   await expect(page.getByLabel("Choose Excel or CSV file")).toHaveCount(0);
   await page.getByRole("button", { name: "Import roster" }).click();
@@ -139,7 +139,7 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
     label: `E2E Executive · ${E2E_EXECUTIVE_EMPLOYEE_ID}`,
   });
   await expect(
-    page.getByText("This week's roster has no assignments yet"),
+    page.getByText("This executive is not assigned to a shift this week."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
 
@@ -223,7 +223,7 @@ test("Admin can browse Team profiles and open User Management", async ({
   await expect(page.getByRole("button", { name: "Add New User" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Active sessions" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Last active" })).toBeVisible();
-  await expect(page.getByText("1 session")).toBeVisible();
+  await expect(page.getByText("1 session").first()).toBeVisible();
   await page.getByRole("button", { name: "Change role" }).first().click();
   await expect(page.getByRole("heading", { name: "Change role" })).toBeVisible();
   await expect(page.getByLabel("New role")).toBeVisible();

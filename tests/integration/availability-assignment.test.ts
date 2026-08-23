@@ -3,6 +3,7 @@ import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
+import { ATTENDANCE_ERRORS } from "../../lib/attendance/domain/errors";
 import { clockIn, getAttendanceBoard, signOff } from "../../lib/attendance/server/attendance-service";
 import { setAvailability } from "../../lib/availability/server/availability-service";
 import { assignRosterSlot, startCurrentWeek } from "../../lib/roster/server/roster-service";
@@ -134,7 +135,7 @@ describe("availability auto-assign and manual queue assign", () => {
     ).rejects.toThrow(ASSIGNMENT_ERRORS.ONLINE);
   });
 
-  it("stops auto-assign after Sign off and keeps existing tickets", async () => {
+  it("requires closed work before Sign off, then stops auto-assign", async () => {
     const { executive } = await seedRosteredMorning(prisma);
     const mailbox = await createMailbox(prisma);
     const first = await ingestInboundEmail(
@@ -157,6 +158,13 @@ describe("availability auto-assign and manual queue assign", () => {
       actorId: executive.id,
       status: "ONLINE",
       now: new Date("2026-08-17T03:30:00.000Z"),
+    });
+    await expect(
+      signOff(prisma, { actorId: executive.id, now: signOffAt }),
+    ).rejects.toThrow(ATTENDANCE_ERRORS.OPEN_WORK);
+    await prisma.ticket.update({
+      where: { id: first.ticket.id },
+      data: { status: "CLOSED" },
     });
     await signOff(prisma, { actorId: executive.id, now: signOffAt });
     await expect(
