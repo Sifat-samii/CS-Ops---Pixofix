@@ -21,6 +21,10 @@ import { categoryLabel } from "../../lib/tickets/domain/category-labels";
 import { needsFirstResponse } from "../../lib/tickets/domain/first-response";
 import type { TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
+import {
+  renderTemplate,
+  type TemplateMergeContext,
+} from "../../lib/tickets/domain/template-merge";
 import { PendingButton } from "./pending-button";
 
 const initialState: TicketActionState = {};
@@ -56,12 +60,14 @@ export function AssignTicketForm({
 
 export function ReplyForm({
   draft,
+  mergeContext,
   onDraftChange,
   replyBlocked = false,
   templates = [],
   ticketId,
 }: {
   draft: string;
+  mergeContext?: TemplateMergeContext;
   onDraftChange: (value: string) => void;
   replyBlocked?: boolean;
   templates?: Array<{ id: string; title: string; body: string }>;
@@ -78,9 +84,10 @@ export function ReplyForm({
               className="ui-btn px-2.5 py-1 text-[13px]"
               key={template.id}
               onClick={() => {
-                onDraftChange(
-                  draft ? `${draft}\n${template.body}` : template.body,
-                );
+                const body = mergeContext
+                  ? renderTemplate(template.body, mergeContext)
+                  : template.body;
+                onDraftChange(draft ? `${draft}\n${body}` : body);
               }}
               type="button"
             >
@@ -116,6 +123,7 @@ export function ReplyForm({
 export function TicketConversationSection({
   firstRespondedAt,
   actionable,
+  mergeContext,
   onDraftActivity,
   replyBlocked = false,
   suggestedReply,
@@ -124,6 +132,7 @@ export function TicketConversationSection({
 }: {
   firstRespondedAt: Date | null;
   actionable: boolean;
+  mergeContext?: TemplateMergeContext;
   onDraftActivity?: (draft: string) => void;
   replyBlocked?: boolean;
   suggestedReply: string | null;
@@ -175,6 +184,7 @@ export function TicketConversationSection({
       ) : null}
       <ReplyForm
         draft={draft}
+        mergeContext={mergeContext}
         onDraftChange={updateDraft}
         replyBlocked={replyBlocked}
         templates={templates}
@@ -335,13 +345,18 @@ export function StatusForm({
         defaultValue={status}
         name="toStatus"
       >
-        {["OPEN", "IN_PROGRESS", "PENDING_CUSTOMER", "RESOLVED", "CLOSED"].map(
-          (value) => (
-            <option key={value} value={value}>
-              {value.replaceAll("_", " ")}
-            </option>
-          ),
-        )}
+        {[
+          "OPEN",
+          "IN_PROGRESS",
+          "PENDING_CUSTOMER",
+          "ON_HOLD",
+          "RESOLVED",
+          "CLOSED",
+        ].map((value) => (
+          <option key={value} value={value}>
+            {value.replaceAll("_", " ")}
+          </option>
+        ))}
       </select>
       <PendingButton
         className="ui-btn px-3 py-2"

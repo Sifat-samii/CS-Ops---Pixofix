@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "../../generated/prisma/client";
 import {
   addInternalNote,
+  applyAiTriage,
   assignTicket,
   changeTicketStatus,
   ingestInboundEmail,
@@ -110,6 +111,7 @@ describe("ticket persistence and authorization", () => {
       }),
     ).rejects.toThrow(/Admin/);
 
+    await markExecutiveBusy(prisma, executive.id);
     const assigned = await assignTicket(prisma, {
       ticketId: ticket.id,
       assigneeId: executive.id,
@@ -140,6 +142,7 @@ describe("ticket persistence and authorization", () => {
     );
     const admin = await createUser(prisma, "ADMIN");
     const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
     await assignTicket(prisma, {
       ticketId: ticket.id,
       assigneeId: executive.id,
@@ -298,6 +301,7 @@ describe("ticket persistence and authorization", () => {
     );
     const admin = await createUser(prisma, "ADMIN");
     const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
     await assignTicket(prisma, {
       ticketId: assigned.ticket.id,
       assigneeId: executive.id,
@@ -315,7 +319,7 @@ describe("ticket persistence and authorization", () => {
       view: "unassigned",
     });
     expect(executiveUnassigned.rows.map((row) => row.id)).toEqual([
-      assigned.ticket.id,
+      unassigned.ticket.id,
     ]);
   });
 
@@ -376,6 +380,7 @@ describe("ticket persistence and authorization", () => {
     );
     const admin = await createUser(prisma, "ADMIN");
     const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
     await assignTicket(prisma, {
       ticketId: ticket.id,
       assigneeId: executive.id,
@@ -450,6 +455,7 @@ describe("ticket persistence and authorization", () => {
     const admin = await createUser(prisma, "ADMIN");
     const executive = await createUser(prisma, "CS_EXECUTIVE");
     const other = await createUser(prisma, "CS_EXECUTIVE", "1351");
+    await markExecutiveBusy(prisma, executive.id);
     await assignTicket(prisma, {
       ticketId: ticket.id,
       assigneeId: executive.id,
@@ -493,7 +499,52 @@ describe("ticket persistence and authorization", () => {
     );
     expect(ticket.clientId).toBe(client.id);
   });
+
+  it("applyAiTriage updates priority and writes audit log", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-ai-apply", "m-ai-apply"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const insight = await prisma.aiInsight.create({
+      data: {
+        ticketId: ticket.id,
+        model: "test",
+        status: "READY",
+        category: "Retouching Error",
+        priority: "HIGH",
+        summary: "Client needs a revision.",
+        suggestedReply: "We are reviewing your files.",
+      },
+    });
+
+    const updated = await applyAiTriage(prisma, {
+      ticketId: ticket.id,
+      actor: admin,
+      insightId: insight.id,
+    });
+
+    expect(updated.priority).toBe("HIGH");
+    expect(updated.category).toBe("REVISION");
+    await expect(
+      prisma.auditLog.count({
+        where: { action: "AI_TRIAGE_APPLIED" },
+      }),
+    ).resolves.toBe(1);
+  });
 });
+
+async function markExecutiveBusy(prisma: PrismaClient, userId: string) {
+  await prisma.availabilityInterval.create({
+    data: {
+      userId,
+      workDate: new Date("2026-08-16T00:00:00.000Z"),
+      status: "BUSY",
+      startedAt: new Date("2026-08-16T00:00:00.000Z"),
+    },
+  });
+}
 
 async function createMailbox(
   prisma: PrismaClient,

@@ -23,7 +23,7 @@ test("Admin creates a channel, executives DM, mention and unread work", async ({
   await page.getByLabel("Channel name").fill("shift-handoff");
   await page.getByRole("button", { name: "Create channel" }).click();
   await expect(page.getByRole("heading", { name: "#shift-handoff" })).toBeVisible();
-  const composer = page.getByPlaceholder("Write a message");
+  const composer = page.getByPlaceholder(/Message #channel/);
   await composer.fill("Standup in 10 @all");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Send" }).click();
@@ -49,18 +49,27 @@ test("Admin creates a channel, executives DM, mention and unread work", async ({
     const messagesLink = execPage.getByRole("link", { name: "Messages" });
     await expect(messagesLink).toBeVisible();
     await messagesLink.click();
+    await expect(execPage).toHaveURL(/\/workspace\/messages/);
+    await execPage.getByRole("button", { name: "shift-handoff" }).click();
     await expect(
       execPage.getByRole("heading", { name: "#shift-handoff" }),
     ).toBeVisible({ timeout: 20_000 });
-    await execPage.getByRole("button", { name: "New direct message" }).click();
+    await expect(execPage.getByText("Standup in 10")).toBeVisible({
+      timeout: 20_000,
+    });
+    await execPage.getByRole("button", { name: "Direct messages" }).hover();
     await execPage
-      .getByRole("button", { name: /E2E Admin · 9001/ })
+      .getByRole("button", { name: "New direct message" })
+      .click({ force: true });
+    await execPage
+      .getByRole("option", { name: /E2E Admin · 9001/ })
       .click();
     await expect(
       execPage.getByRole("heading", { name: "E2E Admin" }),
     ).toBeVisible({ timeout: 20_000 });
-    const execComposer = execPage.getByPlaceholder("Write a message");
+    const execComposer = execPage.getByRole("textbox", { name: "Message text" });
     await execComposer.fill("Need cover tonight");
+    await expect(execPage.getByRole("button", { name: "Send" })).toBeEnabled();
     await execPage.getByRole("button", { name: "Send" }).click();
     await expect(execPage.getByText("Need cover tonight")).toBeVisible({
       timeout: 20_000,

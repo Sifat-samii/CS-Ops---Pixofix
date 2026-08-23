@@ -10,8 +10,8 @@ import type { ReactNode } from "react";
 
 import type { AppRole } from "../../lib/auth/authorization";
 import type { TicketListView } from "../../lib/tickets/server/ticket-service";
+import { SupportDeskBoard } from "./support-desk-board";
 import { DeskRefresh } from "./desk-refresh";
-import { AssignTicketForm } from "./ticket-forms";
 import { TicketTable, type TicketRow } from "./ticket-table";
 import { PageHeader } from "./page-header";
 
@@ -21,6 +21,7 @@ export type DeskQuery = {
   mailbox: DeskMailboxFacet;
   view: TicketListView;
   work: boolean;
+  layout?: "table" | "board";
   search?: string;
   status?: string;
 };
@@ -31,6 +32,7 @@ const STATUS_TABS: Array<{ label: string; value: string }> = [
   { label: "Open", value: "OPEN" },
   { label: "In Progress", value: "IN_PROGRESS" },
   { label: "Pending", value: "PENDING_CUSTOMER" },
+  { label: "On Hold", value: "ON_HOLD" },
   { label: "Resolved", value: "RESOLVED" },
   { label: "Closed", value: "CLOSED" },
 ];
@@ -82,12 +84,23 @@ export function SupportDeskView({
             <ViewLink current={query} label="Mine" view="mine" />
           </>
         ) : (
-          <span className="rounded-md bg-accent/15 px-2.5 py-1 text-[13px] font-medium text-accent">
-            Mine
-          </span>
+          <>
+            <ViewLink current={query} label="Mine" view="mine" />
+            <ViewLink current={query} label="Unassigned" view="unassigned" />
+          </>
         )}
         <WorkLink current={query} label="Work" work />
         <WorkLink current={query} label="Noise" work={false} />
+        <LayoutLink current={query} label="Table" layout="table" />
+        <LayoutLink current={query} label="Board" layout="board" />
+        {role === "ADMIN" && query.view === "unassigned" ? (
+          <Link
+            className="ui-btn px-2.5 py-1 text-[13px]"
+            href="/workspace/assignment"
+          >
+            Open Assignment
+          </Link>
+        ) : null}
       </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
@@ -156,10 +169,14 @@ export function SupportDeskView({
               <ul className="space-y-4">
                 {rows.map((ticket) => (
                   <li className="rounded-xl bg-white/[0.03] p-4" key={ticket.id}>
-                    <p className="font-mono text-xs text-accent">{ticket.number}</p>
+                    <Link
+                      className="font-mono text-xs text-accent hover:underline"
+                      href={`/workspace/tickets/${ticket.id}`}
+                    >
+                      {ticket.number}
+                    </Link>
                     <p className="mt-1 font-medium">{ticket.subject}</p>
                     <p className="mt-1 text-xs text-muted">{ticket.mailboxLabel}</p>
-                    <AssignTicketForm agents={agents} ticketId={ticket.id} />
                   </li>
                 ))}
               </ul>
@@ -169,7 +186,18 @@ export function SupportDeskView({
       ) : (
         <div className="ui-panel">
           <TicketFilters query={query} />
-          <TicketTable emptyMessage={emptyMessage} framed={false} rows={rows} />
+          {query.layout === "board" ? (
+            <div className="p-3">
+              <SupportDeskBoard rows={rows} />
+            </div>
+          ) : (
+            <TicketTable
+              emptyMessage={emptyMessage}
+              framed={false}
+              rows={rows}
+              showTake={role === "CS_EXECUTIVE" && query.view === "unassigned"}
+            />
+          )}
         </div>
       )}
     </section>
@@ -206,6 +234,9 @@ function deskHref(query: DeskQuery, patch: Partial<DeskQuery>): string {
   }
   if (next.status) {
     params.set("status", next.status);
+  }
+  if (next.layout === "board") {
+    params.set("layout", "board");
   }
   const encoded = params.toString();
   return encoded
@@ -285,6 +316,30 @@ function WorkLink({
   );
 }
 
+function LayoutLink({
+  current,
+  label,
+  layout,
+}: {
+  current: DeskQuery;
+  label: string;
+  layout: "table" | "board";
+}) {
+  const active = (current.layout ?? "table") === layout;
+  return (
+    <Link
+      className={`rounded-md px-2.5 py-1 text-[13px] transition ${
+        active
+          ? "bg-accent/15 font-medium text-accent"
+          : "text-muted hover:bg-white/[0.04] hover:text-text-primary"
+      }`}
+      href={deskHref(current, { layout })}
+    >
+      {label}
+    </Link>
+  );
+}
+
 function TicketFilters({ query }: { query: DeskQuery }) {
   const active = query.status ?? "";
   return (
@@ -315,6 +370,9 @@ function TicketFilters({ query }: { query: DeskQuery }) {
           <input name="view" type="hidden" value={query.view} />
         ) : null}
         {query.work ? null : <input name="work" type="hidden" value="0" />}
+        {query.layout === "board" ? (
+          <input name="layout" type="hidden" value="board" />
+        ) : null}
         {active ? <input name="status" type="hidden" value={active} /> : null}
         <input
           aria-label="Search tickets"

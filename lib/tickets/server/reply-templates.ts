@@ -51,3 +51,68 @@ export async function listReplyTemplates(
     orderBy: { sortOrder: "asc" },
   });
 }
+
+export async function listAllReplyTemplates(prisma: PrismaClient) {
+  await ensureDefaultReplyTemplates(prisma);
+  return prisma.replyTemplate.findMany({
+    include: { mailbox: { select: { address: true } } },
+    orderBy: [{ sortOrder: "asc" }, { title: "asc" }],
+  });
+}
+
+export async function createReplyTemplate(
+  prisma: PrismaClient,
+  input: {
+    title: string;
+    body: string;
+    mailboxId?: string | null;
+    sortOrder?: number;
+  },
+) {
+  const title = input.title.trim();
+  const body = input.body.trim();
+  if (!title || !body) {
+    throw new Error("Title and body are required.");
+  }
+  return prisma.replyTemplate.create({
+    data: {
+      title,
+      body,
+      mailboxId: input.mailboxId ?? null,
+      sortOrder: input.sortOrder ?? 0,
+    },
+  });
+}
+
+export async function updateReplyTemplate(
+  prisma: PrismaClient,
+  input: {
+    templateId: string;
+    title: string;
+    body: string;
+    mailboxId?: string | null;
+    sortOrder?: number;
+  },
+) {
+  const title = input.title.trim();
+  const body = input.body.trim();
+  if (!title || !body) {
+    throw new Error("Title and body are required.");
+  }
+  return prisma.replyTemplate.update({
+    where: { id: input.templateId },
+    data: {
+      title,
+      body,
+      mailboxId: input.mailboxId ?? null,
+      sortOrder: input.sortOrder,
+    },
+  });
+}
+
+export async function deleteReplyTemplate(
+  prisma: PrismaClient,
+  templateId: string,
+) {
+  await prisma.replyTemplate.delete({ where: { id: templateId } });
+}

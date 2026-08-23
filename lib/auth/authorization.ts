@@ -18,6 +18,7 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
   "/workspace/messages": BOTH_ROLES,
   "/workspace/tickets": BOTH_ROLES,
   "/workspace/files": BOTH_ROLES,
+  "/workspace/templates": ["ADMIN"],
   "/workspace/assignment": ["ADMIN"],
   "/workspace/assigned-task": ["CS_EXECUTIVE"],
   "/team": ["ADMIN"],
@@ -33,10 +34,20 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
   "/sop": BOTH_ROLES,
 };
 
-const SHARED_WORKSPACE: NavigationItem[] = [
+const ADMIN_WORKSPACE: NavigationItem[] = [
   { href: "/workspace/support-desk", label: "Support Desk" },
   { href: "/workspace/messages", label: "Messages" },
+  { href: "/workspace/assignment", label: "Assignment" },
+  { href: "/workspace/tickets", label: "Ticket Management" },
   { href: "/workspace/files", label: "Upload/Download" },
+];
+
+const EXECUTIVE_WORKSPACE: NavigationItem[] = [
+  { href: "/workspace/support-desk", label: "Support Desk" },
+  { href: "/workspace/messages", label: "Messages" },
+  { href: "/workspace/tickets", label: "Ticket Management" },
+  { href: "/workspace/files", label: "Upload/Download" },
+  { href: "/clients", label: "Clients" },
 ];
 
 const ROSTER_NAV: NavigationItem = {
@@ -60,7 +71,7 @@ const ADMIN_ROSTER_NAV: NavigationItem = {
 const ADMIN_NAVIGATION: NavigationGroup[] = [
   {
     label: "Workspace",
-    items: [...SHARED_WORKSPACE],
+    items: [...ADMIN_WORKSPACE],
   },
   {
     label: "Operations",
@@ -101,7 +112,7 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
 const EXECUTIVE_NAVIGATION: NavigationGroup[] = [
   {
     label: "Workspace",
-    items: [...SHARED_WORKSPACE, { href: "/clients", label: "Clients" }],
+    items: [...EXECUTIVE_WORKSPACE],
   },
   {
     label: "My work",

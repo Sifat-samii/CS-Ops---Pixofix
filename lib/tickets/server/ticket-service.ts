@@ -2,7 +2,6 @@ import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import type { AppRole } from "../../auth/authorization";
 import {
-  assignDedupeKey,
   inboundDedupeKey,
   reopenDedupeKey,
 } from "../../notifications/domain/dedupe-keys";
@@ -26,6 +25,10 @@ import {
 } from "../domain/status";
 import { formatTicketNumber } from "../domain/ticket-number";
 import { ensureSlaPolicies } from "./sla-policies";
+import {
+  assignTicket as assignTicketToExecutive,
+  createTicketAssignment,
+} from "./assignment-service";
 
 export type TicketActor = {
   id: string;
@@ -300,63 +303,29 @@ export async function ingestMailboxAuthoredMessage(
   });
 }
 
+export async function takeTicket(
+  prisma: PrismaClient,
+  input: { ticketId: string; actor: TicketActor },
+) {
+  if (input.actor.role !== "CS_EXECUTIVE") {
+    throw new Error("Only a CS Executive can take a ticket");
+  }
+
+  return prisma.$transaction((transaction) =>
+    createTicketAssignment(transaction, {
+      ticketId: input.ticketId,
+      assigneeId: input.actor.id,
+      actorId: input.actor.id,
+      source: "SELF",
+    }),
+  );
+}
+
 export async function assignTicket(
   prisma: PrismaClient,
   input: { ticketId: string; assigneeId: string; actor: TicketActor },
 ) {
-  if (input.actor.role !== "ADMIN") {
-    throw new Error("Only an Admin can assign tickets");
-  }
-
-  return prisma.$transaction(async (transaction) => {
-    const assignee = await transaction.user.findFirst({
-      where: {
-        id: input.assigneeId,
-        role: "CS_EXECUTIVE",
-        accountStatus: "ACTIVE",
-      },
-    });
-    if (!assignee) {
-      throw new Error("Assignee must be an active CS Executive");
-    }
-
-    const ticket = await transaction.ticket.findUniqueOrThrow({
-      where: { id: input.ticketId },
-    });
-
-    await transaction.ticketAssignment.upsert({
-      where: { ticketId: ticket.id },
-      create: { ticketId: ticket.id, assigneeId: assignee.id },
-      update: { assigneeId: assignee.id, assignedAt: new Date() },
-    });
-    await transaction.auditLog.create({
-      data: {
-        actorId: input.actor.id,
-        targetId: assignee.id,
-        action: "TICKET_ASSIGNED",
-        details: { ticketId: ticket.id, ticketNumber: ticket.number },
-      },
-    });
-    await notifyUser(transaction, {
-      userId: assignee.id,
-      ticketId: ticket.id,
-      title: "Ticket assigned to you",
-      body: `${ticket.number}: ${ticket.subject}`,
-      dedupeKey: assignDedupeKey(ticket.id, assignee.id),
-    });
-    if (ticket.status === "NEW") {
-      await transitionTicket(transaction, {
-        ticketId: ticket.id,
-        actorId: input.actor.id,
-        toStatus: "OPEN",
-        reason: "Assigned to a CS Executive",
-      });
-    }
-    return transaction.ticket.findUniqueOrThrow({
-      where: { id: ticket.id },
-      include: { assignment: true },
-    });
-  });
+  return assignTicketToExecutive(prisma, input);
 }
 
 export async function changeTicketStatus(
@@ -549,6 +518,18 @@ export async function listRelatedTickets(
 const ticketListInclude = {
   assignment: { include: { assignee: true } },
   mailbox: true,
+  _count: { select: { messages: true } },
+  aiInsights: {
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
+    select: { summary: true },
+  },
+  messages: {
+    where: { direction: "INBOUND" as const },
+    orderBy: { sentAt: "desc" as const },
+    take: 1,
+    select: { sentAt: true },
+  },
 } satisfies Prisma.TicketInclude;
 
 export function buildTicketListWhere(
@@ -557,7 +538,12 @@ export function buildTicketListWhere(
   cursorTicket?: { id: string; createdAt: Date } | null,
 ): Prisma.TicketWhereInput {
   const actionable = filter.actionable ?? true;
-  const view = actor.role === "CS_EXECUTIVE" ? "mine" : (filter.view ?? "all");
+  const view =
+    actor.role === "CS_EXECUTIVE"
+      ? filter.view === "unassigned"
+        ? "unassigned"
+        : "mine"
+      : (filter.view ?? "all");
   const assignmentFilter =
     view === "mine"
       ? { assignment: { assigneeId: actor.id } }
@@ -640,6 +626,7 @@ const ticketDetailInclude = {
   attachments: true,
   aiInsights: { orderBy: { createdAt: "desc" as const } },
   fileLinks: { orderBy: { createdAt: "asc" as const } },
+  client: { select: { id: true, internalName: true } },
 } satisfies Prisma.TicketInclude;
 
 export async function getTicketForUser(
@@ -655,6 +642,8 @@ export async function getTicketForUser(
     });
   });
 }
+
+export { markTicketRead, listReadCursorsForTickets } from "./read-cursor";
 
 async function assertTicketAccess(
   transaction: Prisma.TransactionClient,

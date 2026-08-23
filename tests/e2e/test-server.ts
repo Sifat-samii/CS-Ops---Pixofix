@@ -7,14 +7,14 @@ import { PGliteServer, pushMigrations } from "prisma-pglite-bridge";
 
 import { MemoryAntivirus } from "../../lib/antivirus/memory";
 import { ingestAttachment } from "../../lib/attachments/pipeline";
+import { notifyUser } from "../../lib/notifications/server/notification-service";
+import { assignDedupeKey } from "../../lib/notifications/domain/dedupe-keys";
 import { createPrismaClient } from "../../lib/prisma";
 import { MemoryObjectStore } from "../../lib/storage/memory";
-import {
-  assignTicket,
-  ingestInboundEmail,
-} from "../../lib/tickets/server/ticket-service";
+import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 import {
   E2E_ADMIN_EMPLOYEE_ID,
+  E2E_BUSY_EMPLOYEE_ID,
   E2E_EXECUTIVE_EMPLOYEE_ID,
   E2E_FORCE_CHANGE_EMPLOYEE_ID,
   E2E_PASSWORD,
@@ -59,6 +59,14 @@ await prisma.user.createMany({
       accountStatus: "ACTIVE",
       mustChangePassword: true,
     },
+    {
+      id: "e2e-busy",
+      employeeId: E2E_BUSY_EMPLOYEE_ID,
+      name: "E2E Busy Executive",
+      designation: "CS Executive",
+      role: "CS_EXECUTIVE",
+      accountStatus: "ACTIVE",
+    },
   ],
 });
 await prisma.credential.createMany({
@@ -66,9 +74,29 @@ await prisma.credential.createMany({
     { userId: "e2e-admin", passwordHash },
     { userId: "e2e-executive", passwordHash },
     { userId: "e2e-force-change", passwordHash },
+    { userId: "e2e-busy", passwordHash },
   ],
 });
 
+const workDate = new Date("2026-08-16T00:00:00.000Z");
+const presentAt = new Date("2026-08-16T00:00:00.000Z");
+await prisma.attendanceDay.create({
+  data: {
+    userId: "e2e-busy",
+    workDate,
+    status: "PRESENT",
+    source: "AUTO",
+    clockInAt: presentAt,
+  },
+});
+await prisma.availabilityInterval.create({
+  data: {
+    userId: "e2e-busy",
+    workDate,
+    status: "BUSY",
+    startedAt: presentAt,
+  },
+});
 const mailbox = await prisma.emailMailbox.create({
   data: { address: "support@pixofix.test", googleUserId: "g-e2e" },
 });
@@ -105,10 +133,23 @@ await ingestInboundEmail(prisma, {
   textBody: "The office printer is jammed.",
   sentAt: new Date("2026-08-16T00:10:00.000Z"),
 });
-await assignTicket(prisma, {
+await prisma.ticketAssignment.create({
+  data: {
+    ticketId: assigned.ticket.id,
+    assigneeId: "e2e-executive",
+    source: "ADMIN",
+  },
+});
+await prisma.ticket.update({
+  where: { id: assigned.ticket.id },
+  data: { status: "OPEN" },
+});
+await notifyUser(prisma, {
+  userId: "e2e-executive",
   ticketId: assigned.ticket.id,
-  assigneeId: "e2e-executive",
-  actor: { id: "e2e-admin", role: "ADMIN" },
+  title: "Ticket assigned to you",
+  body: `${assigned.ticket.number}: Invoice copy`,
+  dedupeKey: assignDedupeKey(assigned.ticket.id, "e2e-executive"),
 });
 await prisma.aiInsight.create({
   data: {
@@ -153,6 +194,10 @@ await prisma.client.create({
       ],
     },
   },
+});
+await prisma.ticket.update({
+  where: { id: assigned.ticket.id },
+  data: { clientId: "e2e-client-bg" },
 });
 await prisma.client.create({
   data: {

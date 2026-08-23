@@ -1,9 +1,12 @@
 import { redirect } from "next/navigation";
 
+import { AssignmentBoardView } from "../../../components/assignment-board";
 import { ComingLater } from "../../../components/coming-later";
 import { FileManagerView } from "../../../components/file-manager";
 import { MessagesWorkspace } from "../../../components/messages-workspace";
+import { ReplyTemplatesAdmin } from "../../../components/reply-templates-admin";
 import { SupportDeskView, type DeskMailboxFacet } from "../../../components/support-desk";
+import { TicketManagementView } from "../../../components/ticket-management";
 import { requiredRolesForPath } from "../../../../lib/auth/authorization";
 import { requireRole } from "../../../../lib/auth/guards";
 import { listPeople, listRail } from "../../../../lib/messages/server/message-service";
@@ -11,9 +14,12 @@ import { getPrismaClient } from "../../../../lib/prisma";
 import { mailboxPurpose } from "../../../../lib/tickets/domain/mailbox-purpose";
 import { evaluateSla } from "../../../../lib/tickets/domain/sla";
 import type { TicketStatus } from "../../../../lib/tickets/domain/status";
+import { listAssignmentBoard } from "../../../../lib/tickets/server/assignment-board";
+import { listAllReplyTemplates } from "../../../../lib/tickets/server/reply-templates";
 import { toTicketRow } from "../../../../lib/tickets/server/presenters";
 import {
   buildTicketListWhere,
+  listReadCursorsForTickets,
   listTicketsForUser,
   type TicketListView,
 } from "../../../../lib/tickets/server/ticket-service";
@@ -22,6 +28,7 @@ const TITLES: Record<string, string> = {
   "support-desk": "Support Desk",
   files: "Upload / Download",
   messages: "Messages",
+  templates: "Reply Templates",
 };
 
 const STATUSES = new Set<TicketStatus>([
@@ -29,6 +36,7 @@ const STATUSES = new Set<TicketStatus>([
   "OPEN",
   "IN_PROGRESS",
   "PENDING_CUSTOMER",
+  "ON_HOLD",
   "RESOLVED",
   "CLOSED",
 ]);
@@ -46,6 +54,7 @@ export default async function WorkspaceSectionPage({
     mailbox?: string;
     view?: string;
     work?: string;
+    layout?: string;
     cursor?: string;
     c?: string;
     m?: string;
@@ -58,17 +67,31 @@ export default async function WorkspaceSectionPage({
   const prisma = getPrismaClient();
 
   if (section === "assignment") {
-    redirect("/workspace/support-desk?view=unassigned");
+    const board = await listAssignmentBoard(prisma);
+    return (
+      <AssignmentBoardView
+        agents={board.columns.map((column) => ({
+          id: column.userId,
+          name: column.name,
+        }))}
+        board={board}
+      />
+    );
   }
   if (section === "assigned-task") {
     redirect("/workspace/support-desk?view=mine");
   }
-  if (section === "tickets") {
-    redirect("/workspace/support-desk?view=all");
-  }
 
   if (section === "files") {
     return <FileManagerView />;
+  }
+
+  if (section === "templates") {
+    const [templates, mailboxes] = await Promise.all([
+      listAllReplyTemplates(prisma),
+      prisma.emailMailbox.findMany({ select: { id: true, address: true } }),
+    ]);
+    return <ReplyTemplatesAdmin mailboxes={mailboxes} templates={templates} />;
   }
 
   if (section === "messages") {
@@ -82,6 +105,27 @@ export default async function WorkspaceSectionPage({
         people={people}
         rail={rail}
         viewer={{ id: user.id, name: user.name, employeeId: user.employeeId, role: user.role }}
+      />
+    );
+  }
+
+  if (section === "tickets") {
+    const listed = await listTicketsForUser(prisma, user, {
+      view: user.role === "CS_EXECUTIVE" ? "mine" : "all",
+      take: 50,
+    });
+    const cursors = await listReadCursorsForTickets(prisma, {
+      userId: user.id,
+      ticketIds: listed.rows.map((row) => row.id),
+    });
+    const rows = listed.rows.map((ticket) =>
+      toTicketRow(ticket, { lastReadAt: cursors.get(ticket.id) ?? null }),
+    );
+    return (
+      <TicketManagementView
+        emptyMessage="No tickets match your access."
+        nextCursor={listed.nextCursor}
+        rows={rows}
       />
     );
   }
@@ -101,6 +145,7 @@ export default async function WorkspaceSectionPage({
         ? "mine"
         : "all";
   const work = query.work !== "0";
+  const layout = query.layout === "board" ? "board" : "table";
   const status =
     query.status && STATUSES.has(query.status as TicketStatus)
       ? (query.status as TicketStatus)
@@ -128,7 +173,13 @@ export default async function WorkspaceSectionPage({
   };
 
   const listed = await listTicketsForUser(prisma, user, listFilter);
-  const rows = listed.rows.map(toTicketRow);
+  const cursors = await listReadCursorsForTickets(prisma, {
+    userId: user.id,
+    ticketIds: listed.rows.map((row) => row.id),
+  });
+  const rows = listed.rows.map((ticket) =>
+    toTicketRow(ticket, { lastReadAt: cursors.get(ticket.id) ?? null }),
+  );
   const countWhere = buildTicketListWhere(user, {
     mailboxId,
     actionable: work,
@@ -160,7 +211,9 @@ export default async function WorkspaceSectionPage({
     prisma.ticket.count({
       where: {
         ...countWhere,
-        status: { in: ["NEW", "OPEN", "IN_PROGRESS", "PENDING_CUSTOMER"] },
+        status: {
+          in: ["NEW", "OPEN", "IN_PROGRESS", "PENDING_CUSTOMER", "ON_HOLD"],
+        },
         clientDueAt: { lte: dueCutoff },
       },
     }),
@@ -217,6 +270,7 @@ export default async function WorkspaceSectionPage({
         mailbox: mailboxFacet,
         view,
         work,
+        layout,
         search: query.q,
         status: query.status,
       }}

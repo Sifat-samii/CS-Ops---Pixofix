@@ -58,6 +58,7 @@ model User {
   createdOvertime        OvertimeEntry[]    @relation("OvertimeCreator")
   reviewedOvertime       OvertimeEntry[]    @relation("OvertimeReviewer")
   ticketPresence         TicketPresence[]
+  ticketReadCursors      TicketReadCursor[]
   createdConversations   Conversation[]          @relation("ConversationCreator")
   createdConversationTemplates ConversationTemplate[] @relation("ConversationTemplateCreator")
   conversationMembers    ConversationMember[]
@@ -80,6 +81,7 @@ enum AvailabilityStatus {
 enum TicketAssignmentSource {
   AUTO
   ADMIN
+  SELF
 }
 
 enum RosterWeekStatus {
@@ -345,6 +347,7 @@ enum TicketStatus {
   OPEN
   IN_PROGRESS
   PENDING_CUSTOMER
+  ON_HOLD
   RESOLVED
   CLOSED
 }
@@ -489,6 +492,7 @@ model Ticket {
   aiInsights          AiInsight[]
   fileLinks           TicketFileLink[]
   presence            TicketPresence[]
+  readCursors         TicketReadCursor[]
 
   @@unique([mailboxId, gmailThreadId])
   @@index([status, priority])
@@ -685,6 +689,19 @@ model TicketPresence {
   user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([ticketId, userId])
+}
+
+model TicketReadCursor {
+  id         String   @id @default(cuid())
+  userId     String
+  ticketId   String
+  lastReadAt DateTime
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, ticketId])
+  @@index([ticketId])
 }
 
 enum ConversationType {

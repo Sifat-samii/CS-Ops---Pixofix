@@ -17,7 +17,6 @@ export default async function LeaveHistoryPage() {
     <LeaveHistory
       companyHolidayDates={[...calendar.companyHolidayDates]}
       rows={rows}
-      workingWeeklyHolidayDates={[...calendar.weeklyHolidayWorkingDates]}
     />
   );
 }

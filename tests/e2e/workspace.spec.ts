@@ -46,7 +46,7 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
 test("Admin sees email-created tickets and can assign one", async ({ page }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
-  await expect(page.getByText("Needs first response")).toBeVisible();
+  await expect(page.getByText("Needs first response").first()).toBeVisible();
   await expect(page.getByText("VPN access request")).toBeVisible();
   await expect(page.getByText("Invoice copy")).toBeVisible();
   await expect(page.getByText("Printer jam")).toBeVisible();

@@ -99,6 +99,7 @@ describe("role route matrix and navigation", () => {
       "/leave/balances",
       "/sop",
       "/clients",
+      "/notifications",
     ];
     const adminOnly = [
       "/workspace/assignment",
@@ -114,7 +115,6 @@ describe("role route matrix and navigation", () => {
     ];
     const executiveOnly = [
       "/workspace/assigned-task",
-      "/notifications",
       "/profile",
     ];
     const disabled = ["/leave/history"];
@@ -140,6 +140,8 @@ describe("role route matrix and navigation", () => {
     expect(adminLabels).toEqual([
       "Support Desk",
       "Messages",
+      "Assignment",
+      "Ticket Management",
       "Upload/Download",
       "Current Roster",
       "Roster History",
@@ -152,11 +154,13 @@ describe("role route matrix and navigation", () => {
       "Attendance History",
       "Analytics",
       "Clients",
+      "Notifications",
       "Notice",
     ]);
     expect(executiveLabels).toEqual([
       "Support Desk",
       "Messages",
+      "Ticket Management",
       "Upload/Download",
       "Clients",
       "Current Roster",

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { PresenceState } from "../../lib/tickets/domain/presence";
+import type { TemplateMergeContext } from "../../lib/tickets/domain/template-merge";
 import { TicketConversationSection } from "./ticket-forms";
 
 const POLL_MS = 5_000;
@@ -105,6 +106,7 @@ export function TicketConversationWithPresence({
   actionable,
   firstRespondedAt,
   initialPresence,
+  mergeContext,
   suggestedReply,
   templates,
   ticketId,
@@ -112,6 +114,7 @@ export function TicketConversationWithPresence({
   actionable: boolean;
   firstRespondedAt: Date | null;
   initialPresence: string[];
+  mergeContext?: TemplateMergeContext;
   suggestedReply: string | null;
   templates: Array<{ id: string; title: string; body: string }>;
   ticketId: string;
@@ -127,6 +130,7 @@ export function TicketConversationWithPresence({
       <TicketConversationSection
         actionable={actionable}
         firstRespondedAt={firstRespondedAt}
+        mergeContext={mergeContext}
         onDraftActivity={notifyDraftActivity}
         replyBlocked={replyBlocked}
         suggestedReply={suggestedReply}

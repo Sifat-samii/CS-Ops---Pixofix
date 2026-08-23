@@ -5,7 +5,7 @@ import { listPresentExecutives } from "../../availability/server/availability-se
 import { toTicketRow } from "./presenters";
 
 export type AssignmentCard = TicketRow & {
-  source: "AUTO" | "ADMIN" | null;
+  source: "AUTO" | "ADMIN" | "SELF" | null;
 };
 
 export type AssignmentColumn = {
@@ -72,7 +72,7 @@ export async function listAssignmentBoard(
 
 function toAssignmentCard(ticket: Parameters<typeof toTicketRow>[0] & {
   assignment?: {
-    source: "AUTO" | "ADMIN";
+    source: "AUTO" | "ADMIN" | "SELF";
     assignee?: { id: string; name: string } | null;
   } | null;
 }): AssignmentCard {

@@ -35,7 +35,6 @@ test("Admin can open Assignment while Executive is denied", async ({ page }) => 
   await page.goto("/workspace/assignment");
   await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden$/);
   await expect(page.getByRole("link", { name: "Assignment" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Unassigned" })).toHaveCount(0);
 });
 
 test("Executive Support Desk has no Assignment navigation", async ({ page }) => {

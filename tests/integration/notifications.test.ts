@@ -42,6 +42,7 @@ describe("in-app notifications", () => {
     );
     const admin = await createUser(prisma, "ADMIN");
     const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
 
     await assignTicket(prisma, {
       ticketId: ticket.id,
@@ -74,6 +75,7 @@ describe("in-app notifications", () => {
     );
     const admin = await createUser(prisma, "ADMIN");
     const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
     await assignTicket(prisma, {
       ticketId: ticket.id,
       assigneeId: executive.id,
@@ -102,6 +104,7 @@ describe("in-app notifications", () => {
     );
     const admin = await createUser(prisma, "ADMIN");
     const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
     await assignTicket(prisma, {
       ticketId: ticket.id,
       assigneeId: executive.id,
@@ -151,6 +154,17 @@ async function createUser(
       designation: role === "ADMIN" ? "Administrator" : "CS Executive",
       role,
       accountStatus: "ACTIVE",
+    },
+  });
+}
+
+async function markExecutiveBusy(prisma: PrismaClient, userId: string) {
+  await prisma.availabilityInterval.create({
+    data: {
+      userId,
+      workDate: new Date("2026-08-16T00:00:00.000Z"),
+      status: "BUSY",
+      startedAt: new Date("2026-08-16T00:00:00.000Z"),
     },
   });
 }

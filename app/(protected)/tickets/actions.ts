@@ -7,15 +7,24 @@ import { signedDownloadUrl } from "../../../lib/attachments/pipeline";
 import { getGmailAdapter } from "../../../lib/gmail/adapter-factory";
 import { getPrismaClient } from "../../../lib/prisma";
 import { getObjectStore } from "../../../lib/storage/factory";
+import type { IntakeChannel, TicketCategory } from "../../../lib/tickets/domain/category";
+import { assertHumanInitiatedClientReply } from "../../../lib/tickets/domain/outbound-policy";
+import type { TicketStatus } from "../../../lib/tickets/domain/status";
 import {
+  applyAiTriage,
   assignTicket,
   addInternalNote,
   changeTicketStatus,
   recordAgentReply,
+  takeTicket,
   updateTicketTriage,
 } from "../../../lib/tickets/server/ticket-service";
-import type { IntakeChannel, TicketCategory } from "../../../lib/tickets/domain/category";
-import type { TicketStatus } from "../../../lib/tickets/domain/status";
+import {
+  createReplyTemplate,
+  deleteReplyTemplate,
+  updateReplyTemplate,
+} from "../../../lib/tickets/server/reply-templates";
+import { canTransition } from "../../../lib/tickets/domain/status";
 
 export type TicketActionState = {
   error?: string;
@@ -65,10 +74,114 @@ export async function changeStatusAction(
       actor,
       reason: String(formData.get("reason") ?? "Updated from workspace"),
     });
-    revalidatePath("/workspace/tickets");
-    revalidatePath(`/workspace/tickets/${ticketId}`);
-    revalidatePath("/workspace/support-desk");
-    revalidatePath("/workspace/assigned-task");
+    revalidateTicketPaths(ticketId);
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function changeStatusFromBoardAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    const actor = await requireUser();
+    const ticketId = String(formData.get("ticketId") ?? "");
+    const fromStatus = String(formData.get("fromStatus") ?? "") as TicketStatus;
+    const toStatus = String(formData.get("toStatus") ?? "") as TicketStatus;
+    if (!canTransition(fromStatus, toStatus)) {
+      return {
+        error: `Ticket status cannot change from ${fromStatus} to ${toStatus}`,
+      };
+    }
+    await changeTicketStatus(getPrismaClient(), {
+      ticketId,
+      toStatus,
+      actor,
+      reason: "Updated from support desk board",
+    });
+    revalidateTicketPaths(ticketId);
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function takeTicketAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    const actor = await requireRole(["CS_EXECUTIVE"]);
+    const ticketId = String(formData.get("ticketId") ?? "");
+    await takeTicket(getPrismaClient(), { ticketId, actor });
+    revalidateTicketPaths(ticketId);
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+function revalidateTicketPaths(ticketId: string) {
+  revalidatePath("/workspace/tickets");
+  revalidatePath(`/workspace/tickets/${ticketId}`);
+  revalidatePath("/workspace/support-desk");
+  revalidatePath("/workspace/assigned-task");
+}
+
+export async function createReplyTemplateAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    await requireRole(["ADMIN"]);
+    const mailboxId = String(formData.get("mailboxId") ?? "").trim();
+    await createReplyTemplate(getPrismaClient(), {
+      title: String(formData.get("title") ?? ""),
+      body: String(formData.get("body") ?? ""),
+      mailboxId: mailboxId || null,
+      sortOrder: Number(formData.get("sortOrder") ?? 0),
+    });
+    revalidatePath("/workspace/templates");
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function updateReplyTemplateAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    await requireRole(["ADMIN"]);
+    const mailboxId = String(formData.get("mailboxId") ?? "").trim();
+    await updateReplyTemplate(getPrismaClient(), {
+      templateId: String(formData.get("templateId") ?? ""),
+      title: String(formData.get("title") ?? ""),
+      body: String(formData.get("body") ?? ""),
+      mailboxId: mailboxId || null,
+      sortOrder: Number(formData.get("sortOrder") ?? 0),
+    });
+    revalidatePath("/workspace/templates");
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function deleteReplyTemplateAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    await requireRole(["ADMIN"]);
+    await deleteReplyTemplate(
+      getPrismaClient(),
+      String(formData.get("templateId") ?? ""),
+    );
+    revalidatePath("/workspace/templates");
     return {};
   } catch (error) {
     return fail(error);
@@ -86,6 +199,7 @@ export async function replyToTicketAction(
     if (!textBody) {
       return { error: "Reply cannot be empty" };
     }
+    assertHumanInitiatedClientReply({ actorId: actor.id, ticketId });
     const prisma = getPrismaClient();
     const ticket = await prisma.ticket.findUniqueOrThrow({
       where: { id: ticketId },
@@ -94,7 +208,10 @@ export async function replyToTicketAction(
     const lastInbound = [...ticket.messages]
       .reverse()
       .find((message) => message.direction === "INBOUND");
-    const gmail = getGmailAdapter(ticket.mailboxId);
+    const gmail = getGmailAdapter({
+      id: ticket.mailbox.id,
+      address: ticket.mailbox.address,
+    });
     const sent = await gmail.sendReply({
       threadId: ticket.gmailThreadId,
       subject: ticket.subject.startsWith("Re:")
@@ -167,6 +284,27 @@ export async function updateTicketTriageAction(
       projectReference: projectReference || null,
       clientDueLabel: clientDueLabel || null,
       actionable: String(formData.get("actionable") ?? "true") === "true",
+    });
+    revalidatePath(`/workspace/tickets/${ticketId}`);
+    revalidatePath("/workspace/support-desk");
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function applyAiTriageAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    const actor = await requireUser();
+    const ticketId = String(formData.get("ticketId") ?? "");
+    const insightId = String(formData.get("insightId") ?? "");
+    await applyAiTriage(getPrismaClient(), {
+      ticketId,
+      actor,
+      insightId,
     });
     revalidatePath(`/workspace/tickets/${ticketId}`);
     revalidatePath("/workspace/support-desk");

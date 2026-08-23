@@ -229,7 +229,7 @@ export function RosterBoard({
         </div>
       </div>
 
-      <FormError message={error} />
+      <FormError message={error ?? undefined} />
 
       {selected ? (
         <PublishedBoard
@@ -429,7 +429,7 @@ function ImportCsvModal({ onClose }: { onClose: () => void }) {
       ) : preview ? (
         <div className="space-y-5">
           <ImportSheetPreview fileName={preview.fileName} rows={preview.rows} />
-          <FormError message={error} />
+          <FormError message={error ?? undefined} />
           <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
             <button
               className="ui-btn px-3 py-2"
@@ -511,7 +511,7 @@ function ImportCsvModal({ onClose }: { onClose: () => void }) {
             />
           </div>
 
-          <FormError message={previewError} />
+          <FormError message={previewError ?? undefined} />
           <div className="flex justify-end border-t border-border/60 pt-4">
             <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
               Cancel

@@ -16,11 +16,14 @@ import {
   TriageForm,
 } from "./ticket-forms";
 import { TicketConversationWithPresence } from "./ticket-presence-banner";
+import { TicketActivityPanel } from "./ticket-activity-panel";
 import { AttachmentDownloadForm } from "./attachment-download";
 import { PageHeader } from "./page-header";
 import type { IntakeChannel, TicketCategory } from "../../lib/tickets/domain/category";
 import type { TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
+import type { TicketActivityItem } from "../../lib/tickets/server/ticket-activity";
+import type { TemplateMergeContext } from "../../lib/tickets/domain/template-merge";
 
 const STATUS_TABS: Array<{ label: string; value: string }> = [
   { label: "All", value: "" },
@@ -160,11 +163,15 @@ export function AssignmentView({
 }
 
 export function TicketDetailView({
+  activity,
+  mergeContext,
   presence,
   related,
   templates,
   ticket,
 }: {
+  activity: TicketActivityItem[];
+  mergeContext: TemplateMergeContext;
   presence: string[];
   related: Array<{ id: string; number: string; subject: string }>;
   templates: Array<{ id: string; title: string; body: string }>;
@@ -210,6 +217,7 @@ export function TicketDetailView({
       suggestedReply: string | null;
     }>;
     firstRespondedAt: Date | null;
+    client?: { id: string; internalName: string } | null;
   };
 }) {
   const latestInsight = ticket.aiInsights[0];
@@ -221,6 +229,14 @@ export function TicketDetailView({
         <StatusBadge status={ticket.status} />
         <PriorityBadge priority={ticket.priority} />
         <span className="text-sm text-muted">{ticket.customerEmail}</span>
+        {ticket.client ? (
+          <Link
+            className="text-sm text-accent hover:underline"
+            href={`/clients/${ticket.client.id}`}
+          >
+            {ticket.client.internalName}
+          </Link>
+        ) : null}
       </div>
       <p className="text-sm text-muted">
         Replies send as {ticket.mailboxAddress}
@@ -253,6 +269,7 @@ export function TicketDetailView({
             actionable={ticket.actionable}
             firstRespondedAt={ticket.firstRespondedAt}
             initialPresence={presence}
+            mergeContext={mergeContext}
             suggestedReply={latestInsight?.suggestedReply ?? null}
             templates={templates}
             ticketId={ticket.id}
@@ -348,7 +365,14 @@ export function TicketDetailView({
                 />
               </div>
             )}
+            <button
+              className="ui-btn mt-3 px-2.5 py-1 text-[13px]"
+              type="button"
+            >
+              Regenerate
+            </button>
           </div>
+          <TicketActivityPanel items={activity} />
           <div className="ui-panel p-4">
             <h2 className="mb-3 text-sm font-semibold">Attachments</h2>
             {ticket.attachments.length === 0 ? (
@@ -372,20 +396,6 @@ export function TicketDetailView({
                   </li>
                 ))}
               </ul>
-            )}
-          </div>
-          <div className="ui-panel p-4">
-            <h2 className="mb-3 text-sm font-semibold">Audit</h2>
-            {ticket.statusEvents.length === 0 ? (
-              <p className="text-sm text-muted">No status history yet.</p>
-            ) : (
-              <ol className="space-y-2 text-sm">
-                {ticket.statusEvents.map((event) => (
-                  <li key={event.id}>
-                    {event.toStatus.replaceAll("_", " ")} · {event.reason}
-                  </li>
-                ))}
-              </ol>
             )}
           </div>
         </div>

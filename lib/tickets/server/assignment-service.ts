@@ -41,7 +41,7 @@ export async function createTicketAssignment(
     ticketId: string;
     assigneeId: string;
     actorId: string;
-    source: "AUTO" | "ADMIN";
+    source: "AUTO" | "ADMIN" | "SELF";
   },
 ) {
   const ticket = await db.ticket.findUniqueOrThrow({
@@ -76,6 +76,10 @@ export async function createTicketAssignment(
     if (open?.status !== "BUSY" && open?.status !== "ON_BREAK") {
       throw new Error(ASSIGNMENT_ERRORS.NOT_ASSIGNABLE);
     }
+  }
+
+  if (input.source === "SELF" && input.assigneeId !== input.actorId) {
+    throw new Error(ASSIGNMENT_ERRORS.NOT_EXECUTIVE);
   }
 
   await db.ticketAssignment.create({
