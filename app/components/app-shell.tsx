@@ -44,6 +44,7 @@ import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
 import { ClientTimeZones } from "./client-time-zones";
 import { MessagesUnreadBadge } from "./messages-unread-badge";
+import { NotificationsBell } from "./notifications-bell";
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/workspace/support-desk": LayoutDashboard,
@@ -73,6 +74,7 @@ export function AppShell({
   children,
   clockMenu,
   messagesUnreadCount = 0,
+  notificationsUnreadCount = 0,
   timeZones,
   timeZonesError,
   user,
@@ -81,6 +83,7 @@ export function AppShell({
   children: ReactNode;
   clockMenu: ClockMenuState;
   messagesUnreadCount?: number;
+  notificationsUnreadCount?: number;
   timeZones: ClientTimeZoneSource[];
   timeZonesError?: string;
   user: AuthenticatedUser;
@@ -150,9 +153,7 @@ export function AppShell({
           <button aria-label="Search" className="ui-icon-btn" type="button">
             <Search aria-hidden size={15} />
           </button>
-          <button aria-label="Notifications" className="ui-icon-btn" type="button">
-            <Bell aria-hidden size={15} />
-          </button>
+          <NotificationsBell count={notificationsUnreadCount} />
           <ClientTimeZones clients={timeZones} error={timeZonesError} />
           <div className="relative shrink-0 overflow-visible">
             <HeaderIdentity

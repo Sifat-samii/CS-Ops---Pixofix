@@ -28,7 +28,7 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
   "/clients": BOTH_ROLES,
   "/clients/new": ["ADMIN"],
   "/notice": ["ADMIN"],
-  "/notifications": ["CS_EXECUTIVE"],
+  "/notifications": BOTH_ROLES,
   "/profile": ["CS_EXECUTIVE"],
   "/sop": BOTH_ROLES,
 };
@@ -92,6 +92,7 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
       },
       { href: "/analytics", label: "Analytics" },
       { href: "/clients", label: "Clients" },
+      { href: "/notifications", label: "Notifications" },
       { href: "/notice", label: "Notice" },
     ],
   },

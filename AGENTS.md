@@ -43,7 +43,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/workspace/tickets` | both | Redirects to `/workspace/support-desk?view=all` |
 | `/workspace/tickets/[ticketId]` | both | Ticket detail (thread, reply send, internal note, triage, assets, templates) |
 | `/workspace/files` | both | Local-only upload/download preview |
-| `/workspace/messages` | both | Internal Messages. Channels and 1:1 DMs. Unread badge on nav. Post-login remains Support Desk. Header bell stays unwired. |
+| `/workspace/messages` | both | Internal Messages. Channels and 1:1 DMs. Unread badge on nav. Post-login remains Support Desk. |
 | `/workspace/assignment` | ADMIN | Redirects to `/workspace/support-desk?view=unassigned` |
 | `/workspace/assigned-task` | CS_EXECUTIVE | Redirects to `/workspace/support-desk?view=mine` |
 | `/roster` | both | Redirects to `/roster/current` |
@@ -62,7 +62,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/clients/new` | ADMIN | Create an account |
 | `/clients/[clientId]` | both | Account card (contacts, notes, timezone). Admin can edit. |
 | `/analytics`, `/notice` | ADMIN | Coming-later placeholders |
-| `/notifications` | CS_EXECUTIVE | Coming-later placeholder |
+| `/notifications` | both | In-app notification list (assignments, customer replies, SLA breaches). Header bell polls unread count every 10s. |
 | `/profile` | CS_EXECUTIVE | Read-only own profile (same layout as Team member profile; no directory, no edit, no other people) |
 | `/api/auth/[...nextauth]` | Auth.js | Credentials provider |
 | `/api/webhooks/gmail` | Pub/Sub | OIDC-validated ingest |
@@ -74,7 +74,7 @@ Unknown or forbidden protected paths redirect to `/workspace/support-desk?notice
 
 - **Auth**: `auth.ts` → `lib/auth/credentials.ts` → `lib/auth/sessions.ts` (`UserSession`) → `lib/prisma.ts` (`APP_DATABASE_URL`)
 - **Route guard**: `proxy.ts` matcher → `userCanAccessPath`
-- **Shell chrome**: `app/components/app-shell.tsx` — header identity chip shows initials avatar, `name`, `designation`, and `employeeId` (not `AppRole`; no uploaded photo yet). CS executives click the chip for **Present** / **Sign off**. Left of that chip, **Time zones** opens a live client-clock popover (`app/components/client-time-zones.tsx`, `lib/clients/domain/time-zones.ts`). Sidebar footer is an account chip (avatar, name, chevron) that opens SOP, dark/light appearance, and Sign out. Shared page title: `app/components/page-header.tsx`
+- **Shell chrome**: `app/components/app-shell.tsx` — header identity chip shows initials avatar, `name`, `designation`, and `employeeId` (not `AppRole`; no uploaded photo yet). CS executives click the chip for **Present** / **Sign off**. Left of that chip, **Time zones** opens a live client-clock popover (`app/components/client-time-zones.tsx`, `lib/clients/domain/time-zones.ts`). Header **bell** opens `/notifications` and shows unread count (`NotificationsBell`, 10s poll of `/api/notifications/unread-count`). Sidebar footer is an account chip (avatar, name, chevron) that opens SOP, dark/light appearance, and Sign out. Shared page title: `app/components/page-header.tsx`
 - **Ticket domain**: `lib/tickets/domain/status.ts` (`NEW`, `OPEN`, `IN_PROGRESS`, `PENDING_CUSTOMER`, `RESOLVED`, `CLOSED`); classify/extract in `lib/tickets/domain/classify.ts` and extract helpers. Ticket kind is `category` + `intakeChannel`. A ticket is one Gmail thread `(mailboxId, gmailThreadId)`.
 - **Ticket APIs**: `lib/tickets/server/ticket-service.ts`, `app/(protected)/tickets/actions.ts`. Support Desk: `app/components/support-desk.tsx`.
 - **Team**: `lib/team/domain`, `lib/team/server/team-service.ts`, `lib/team/server/presenters.ts`, `app/(protected)/team/actions.ts`, `app/components/team-profile.tsx`. Member-profile optional fields and unavailable performance metrics still render blank (`displayBlank`); directory email already uses `Not set`. View polish is approved in [2026-08-17-team-profile-view-polish-design.md](docs/superpowers/specs/2026-08-17-team-profile-view-polish-design.md) and is not shipped. CS Executive `/profile` reuses `TeamProfileView` for the signed-in person only (`canManage={false}`).
@@ -102,10 +102,11 @@ The compose template uses database name `pixofix_cs_ops` and separate app/worker
 - Queues are in-process (`lib/jobs/queue.ts`). Redis is composed and `REDIS_URL` is passed in prod, but BullMQ is not wired.
 - `getGmailAdapter(mailboxId)` still returns `FakeGmailAdapter`. Dual-mailbox OAuth/watch is later. Worker does not call `renewWatch`.
 - Ticket presence banners are not shipped yet (`TicketPresence` exists in schema).
+- **Human-only client email:** Outbound to customers only via explicit **Send reply** on ticket detail; no auto-ack or worker-sent mail. See `docs/superpowers/specs/2026-08-23-human-only-client-email-policy.md`. First-response panel inserts AI/template text into draft only.
 - Object store and antivirus factories are in-memory, not MinIO/ClamAV.
 - No RLS policies yet (`withDatabaseIdentity()` is prepared only).
 - Upload/Download Manager is frontend-only.
-- Analytics, notice, notifications, and SOP remain unrelated coming-later shells.
+- Analytics, notice, and SOP remain unrelated coming-later shells.
 - Team profile view polish is approved and not shipped.
 - Leave History (`/leave/history`) is disabled for now: hidden from nested Leave nav and denied for both roles.
 - Internal Messages isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.

@@ -18,6 +18,10 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
 
   await page.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
   await expect(page.getByText("Please send the latest invoice.")).toBeVisible();
+  await expect(page.getByText("First response needed")).toBeVisible();
+  await expect(
+    page.getByText("Nothing is sent automatically."),
+  ).toBeVisible();
   await expect(page.getByRole("main").getByRole("link", { name: "BG" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Regenerate" })).toBeVisible();
   await expect(
@@ -42,6 +46,7 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
 test("Admin sees email-created tickets and can assign one", async ({ page }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByText("Needs first response")).toBeVisible();
   await expect(page.getByText("VPN access request")).toBeVisible();
   await expect(page.getByText("Invoice copy")).toBeVisible();
   await expect(page.getByText("Printer jam")).toBeVisible();
@@ -355,6 +360,27 @@ test("Admin header identity is not a clock control", async ({ page }) => {
     }),
   ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Present" })).toHaveCount(0);
+});
+
+test("Executive sees notification bell and list after seed assignment", async ({
+  page,
+}) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await expect(
+    page.getByRole("link", { name: /Notifications, \d+ unread/ }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: /Notifications/ }).first().click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await expect(page.getByText(/Ticket assigned to you/i)).toBeVisible();
+  await expect(page.getByText(/Invoice copy/)).toBeVisible();
+});
+
+test("Admin can open notifications", async ({ page }) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.goto("/notifications");
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
 });
 
 async function signIn(

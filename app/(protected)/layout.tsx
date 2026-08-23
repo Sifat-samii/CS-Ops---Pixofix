@@ -9,6 +9,7 @@ import { getClockMenuState } from "../../lib/attendance/server/attendance-servic
 import type { ClientTimeZoneSource } from "../../lib/clients/domain/time-zones";
 import { listClientTimeZones } from "../../lib/clients/server/client-service";
 import { unreadCount } from "../../lib/messages/server/message-service";
+import { unreadNotificationCount } from "../../lib/notifications/server/notification-service";
 import { listPresenceStatuses } from "../../lib/presence/server/presence-service";
 
 export default async function ProtectedLayout({
@@ -36,12 +37,19 @@ export default async function ProtectedLayout({
   } catch {
     messagesUnreadCount = 0;
   }
+  let notificationsUnreadCount = 0;
+  try {
+    notificationsUnreadCount = await unreadNotificationCount(prisma, user.id);
+  } catch {
+    notificationsUnreadCount = 0;
+  }
   return (
     <PresenceProvider initialStatuses={initialPresence}>
       <AppShell
         availabilityStatus={openAvailability?.status ?? null}
         clockMenu={clockMenu}
         messagesUnreadCount={messagesUnreadCount}
+        notificationsUnreadCount={notificationsUnreadCount}
         timeZones={timeZones}
         timeZonesError={timeZonesError}
         user={user}
