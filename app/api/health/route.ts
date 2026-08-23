@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { watchExpiryAgeHours } from "../../../lib/gmail/watch";
+import { readWorkerHeartbeat } from "../../../lib/health/worker-heartbeat";
+import { isBullMQEnabled } from "../../../lib/jobs/queue";
 import { getPrismaClient } from "../../../lib/prisma";
 
 export async function GET() {
@@ -8,12 +10,20 @@ export async function GET() {
     app: "ok",
     database: "unknown",
     ai: "degraded",
+    queues: { bullmqEnabled: isBullMQEnabled() },
+    workerLastTickAt: null as string | null,
     gmail: [] as Array<{
       address: string;
       watchExpiry: string | null;
       watchAgeHours: number | null;
     }>,
   };
+
+  try {
+    checks.workerLastTickAt = await readWorkerHeartbeat(getPrismaClient());
+  } catch {
+    checks.workerLastTickAt = null;
+  }
 
   try {
     await getPrismaClient().$queryRaw`SELECT 1`;

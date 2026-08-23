@@ -1,5 +1,6 @@
 import { registerJobHandlers, processQueuedEmailEvents } from "./lib/jobs/processors";
 import { maintainGmailMailboxes } from "./lib/gmail/maintain";
+import { recordWorkerHeartbeat } from "./lib/health/worker-heartbeat";
 import { getPrismaClient } from "./lib/prisma";
 import { processSlaBreaches } from "./lib/tickets/server/sla-worker";
 
@@ -38,6 +39,12 @@ async function tick() {
     } catch {
       process.stderr.write("worker_gmail_maintain_failed\n");
     }
+  }
+
+  try {
+    await recordWorkerHeartbeat(getPrismaClient(), new Date(now));
+  } catch {
+    process.stderr.write("worker_heartbeat_failed\n");
   }
 }
 
