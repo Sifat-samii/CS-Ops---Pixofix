@@ -27,7 +27,6 @@ export function MarkNotificationReadButton({
       <PendingButton
         className="ui-btn-secondary text-xs"
         pendingLabel="Saving…"
-        type="submit"
       >
         Mark read
       </PendingButton>

@@ -59,7 +59,6 @@ function useTicketPresence(ticketId: string, initialLines: string[]) {
 
   useEffect(() => {
     void postTicketPresence(ticketId, "VIEWING");
-    void sync();
     const timer = window.setInterval(() => {
       void sync();
     }, POLL_MS);
