@@ -10,6 +10,7 @@ import { TicketManagementView } from "../../../components/ticket-management";
 import { requiredRolesForPath } from "../../../../lib/auth/authorization";
 import { requireRole } from "../../../../lib/auth/guards";
 import { listPeople, listRail } from "../../../../lib/messages/server/message-service";
+import { listActiveNotices } from "../../../../lib/notices/server/notice-service";
 import { getPrismaClient } from "../../../../lib/prisma";
 import { mailboxPurpose } from "../../../../lib/tickets/domain/mailbox-purpose";
 import { evaluateSla } from "../../../../lib/tickets/domain/sla";
@@ -151,9 +152,10 @@ export default async function WorkspaceSectionPage({
       ? (query.status as TicketStatus)
       : undefined;
 
-  const mailboxes = await prisma.emailMailbox.findMany({
-    select: { id: true, address: true },
-  });
+  const [mailboxes, activeNotices] = await Promise.all([
+    prisma.emailMailbox.findMany({ select: { id: true, address: true } }),
+    listActiveNotices(prisma, { actor: user }),
+  ]);
   const mailboxId =
     mailboxFacet === "all"
       ? undefined
@@ -266,6 +268,9 @@ export default async function WorkspaceSectionPage({
         breached,
         dueSoon,
       }}
+      pinnedNotices={activeNotices
+        .filter((notice) => notice.pinned)
+        .map((notice) => ({ id: notice.id, title: notice.title, body: notice.body }))}
       query={{
         mailbox: mailboxFacet,
         view,

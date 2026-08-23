@@ -72,6 +72,7 @@ model User {
   weeklyHolidayWorkingDays WeeklyHolidayWorkingDay[] @relation("WeeklyHolidayWorkingDayCreator")
   handoversFrom          TicketHandover[] @relation("HandoverFrom")
   handoversTo            TicketHandover[] @relation("HandoverTo")
+  createdNotices         Notice[] @relation("NoticeCreator")
 }
 
 enum AvailabilityStatus {
@@ -631,6 +632,20 @@ model Notification {
   ticket    Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
+}
+
+model Notice {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  pinned      Boolean  @default(false)
+  expiresAt   DateTime?
+  createdById String
+  createdAt   DateTime @default(now())
+  createdBy   User     @relation("NoticeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([pinned, createdAt])
+  @@index([expiresAt])
 }
 
 model Attachment {

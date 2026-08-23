@@ -40,6 +40,7 @@ const STATUS_TABS: Array<{ label: string; value: string }> = [
 export function SupportDeskView({
   agents,
   counts,
+  pinnedNotices,
   query,
   role,
   rows,
@@ -57,6 +58,7 @@ export function SupportDeskView({
     breached: number;
     dueSoon: number;
   };
+  pinnedNotices: Array<{ id: string; title: string; body: string }>;
   query: DeskQuery;
   role: AppRole;
   rows: TicketRow[];
@@ -71,6 +73,16 @@ export function SupportDeskView({
         subtitle="Triage, assign, and work email as tickets"
         title="Support Desk"
       />
+      {pinnedNotices.length > 0 ? (
+        <div className="mb-4 space-y-2" aria-label="Pinned notices">
+          {pinnedNotices.map((notice) => (
+            <aside className="rounded-lg border border-accent/30 bg-accent/10 px-4 py-3" key={notice.id}>
+              <h2 className="text-sm font-semibold text-accent">{notice.title}</h2>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-text-primary">{notice.body}</p>
+            </aside>
+          ))}
+        </div>
+      ) : null}
       <div className="mb-3 flex flex-wrap gap-1">
         <FacetLink current={query} facet="all" label="All mailboxes" />
         <FacetLink current={query} facet="client" label="Client mail" />
