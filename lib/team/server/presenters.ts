@@ -4,26 +4,26 @@ export function displayContact(value: string | null): string {
   return value && value.trim() !== "" ? value : "Not set";
 }
 
-export function displayBlank(value: string | null | undefined): string {
-  return value && value.trim() !== "" ? value : "";
-}
-
 export function displayJoiningDate(value: Date | null): string {
   if (!value) {
-    return "";
+    return "Not set";
   }
   return value.toISOString().slice(0, 10);
 }
 
 export function displayJoinedLabel(value: Date | null): string {
   if (!value) {
-    return "";
+    return "Not set";
   }
   return `Joined ${value.toLocaleDateString("en-GB", {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
   })}`;
+}
+
+export function displayUnavailableMetric(): string {
+  return "Not available yet";
 }
 
 export function personInitials(name: string): string {

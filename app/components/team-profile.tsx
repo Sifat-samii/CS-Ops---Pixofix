@@ -15,10 +15,11 @@ import { splitPersonName } from "../../lib/team/domain/contact";
 import type { TeamMemberRecord } from "../../lib/team/server/team-service";
 import {
   avatarColor,
-  displayBlank,
+  displayContact,
   displayJoinedLabel,
   displayJoiningDate,
   displayRole,
+  displayUnavailableMetric,
   permissionsForRole,
   personInitials,
 } from "../../lib/team/server/presenters";
@@ -52,7 +53,7 @@ export function TeamProfileView({
               </Link>
               {editing ? null : (
                 <button
-                  className="ui-btn px-3 py-2"
+                  className="ui-btn ui-btn-primary px-3 py-2"
                   onClick={() => setEditing(true)}
                   type="button"
                 >
@@ -66,7 +67,7 @@ export function TeamProfileView({
         kicker={canManage ? "Team" : "My work"}
         subtitle={
           canManage
-            ? "Personal information. Blank fields can be filled in later."
+            ? "Personal information. Missing values can be filled in later."
             : "Your personal information."
         }
         title="Profile"
@@ -96,9 +97,9 @@ export function TeamProfileView({
             <h2 className="mb-4 text-xs font-semibold tracking-[0.12em] text-muted uppercase">
               Contact
             </h2>
-            <ContactRow icon={Mail} value={displayBlank(member.email)} />
-            <ContactRow icon={Phone} value={displayBlank(member.phone)} />
-            <ContactRow icon={MapPin} value={displayBlank(member.location)} />
+            <ContactRow icon={Mail} value={displayContact(member.email)} />
+            <ContactRow icon={Phone} value={displayContact(member.phone)} />
+            <ContactRow icon={MapPin} value={displayContact(member.location)} />
             <ContactRow
               icon={Calendar}
               value={displayJoinedLabel(member.joiningDate)}
@@ -126,19 +127,19 @@ export function TeamProfileView({
             {editing && canManage ? (
               <ProfileForm member={member} onCancel={() => setEditing(false)} />
             ) : (
-              <dl className="grid gap-5 sm:grid-cols-2">
+              <dl className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
                 <Field label="First Name" value={names.firstName} />
                 <Field label="Last Name" value={names.lastName} />
                 <Field label="Employee ID" mono value={member.employeeId} />
                 <Field label="Designation" value={member.designation} />
-                <Field label="Department" value={displayBlank(member.department)} />
+                <Field label="Department" value={displayContact(member.department)} />
                 <Field label="Role" value={displayRole(member.role)} />
-                <Field label="Team" value={displayBlank(member.teamLabel)} />
+                <Field label="Team" value={displayContact(member.teamLabel)} />
                 <Field
                   label="Direct Manager"
-                  value={displayBlank(member.managerName)}
+                  value={displayContact(member.managerName)}
                 />
-                <Field label="Time Zone" value={displayBlank(member.timeZone)} />
+                <Field label="Time Zone" value={displayContact(member.timeZone)} />
                 <Field
                   label="Joining date"
                   value={displayJoiningDate(member.joiningDate)}
@@ -154,9 +155,9 @@ export function TeamProfileView({
                 label="Tickets Resolved"
                 value={String(ticketsResolved)}
               />
-              <StatCard label="Avg Handle Time" value="" />
-              <StatCard label="CSAT Score" value="" />
-              <StatCard label="SLA Compliance" value="" />
+              <StatCard label="Avg Handle Time" value={displayUnavailableMetric()} />
+              <StatCard label="CSAT Score" value={displayUnavailableMetric()} />
+              <StatCard label="SLA Compliance" value={displayUnavailableMetric()} />
             </div>
           </div>
         </div>
@@ -314,7 +315,7 @@ function Field({
         {label}
       </dt>
       <dd
-        className={`mt-1 min-h-5 text-sm ${mono ? "font-mono text-accent" : ""}`}
+        className={`mt-0.5 min-h-5 text-sm ${mono ? "font-mono" : ""} ${value === "Not set" ? "text-muted" : ""}`}
       >
         {value}
       </dd>
@@ -330,9 +331,9 @@ function ContactRow({
   value: string;
 }) {
   return (
-    <div className="mb-3 flex items-center gap-2.5 text-sm text-muted last:mb-0">
+    <div className="mb-3 flex items-center gap-2.5 text-sm last:mb-0">
       <Icon aria-hidden className="shrink-0 text-muted/70" size={14} />
-      <span className="min-h-5 min-w-0 truncate">{value}</span>
+      <span className={`min-h-5 min-w-0 truncate ${value === "Not set" ? "text-muted" : ""}`}>{value}</span>
     </div>
   );
 }
@@ -340,7 +341,7 @@ function ContactRow({
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl bg-white/[0.035] p-4">
-      <p className="min-h-7 text-xl font-bold">{value}</p>
+      <p className={`min-h-7 ${value === "Not available yet" ? "text-sm font-medium text-muted" : "text-xl font-bold"}`}>{value}</p>
       <p className="mt-1 text-xs text-muted">{label}</p>
     </div>
   );

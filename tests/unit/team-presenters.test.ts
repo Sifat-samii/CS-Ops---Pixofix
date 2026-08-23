@@ -3,22 +3,24 @@ import { describe, expect, it } from "vitest";
 import {
   displayAccountStatus,
   displayActiveSessions,
-  displayBlank,
+  displayContact,
   displayJoinedLabel,
   displayJoiningDate,
   displayLastActive,
   displayPasswordChanged,
+  displayUnavailableMetric,
   permissionsForRole,
   personInitials,
 } from "../../lib/team/server/presenters";
 
 describe("team profile presenters", () => {
-  it("leaves missing profile values blank instead of Not set", () => {
-    expect(displayBlank(null)).toBe("");
-    expect(displayBlank("  ")).toBe("");
-    expect(displayBlank("Dhaka")).toBe("Dhaka");
-    expect(displayJoiningDate(null)).toBe("");
-    expect(displayJoinedLabel(null)).toBe("");
+  it("labels missing optional profile values without inventing data", () => {
+    expect(displayContact(null)).toBe("Not set");
+    expect(displayContact("  ")).toBe("Not set");
+    expect(displayContact("Dhaka")).toBe("Dhaka");
+    expect(displayJoiningDate(null)).toBe("Not set");
+    expect(displayJoinedLabel(null)).toBe("Not set");
+    expect(displayUnavailableMetric()).toBe("Not available yet");
   });
 
   it("formats a joining date for the contact card", () => {
