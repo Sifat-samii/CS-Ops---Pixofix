@@ -16,6 +16,7 @@ const BOTH_ROLES: readonly AppRole[] = ["ADMIN", "CS_EXECUTIVE"];
 const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
   "/workspace/support-desk": BOTH_ROLES,
   "/workspace/messages": BOTH_ROLES,
+  "/workspace/handover": BOTH_ROLES,
   "/workspace/tickets": BOTH_ROLES,
   "/workspace/files": BOTH_ROLES,
   "/workspace/templates": ["ADMIN"],
@@ -38,6 +39,7 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
 const ADMIN_WORKSPACE: NavigationItem[] = [
   { href: "/workspace/support-desk", label: "Support Desk" },
   { href: "/workspace/messages", label: "Messages" },
+  { href: "/workspace/handover", label: "Handover" },
   { href: "/workspace/assignment", label: "Assignment" },
   { href: "/workspace/tickets", label: "Ticket Management" },
   { href: "/workspace/files", label: "Upload/Download" },
@@ -46,6 +48,7 @@ const ADMIN_WORKSPACE: NavigationItem[] = [
 const EXECUTIVE_WORKSPACE: NavigationItem[] = [
   { href: "/workspace/support-desk", label: "Support Desk" },
   { href: "/workspace/messages", label: "Messages" },
+  { href: "/workspace/handover", label: "Handover" },
   { href: "/workspace/tickets", label: "Ticket Management" },
   { href: "/workspace/files", label: "Upload/Download" },
   { href: "/clients", label: "Clients" },

@@ -89,6 +89,7 @@ describe("role route matrix and navigation", () => {
     const shared = [
       "/workspace/support-desk",
       "/workspace/messages",
+      "/workspace/handover",
       "/workspace/tickets",
       "/workspace/files",
       "/roster",
@@ -141,6 +142,7 @@ describe("role route matrix and navigation", () => {
     expect(adminLabels).toEqual([
       "Support Desk",
       "Messages",
+      "Handover",
       "Assignment",
       "Ticket Management",
       "Upload/Download",
@@ -162,6 +164,7 @@ describe("role route matrix and navigation", () => {
     expect(executiveLabels).toEqual([
       "Support Desk",
       "Messages",
+      "Handover",
       "Ticket Management",
       "Upload/Download",
       "Clients",

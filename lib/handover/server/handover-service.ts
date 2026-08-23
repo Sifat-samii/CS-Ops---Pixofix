@@ -81,10 +81,56 @@ export async function listHandoverEligibleTickets(
       actionable: true,
       status: { not: "CLOSED" },
       assignment: { assigneeId: userId },
+      handoverItems: { none: { handover: { status: "PENDING" } } },
     },
     orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
   });
   return tickets.filter(isOpenAssignedWork);
+}
+
+const handoverListInclude = {
+  fromUser: { select: { id: true, name: true, employeeId: true } },
+  toUser: { select: { id: true, name: true, employeeId: true } },
+  shift: { select: { name: true } },
+  items: {
+    include: {
+      ticket: {
+        select: {
+          id: true,
+          number: true,
+          subject: true,
+          status: true,
+          priority: true,
+          clientDueAt: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.TicketHandoverInclude;
+
+export async function listHandoversForWorkspace(
+  prisma: PrismaClient,
+  input: { actor: HandoverActor; now?: Date },
+) {
+  const where: Prisma.TicketHandoverWhereInput =
+    input.actor.role === "ADMIN"
+      ? {
+          workDate: calendarDateInTimeZone(input.now ?? new Date()),
+          status: { in: ["PENDING", "ACCEPTED", "DECLINED"] },
+        }
+      : {
+          OR: [
+            { fromUserId: input.actor.id },
+            { toUserId: input.actor.id },
+          ],
+        };
+
+  return prisma.ticketHandover.findMany({
+    where,
+    include: handoverListInclude,
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
 }
 
 export function blocksSignOff(input: {

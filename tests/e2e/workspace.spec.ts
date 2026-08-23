@@ -105,9 +105,11 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await page.goto("/roster");
   await expect(page.getByRole("heading", { name: "Current Roster" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start this week" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reset" })).toBeVisible();
-  await page.getByRole("button", { name: "Start this week" }).click();
+  const startThisWeek = page.getByRole("button", { name: "Start this week" });
+  if (await startThisWeek.isVisible()) {
+    await startThisWeek.click();
+  }
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(page.getByText("Now", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Next week" })).toBeVisible();

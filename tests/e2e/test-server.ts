@@ -7,9 +7,19 @@ import { PGliteServer, pushMigrations } from "prisma-pglite-bridge";
 
 import { MemoryAntivirus } from "../../lib/antivirus/memory";
 import { ingestAttachment } from "../../lib/attachments/pipeline";
+import {
+  addUtcDays,
+  calendarDateInTimeZone,
+  clockTimeInTimeZone,
+  isoWeekFromDate,
+  weekBoundsContaining,
+} from "../../lib/hr/calendar";
 import { notifyUser } from "../../lib/notifications/server/notification-service";
 import { assignDedupeKey } from "../../lib/notifications/domain/dedupe-keys";
 import { createPrismaClient } from "../../lib/prisma";
+import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
+import { isShiftRunningAt } from "../../lib/roster/domain/shift-clock";
+import { ensureDefaultShifts } from "../../lib/roster/server/roster-service";
 import { MemoryObjectStore } from "../../lib/storage/memory";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 import {
@@ -17,6 +27,8 @@ import {
   E2E_BUSY_EMPLOYEE_ID,
   E2E_EXECUTIVE_EMPLOYEE_ID,
   E2E_FORCE_CHANGE_EMPLOYEE_ID,
+  E2E_HANDOVER_INCOMING_EMPLOYEE_ID,
+  E2E_HANDOVER_OUTGOING_EMPLOYEE_ID,
   E2E_PASSWORD,
 } from "./test-credentials";
 
@@ -67,6 +79,22 @@ await prisma.user.createMany({
       role: "CS_EXECUTIVE",
       accountStatus: "ACTIVE",
     },
+    {
+      id: "e2e-handover-outgoing",
+      employeeId: E2E_HANDOVER_OUTGOING_EMPLOYEE_ID,
+      name: "E2E Outgoing Executive",
+      designation: "CS Executive",
+      role: "CS_EXECUTIVE",
+      accountStatus: "ACTIVE",
+    },
+    {
+      id: "e2e-handover-incoming",
+      employeeId: E2E_HANDOVER_INCOMING_EMPLOYEE_ID,
+      name: "E2E Incoming Executive",
+      designation: "CS Executive",
+      role: "CS_EXECUTIVE",
+      accountStatus: "ACTIVE",
+    },
   ],
 });
 await prisma.credential.createMany({
@@ -75,6 +103,8 @@ await prisma.credential.createMany({
     { userId: "e2e-executive", passwordHash },
     { userId: "e2e-force-change", passwordHash },
     { userId: "e2e-busy", passwordHash },
+    { userId: "e2e-handover-outgoing", passwordHash },
+    { userId: "e2e-handover-incoming", passwordHash },
   ],
 });
 
@@ -143,6 +173,81 @@ await prisma.ticketAssignment.create({
 await prisma.ticket.update({
   where: { id: assigned.ticket.id },
   data: { status: "OPEN" },
+});
+const handoverTicket = await ingestInboundEmail(prisma, {
+  mailboxId: mailbox.id,
+  gmailThreadId: "th-handover",
+  gmailMessageId: "m-handover",
+  subject: "Handover acceptance test",
+  customerEmail: "handover@example.com",
+  fromAddress: "handover@example.com",
+  toAddresses: ["support@pixofix.test"],
+  textBody: "This ticket must move only after acknowledgment.",
+  sentAt: new Date(),
+});
+await prisma.ticketAssignment.create({
+  data: {
+    ticketId: handoverTicket.ticket.id,
+    assigneeId: "e2e-handover-outgoing",
+    source: "ADMIN",
+  },
+});
+await prisma.ticket.update({
+  where: { id: handoverTicket.ticket.id },
+  data: { status: "OPEN" },
+});
+
+const handoverNow = new Date();
+const handoverToday = calendarDateInTimeZone(handoverNow);
+const handoverClock = clockTimeInTimeZone(handoverNow);
+const currentShiftIndex = BASE_SHIFTS.findIndex((shift) =>
+  isShiftRunningAt(shift.startTime, shift.endTime, handoverClock),
+);
+if (currentShiftIndex < 0) throw new Error("No E2E current shift found.");
+const currentShift = BASE_SHIFTS[currentShiftIndex];
+const incomingShift = BASE_SHIFTS[(currentShiftIndex + 1) % BASE_SHIFTS.length];
+const afterMidnightDuringNight =
+  currentShift.startTime > currentShift.endTime && handoverClock < currentShift.endTime;
+const incomingWorkDate =
+  !afterMidnightDuringNight && incomingShift.startTime < currentShift.startTime
+    ? addUtcDays(handoverToday, 1)
+    : handoverToday;
+const incomingWeekBounds = weekBoundsContaining(incomingWorkDate);
+const incomingIsoWeek = isoWeekFromDate(incomingWorkDate);
+await ensureDefaultShifts(prisma);
+const incomingWeek = await prisma.rosterWeek.create({
+  data: {
+    ...incomingWeekBounds,
+    ...incomingIsoWeek,
+    status: "PUBLISHED",
+    createdById: "e2e-admin",
+    publishedAt: handoverNow,
+  },
+});
+await prisma.rosterSlot.create({
+  data: {
+    rosterWeekId: incomingWeek.id,
+    userId: "e2e-handover-incoming",
+    shiftId: incomingShift.id,
+    workDate: incomingWorkDate,
+  },
+});
+await prisma.attendanceDay.create({
+  data: {
+    userId: "e2e-handover-outgoing",
+    workDate: handoverToday,
+    status: "PRESENT",
+    source: "AUTO",
+    clockInAt: handoverNow,
+  },
+});
+await prisma.availabilityInterval.create({
+  data: {
+    userId: "e2e-handover-outgoing",
+    workDate: handoverToday,
+    status: "BUSY",
+    startedAt: handoverNow,
+  },
 });
 await notifyUser(prisma, {
   userId: "e2e-executive",
