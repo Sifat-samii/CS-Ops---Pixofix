@@ -109,6 +109,29 @@ await prisma.credential.createMany({
   ],
 });
 
+await prisma.leaveRequest.createMany({
+  data: [
+    {
+      id: "e2e-leave-history-own",
+      userId: "e2e-executive",
+      leaveType: "CASUAL",
+      startDate: new Date("2026-08-01T00:00:00.000Z"),
+      endDate: new Date("2026-08-01T00:00:00.000Z"),
+      reason: "Historical own request",
+      status: "REJECTED",
+    },
+    {
+      id: "e2e-leave-history-other",
+      userId: "e2e-force-change",
+      leaveType: "SICK",
+      startDate: new Date("2026-08-02T00:00:00.000Z"),
+      endDate: new Date("2026-08-02T00:00:00.000Z"),
+      reason: "Historical other request",
+      status: "REJECTED",
+    },
+  ],
+});
+
 const workDate = new Date("2026-08-16T00:00:00.000Z");
 const presentAt = new Date("2026-08-16T00:00:00.000Z");
 await prisma.attendanceDay.create({

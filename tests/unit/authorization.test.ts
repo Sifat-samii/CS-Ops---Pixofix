@@ -63,8 +63,8 @@ describe("role route matrix and navigation", () => {
       "CS_EXECUTIVE",
     ]);
     expect(requiredRolesForPath("/roster/overtime")).toEqual(["ADMIN"]);
-    expect(userCanAccessPath("ADMIN", "/leave/history")).toBe(false);
-    expect(userCanAccessPath("CS_EXECUTIVE", "/leave/history")).toBe(false);
+    expect(userCanAccessPath("ADMIN", "/leave/history")).toBe(true);
+    expect(userCanAccessPath("CS_EXECUTIVE", "/leave/history")).toBe(true);
     expect(userCanAccessPath("CS_EXECUTIVE", "/leave/balances")).toBe(true);
     expect(userCanAccessPath("CS_EXECUTIVE", "/roster/overtime")).toBe(false);
     expect(userCanAccessPath("ADMIN", "/roster/overtime")).toBe(true);
@@ -105,6 +105,7 @@ describe("role route matrix and navigation", () => {
       "/leave",
       "/leave/requests",
       "/leave/balances",
+      "/leave/history",
       "/sop",
       "/clients",
       "/notifications",
@@ -126,7 +127,6 @@ describe("role route matrix and navigation", () => {
       "/workspace/assigned-task",
       "/profile",
     ];
-    const disabled = ["/leave/history"];
 
     for (const pathname of shared) {
       expect(requiredRolesForPath(pathname)).toEqual(["ADMIN", "CS_EXECUTIVE"]);
@@ -136,9 +136,6 @@ describe("role route matrix and navigation", () => {
     }
     for (const pathname of executiveOnly) {
       expect(requiredRolesForPath(pathname)).toEqual(["CS_EXECUTIVE"]);
-    }
-    for (const pathname of disabled) {
-      expect(requiredRolesForPath(pathname)).toEqual([]);
     }
   });
 
@@ -158,6 +155,7 @@ describe("role route matrix and navigation", () => {
       "Overtime",
       "Review Requests",
       "Balance + Holidays",
+      "History",
       "Profile",
       "User Management",
       "Day board",
@@ -179,6 +177,7 @@ describe("role route matrix and navigation", () => {
       "Roster History",
       "My requests",
       "Balance + Holidays",
+      "History",
       "Notifications",
       "Profile",
     ]);

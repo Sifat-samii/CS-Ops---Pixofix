@@ -163,8 +163,10 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
   await expect(page.getByRole("columnheader", { name: "Early Leave" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Edit leave limits for / }).first()).toBeVisible();
   await page.goto("/leave/history");
-  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
-  await expect(page.getByRole("link", { name: "History", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Leave History" })).toBeVisible();
+  await expect(page.locator("table").getByRole("cell", { name: "E2E Executive" })).toBeVisible();
+  await expect(page.locator("table").getByRole("cell", { name: "E2E Password Change" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "History", exact: true })).toBeVisible();
 
   await page.goto("/attendance");
   await expect(page.getByRole("heading", { name: "Attendance" })).toBeVisible();
@@ -186,9 +188,11 @@ test("CS Executive can view roster and request leave, but not attendance", async
   await page.goto("/leave/requests");
   await expect(page.getByRole("heading", { name: "My requests" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Submit request" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "History", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "History", exact: true })).toBeVisible();
   await page.goto("/leave/history");
-  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden/);
+  await expect(page.getByRole("heading", { name: "Leave History" })).toBeVisible();
+  await expect(page.locator("table").getByRole("cell", { name: "E2E Executive" })).toBeVisible();
+  await expect(page.locator("table").getByRole("cell", { name: "E2E Password Change" })).toHaveCount(0);
   await page.goto("/leave/balances");
   await expect(page.getByRole("heading", { name: "Balance + Holidays" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Holidays", exact: true })).toBeVisible();

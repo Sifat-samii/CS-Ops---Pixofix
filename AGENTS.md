@@ -55,7 +55,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/leave` | both | Redirects to `/leave/requests` |
 | `/leave/requests` | both | Admin reviews only (approve/reject). Executives submit and cancel their own. Request types Casual / Sick / Unpaid / Early only (`ANNUAL` retired) |
 | `/leave/balances` | both | Year holiday columns (public catalog + company holidays) above leave balances; current month marked **Now**. Executives see only their own row (read-only). Types Casual / Sick / Unpaid / Early, default 5 days each; Admin can edit a person’s limit. Admin can create a company holiday |
-| `/leave/history` | — | Disabled for now; both roles are redirected as forbidden |
+| `/leave/history` | both | Closed leave records. Admin sees all executives; CS executives see only their own history. CSV export is available when records exist |
 | `/workspace/handover` | both | Shift ticket handover. Executives send selected open assigned tickets to an executive rostered on the next shift; tickets stay with the sender until incoming **Accept**. Decline/cancel leave assignments unchanged. Admin sees today's batches and uses Assignment for stuck work. Sign-off is blocked while open assigned work (including `RESOLVED`) or a sent `PENDING` handover remains |
 | `/sop`, `/sop/[procedureId]` | both | Published CS Ops procedure library and session-only checklist wizard. Admin also sees drafts and can create, import, edit, reorder, publish, or delete procedures. Ticket detail suggests matching SOP-CS-01..03; SOP-CS-04 stays linked from the library/handover workflow, not ticket guidance |
 | `/team` | ADMIN | Redirects to `/team/profile` |
@@ -115,5 +115,4 @@ The compose template uses database name `pixofix_cs_ops` and separate app/worker
 - No RLS policies yet (`withDatabaseIdentity()` is prepared only).
 - Upload/Download Manager is frontend-only.
 - Team profile view polish is approved and not shipped.
-- Leave History (`/leave/history`) is disabled for now: hidden from nested Leave nav and denied for both roles.
 - Internal Messages isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
