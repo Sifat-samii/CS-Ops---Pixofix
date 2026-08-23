@@ -94,6 +94,12 @@ enum TicketHandoverStatus {
   CANCELLED
 }
 
+enum SopStepPriority {
+  NORMAL
+  HIGH
+  CRITICAL
+}
+
 enum RosterWeekStatus {
   DRAFT
   PUBLISHED
@@ -887,4 +893,42 @@ model ConversationAttachment {
   message    ConversationMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@index([messageId, scanStatus])
+}
+
+model SopProcedure {
+  id          String        @id @default(cuid())
+  code        String        @unique
+  title       String
+  description String        @default("")
+  roleTag     String        @default("CS_EXECUTIVE")
+  clientTag   String?
+  categoryTag String?
+  ruleText    String        @default("")
+  published   Boolean       @default(false)
+  sortOrder   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  scenarios   SopScenario[]
+}
+
+model SopScenario {
+  id          String       @id @default(cuid())
+  procedureId String
+  name        String
+  sortOrder   Int          @default(0)
+  steps       SopStep[]
+  procedure   SopProcedure @relation(fields: [procedureId], references: [id], onDelete: Cascade)
+}
+
+model SopStep {
+  id             String          @id @default(cuid())
+  scenarioId     String
+  title          String
+  description    String          @default("")
+  actionItem     String          @default("I confirm this step is complete.")
+  appPath        String?
+  imageObjectKey String?
+  priority       SopStepPriority @default(NORMAL)
+  sortOrder      Int             @default(0)
+  scenario       SopScenario     @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
 }
