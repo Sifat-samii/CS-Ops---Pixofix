@@ -21,6 +21,7 @@
     "db:import-clients": "tsx scripts/import-clients.ts",
     "db:bootstrap-admin": "tsx scripts/bootstrap-admin.ts",
     "db:activate-all": "tsx scripts/activate-all-users.ts",
+    "db:seed-sops": "tsx scripts/seed-sops.ts",
     "worker": "tsx worker.ts",
     "release:check": "pnpm lint && pnpm typecheck && pnpm prisma:validate && pnpm test && pnpm test:integration && pnpm test:e2e && pnpm build"
   },

@@ -2,6 +2,7 @@ import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
+import { seedSopProcedures } from "../../lib/sop/server/sop-seed";
 import {
   createProcedure,
   deleteProcedure,
@@ -170,6 +171,19 @@ describe("SOP procedure service", () => {
           }),
         ],
       }),
+    ]);
+  });
+
+  it("idempotently seeds the four published CS Ops procedures", async () => {
+    await seedSopProcedures(prisma);
+    await seedSopProcedures(prisma);
+
+    const rows = await listProcedures(prisma, { publishedOnly: true });
+    expect(rows.map(({ code }) => code)).toEqual([
+      "SOP-CS-01",
+      "SOP-CS-02",
+      "SOP-CS-03",
+      "SOP-CS-04",
     ]);
   });
 });
