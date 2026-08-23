@@ -1,6 +1,8 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { pickOnlineAssignee } from "../../availability/domain/pick";
 import type { AppRole } from "../../auth/authorization";
+import { assignDedupeKey } from "../../notifications/domain/dedupe-keys";
+import { notifyUser } from "../../notifications/server/notification-service";
 import {
   ASSIGNMENT_ERRORS,
   isQueuedWorkTicket,
@@ -94,6 +96,13 @@ export async function createTicketAssignment(
         source: input.source,
       },
     },
+  });
+  await notifyUser(db, {
+    userId: assignee.id,
+    ticketId: ticket.id,
+    title: "Ticket assigned to you",
+    body: `${ticket.number}: ${ticket.subject}`,
+    dedupeKey: assignDedupeKey(ticket.id, assignee.id),
   });
   if (ticket.status === "NEW") {
     await transitionTicket(db, {

@@ -1,6 +1,13 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import type { AppRole } from "../../auth/authorization";
+import {
+  assignDedupeKey,
+  inboundDedupeKey,
+  reopenDedupeKey,
+} from "../../notifications/domain/dedupe-keys";
+import { notifyUser } from "../../notifications/server/notification-service";
+import { mapAiCategoryToTicketCategory } from "../domain/ai-category-map";
 import { classifyInboundEmail } from "../domain/classify";
 import type { IntakeChannel, TicketCategory } from "../domain/category";
 import { extractFileLinks } from "../domain/extract-assets";
@@ -91,9 +98,12 @@ export async function ingestInboundEmail(
     });
 
     if (existingTicket) {
+      const previousStatus = existingTicket.status;
+      let reopened = false;
       if (triage.classified.actionable) {
         const nextStatus = statusAfterCustomerReply(existingTicket.status);
         if (nextStatus !== existingTicket.status) {
+          reopened = true;
           await transitionTicket(transaction, {
             ticketId: existingTicket.id,
             toStatus: nextStatus,
@@ -114,7 +124,35 @@ export async function ingestInboundEmail(
       }
       const ticket = await transaction.ticket.findUniqueOrThrow({
         where: { id: existingTicket.id },
+        include: { assignment: true },
       });
+      if (ticket.assignment && triage.classified.actionable) {
+        const assigneeId = ticket.assignment.assigneeId;
+        await notifyUser(transaction, {
+          userId: assigneeId,
+          ticketId: ticket.id,
+          title: "Customer replied",
+          body: `${ticket.number}: ${ticket.subject}`,
+          dedupeKey: inboundDedupeKey(
+            ticket.id,
+            assigneeId,
+            input.gmailMessageId,
+          ),
+        });
+        if (reopened) {
+          await notifyUser(transaction, {
+            userId: assigneeId,
+            ticketId: ticket.id,
+            title: "Ticket reopened",
+            body: `${ticket.number} reopened from ${previousStatus}`,
+            dedupeKey: reopenDedupeKey(
+              ticket.id,
+              assigneeId,
+              previousStatus,
+            ),
+          });
+        }
+      }
       return { ticket, created: false as const, messageCreated: true as const };
     }
 
@@ -298,6 +336,13 @@ export async function assignTicket(
         action: "TICKET_ASSIGNED",
         details: { ticketId: ticket.id, ticketNumber: ticket.number },
       },
+    });
+    await notifyUser(transaction, {
+      userId: assignee.id,
+      ticketId: ticket.id,
+      title: "Ticket assigned to you",
+      body: `${ticket.number}: ${ticket.subject}`,
+      dedupeKey: assignDedupeKey(ticket.id, assignee.id),
     });
     if (ticket.status === "NEW") {
       await transitionTicket(transaction, {
@@ -691,6 +736,184 @@ async function transitionTicket(
     },
   });
   return transaction.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+}
+
+export async function updateTicketPriority(
+  prisma: PrismaClient,
+  input: {
+    ticketId: string;
+    actor: TicketActor;
+    priority: TicketPriority;
+    reason: string;
+  },
+) {
+  return prisma.$transaction(async (transaction) => {
+    const ticket = await assertTicketAccess(
+      transaction,
+      input.ticketId,
+      input.actor,
+    );
+    if (ticket.priority === input.priority) {
+      return ticket;
+    }
+    await ensureSlaPolicies(transaction);
+    const policy = await transaction.slaPolicy.findUniqueOrThrow({
+      where: { priority: input.priority },
+    });
+    const clock = createSlaClock(input.priority, ticket.createdAt, {
+      ...DEFAULT_SLA_POLICIES,
+      [input.priority]: {
+        firstResponseMinutes: policy.firstResponseMinutes,
+        resolutionMinutes: policy.resolutionMinutes,
+      },
+    });
+    const pausedClock = applySlaStatusChange(
+      {
+        ...clock,
+        firstRespondedAt: ticket.firstRespondedAt,
+        resolvedAt: ticket.resolvedAt,
+        pausedAt: ticket.slaPausedAt,
+        pausedMs: ticket.slaPausedMs,
+      },
+      ticket.status,
+      ticket.status,
+      ticket.createdAt,
+    );
+    const updated = await transaction.ticket.update({
+      where: { id: ticket.id },
+      data: {
+        priority: input.priority,
+        slaPolicyId: policy.id,
+        firstResponseDueAt: pausedClock.firstResponseDueAt,
+        resolutionDueAt: pausedClock.resolutionDueAt,
+        slaPausedAt: pausedClock.pausedAt,
+        slaPausedMs: pausedClock.pausedMs,
+      },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "TICKET_PRIORITY_UPDATED",
+        details: {
+          ticketId: ticket.id,
+          ticketNumber: ticket.number,
+          fromPriority: ticket.priority,
+          toPriority: input.priority,
+          reason: input.reason,
+        },
+      },
+    });
+    return updated;
+  });
+}
+
+export async function applyAiTriage(
+  prisma: PrismaClient,
+  input: {
+    ticketId: string;
+    actor: TicketActor;
+    insightId: string;
+  },
+) {
+  return prisma.$transaction(async (transaction) => {
+    await assertTicketAccess(transaction, input.ticketId, input.actor);
+    const insight = await transaction.aiInsight.findFirst({
+      where: {
+        id: input.insightId,
+        ticketId: input.ticketId,
+        status: "READY",
+      },
+    });
+    if (!insight) {
+      throw new Error("AI triage is not ready to apply.");
+    }
+
+    const ticket = await transaction.ticket.findUniqueOrThrow({
+      where: { id: input.ticketId },
+    });
+    const mappedCategory = insight.category
+      ? mapAiCategoryToTicketCategory(insight.category)
+      : null;
+
+    if (mappedCategory && mappedCategory !== ticket.category) {
+      await transaction.ticket.update({
+        where: { id: ticket.id },
+        data: { category: mappedCategory },
+      });
+    }
+
+    if (insight.priority && insight.priority !== ticket.priority) {
+      await ensureSlaPolicies(transaction);
+      const policy = await transaction.slaPolicy.findUniqueOrThrow({
+        where: { priority: insight.priority },
+      });
+      const clock = createSlaClock(insight.priority, ticket.createdAt, {
+        ...DEFAULT_SLA_POLICIES,
+        [insight.priority]: {
+          firstResponseMinutes: policy.firstResponseMinutes,
+          resolutionMinutes: policy.resolutionMinutes,
+        },
+      });
+      const pausedClock = applySlaStatusChange(
+        {
+          ...clock,
+          firstRespondedAt: ticket.firstRespondedAt,
+          resolvedAt: ticket.resolvedAt,
+          pausedAt: ticket.slaPausedAt,
+          pausedMs: ticket.slaPausedMs,
+        },
+        ticket.status,
+        ticket.status,
+        ticket.createdAt,
+      );
+      await transaction.ticket.update({
+        where: { id: ticket.id },
+        data: {
+          priority: insight.priority,
+          slaPolicyId: policy.id,
+          firstResponseDueAt: pausedClock.firstResponseDueAt,
+          resolutionDueAt: pausedClock.resolutionDueAt,
+          slaPausedAt: pausedClock.pausedAt,
+          slaPausedMs: pausedClock.pausedMs,
+        },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorId: input.actor.id,
+          targetId: input.actor.id,
+          action: "TICKET_PRIORITY_UPDATED",
+          details: {
+            ticketId: ticket.id,
+            ticketNumber: ticket.number,
+            fromPriority: ticket.priority,
+            toPriority: insight.priority,
+            reason: "Applied from AI triage",
+          },
+        },
+      });
+    }
+
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: input.actor.id,
+        action: "AI_TRIAGE_APPLIED",
+        details: {
+          ticketId: ticket.id,
+          ticketNumber: ticket.number,
+          insightId: insight.id,
+          category: mappedCategory,
+          priority: insight.priority,
+        },
+      },
+    });
+
+    return transaction.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+      include: ticketDetailInclude,
+    });
+  });
 }
 
 async function nextTicketSequence(transaction: Prisma.TransactionClient) {

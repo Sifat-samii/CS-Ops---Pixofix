@@ -1,4 +1,6 @@
 import type { PrismaClient } from "../../../generated/prisma/client";
+import { slaBreachDedupeKey } from "../../notifications/domain/dedupe-keys";
+import { notifyUser } from "../../notifications/server/notification-service";
 
 export const FIRST_RESPONSE_BREACH = "FIRST_RESPONSE_BREACH";
 export const RESOLUTION_BREACH = "RESOLUTION_BREACH";
@@ -24,10 +26,13 @@ export async function processSlaBreaches(
     },
     select: {
       id: true,
+      number: true,
+      subject: true,
       firstResponseDueAt: true,
       firstRespondedAt: true,
       resolutionDueAt: true,
       resolvedAt: true,
+      assignment: { select: { assigneeId: true } },
     },
   });
 
@@ -47,14 +52,26 @@ export async function processSlaBreaches(
     existing.map((event) => `${event.ticketId}:${event.kind}`),
   );
 
-  const toCreate: Array<{ ticketId: string; kind: string }> = [];
+  const toCreate: Array<{
+    ticketId: string;
+    kind: string;
+    number: string;
+    subject: string;
+    assigneeId: string | null;
+  }> = [];
   for (const ticket of candidates) {
     if (
       ticket.firstRespondedAt == null &&
       ticket.firstResponseDueAt < now &&
       !existingKeys.has(`${ticket.id}:${FIRST_RESPONSE_BREACH}`)
     ) {
-      toCreate.push({ ticketId: ticket.id, kind: FIRST_RESPONSE_BREACH });
+      toCreate.push({
+        ticketId: ticket.id,
+        kind: FIRST_RESPONSE_BREACH,
+        number: ticket.number,
+        subject: ticket.subject,
+        assigneeId: ticket.assignment?.assigneeId ?? null,
+      });
       existingKeys.add(`${ticket.id}:${FIRST_RESPONSE_BREACH}`);
     }
     if (
@@ -62,7 +79,13 @@ export async function processSlaBreaches(
       ticket.resolutionDueAt < now &&
       !existingKeys.has(`${ticket.id}:${RESOLUTION_BREACH}`)
     ) {
-      toCreate.push({ ticketId: ticket.id, kind: RESOLUTION_BREACH });
+      toCreate.push({
+        ticketId: ticket.id,
+        kind: RESOLUTION_BREACH,
+        number: ticket.number,
+        subject: ticket.subject,
+        assigneeId: ticket.assignment?.assigneeId ?? null,
+      });
       existingKeys.add(`${ticket.id}:${RESOLUTION_BREACH}`);
     }
   }
@@ -71,6 +94,39 @@ export async function processSlaBreaches(
     return 0;
   }
 
-  await prisma.slaEvent.createMany({ data: toCreate });
+  await prisma.slaEvent.createMany({
+    data: toCreate.map(({ ticketId, kind }) => ({ ticketId, kind })),
+  });
+
+  const admins = await prisma.user.findMany({
+    where: { role: "ADMIN", accountStatus: "ACTIVE" },
+    select: { id: true },
+  });
+
+  for (const event of toCreate) {
+    const title =
+      event.kind === FIRST_RESPONSE_BREACH
+        ? "First response SLA breached"
+        : "Resolution SLA breached";
+    const body = `${event.number}: ${event.subject}`;
+    const recipientIds = new Set<string>();
+    if (event.assigneeId) {
+      recipientIds.add(event.assigneeId);
+    }
+    for (const admin of admins) {
+      recipientIds.add(admin.id);
+    }
+    for (const userId of recipientIds) {
+      await notifyUser(prisma, {
+        userId,
+        ticketId: event.ticketId,
+        title,
+        body,
+        dedupeKey: slaBreachDedupeKey(event.ticketId, userId, event.kind),
+        now,
+      });
+    }
+  }
+
   return toCreate.length;
 }
