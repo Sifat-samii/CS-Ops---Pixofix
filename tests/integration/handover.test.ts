@@ -1,0 +1,275 @@
+import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { PrismaClient } from "../../generated/prisma/client";
+import { HANDOVER_ERRORS } from "../../lib/handover/domain/errors";
+import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
+import {
+  acceptHandover,
+  cancelHandover,
+  createHandover,
+  declineHandover,
+} from "../../lib/handover/server/handover-service";
+import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
+import { reassignTicket } from "../../lib/tickets/server/assignment-service";
+
+const NOW = new Date("2026-08-24T08:00:00.000Z"); // 14:00 Asia/Dhaka
+const WORK_DATE = new Date("2026-08-24T00:00:00.000Z");
+
+describe("shift ticket handover", () => {
+  let bridge: PGliteBridge;
+  let prisma: PrismaClient;
+
+  beforeAll(async () => {
+    bridge = new PGliteBridge();
+    await pushMigrations(bridge.pglite, { migrationsPath: "prisma/migrations" });
+    prisma = new PrismaClient({ adapter: bridge.adapter });
+  });
+
+  beforeEach(async () => {
+    await bridge.resetDb();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await bridge.close();
+  });
+
+  it("creates a pending batch without changing ticket ownership", async () => {
+    const scenario = await seedScenario(prisma);
+
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    });
+
+    const assignment = await prisma.ticketAssignment.findUniqueOrThrow({
+      where: { ticketId: scenario.ticket.id },
+    });
+    expect(handover.status).toBe("PENDING");
+    expect(handover.items).toHaveLength(1);
+    expect(assignment.assigneeId).toBe(scenario.outgoing.id);
+  });
+
+  it("moves ticket ownership only when the incoming executive accepts", async () => {
+    const scenario = await seedScenario(prisma);
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    });
+
+    await acceptHandover(prisma, {
+      actor: scenario.incoming,
+      handoverId: handover.id,
+    });
+
+    const [accepted, assignment] = await Promise.all([
+      prisma.ticketHandover.findUniqueOrThrow({ where: { id: handover.id } }),
+      prisma.ticketAssignment.findUniqueOrThrow({
+        where: { ticketId: scenario.ticket.id },
+      }),
+    ]);
+    expect(accepted.status).toBe("ACCEPTED");
+    expect(accepted.acceptedAt).not.toBeNull();
+    expect(assignment).toMatchObject({
+      assigneeId: scenario.incoming.id,
+      source: "HANDOVER",
+    });
+  });
+
+  it("returns a declined batch to the sender without changing ownership", async () => {
+    const scenario = await seedScenario(prisma);
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    });
+
+    await declineHandover(prisma, {
+      actor: scenario.incoming,
+      handoverId: handover.id,
+      reason: "The client context is incomplete.",
+    });
+
+    const [declined, assignment] = await Promise.all([
+      prisma.ticketHandover.findUniqueOrThrow({ where: { id: handover.id } }),
+      prisma.ticketAssignment.findUniqueOrThrow({
+        where: { ticketId: scenario.ticket.id },
+      }),
+    ]);
+    expect(declined).toMatchObject({
+      status: "DECLINED",
+      declineReason: "The client context is incomplete.",
+    });
+    expect(assignment.assigneeId).toBe(scenario.outgoing.id);
+  });
+
+  it("rejects a second pending handover for the same ticket", async () => {
+    const scenario = await seedScenario(prisma);
+    const input = {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    };
+    await createHandover(prisma, input);
+
+    await expect(createHandover(prisma, input)).rejects.toThrow(
+      HANDOVER_ERRORS.PENDING_EXISTS,
+    );
+  });
+
+  it("rejects a recipient who is not rostered on the incoming shift", async () => {
+    const scenario = await seedScenario(prisma);
+
+    await expect(
+      createHandover(prisma, {
+        actor: scenario.outgoing,
+        toUserId: scenario.outsider.id,
+        ticketIds: [scenario.ticket.id],
+        summary: "Still needs a client update.",
+        now: NOW,
+      }),
+    ).rejects.toThrow(HANDOVER_ERRORS.NOT_INCOMING);
+  });
+
+  it("lets the sender cancel a pending batch without changing ownership", async () => {
+    const scenario = await seedScenario(prisma);
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    });
+
+    await cancelHandover(prisma, {
+      actor: scenario.outgoing,
+      handoverId: handover.id,
+    });
+
+    const [cancelled, assignment] = await Promise.all([
+      prisma.ticketHandover.findUniqueOrThrow({ where: { id: handover.id } }),
+      prisma.ticketAssignment.findUniqueOrThrow({
+        where: { ticketId: scenario.ticket.id },
+      }),
+    ]);
+    expect(cancelled.status).toBe("CANCELLED");
+    expect(assignment.assigneeId).toBe(scenario.outgoing.id);
+  });
+
+  it("lets Admin cancel a stuck pending batch by reassigning its ticket", async () => {
+    const scenario = await seedScenario(prisma);
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    });
+
+    await reassignTicket(prisma, {
+      actor: scenario.admin,
+      ticketId: scenario.ticket.id,
+      assigneeId: scenario.outsider.id,
+    });
+
+    const [cancelled, assignment] = await Promise.all([
+      prisma.ticketHandover.findUniqueOrThrow({ where: { id: handover.id } }),
+      prisma.ticketAssignment.findUniqueOrThrow({
+        where: { ticketId: scenario.ticket.id },
+      }),
+    ]);
+    expect(cancelled.status).toBe("CANCELLED");
+    expect(assignment).toMatchObject({
+      assigneeId: scenario.outsider.id,
+      source: "ADMIN",
+    });
+  });
+});
+
+async function seedScenario(prisma: PrismaClient) {
+  const admin = await createUser(prisma, "ADMIN", "9001");
+  const outgoing = await createUser(prisma, "CS_EXECUTIVE", "9002");
+  const incoming = await createUser(prisma, "CS_EXECUTIVE", "9003");
+  const outsider = await createUser(prisma, "CS_EXECUTIVE", "9004");
+  await prisma.shift.createMany({ data: [...BASE_SHIFTS] });
+  const week = await prisma.rosterWeek.create({
+    data: {
+      weekStart: WORK_DATE,
+      weekEnd: new Date("2026-08-30T00:00:00.000Z"),
+      isoWeekYear: 2026,
+      isoWeek: 35,
+      status: "PUBLISHED",
+      createdById: admin.id,
+      publishedAt: NOW,
+    },
+  });
+  await prisma.rosterSlot.create({
+    data: {
+      rosterWeekId: week.id,
+      userId: incoming.id,
+      shiftId: "shift-evening",
+      workDate: WORK_DATE,
+    },
+  });
+  await prisma.availabilityInterval.create({
+    data: {
+      userId: incoming.id,
+      workDate: WORK_DATE,
+      status: "ONLINE",
+      startedAt: new Date("2026-08-24T07:30:00.000Z"),
+    },
+  });
+  const mailbox = await prisma.emailMailbox.create({
+    data: {
+      address: "support@pixofix.test",
+      googleUserId: "google-support",
+    },
+  });
+  const { ticket } = await ingestInboundEmail(prisma, {
+    mailboxId: mailbox.id,
+    gmailThreadId: "handover-thread",
+    gmailMessageId: "handover-message",
+    fromAddress: "client@example.com",
+    customerEmail: "client@example.com",
+    customerName: "Jordan Blake",
+    toAddresses: ["support@pixofix.test"],
+    subject: "Revision needed",
+    textBody: "Please update the final image.",
+    sentAt: new Date("2026-08-24T06:00:00.000Z"),
+  });
+  await prisma.ticketAssignment.create({
+    data: {
+      ticketId: ticket.id,
+      assigneeId: outgoing.id,
+      source: "SELF",
+    },
+  });
+  return { admin, outgoing, incoming, outsider, ticket };
+}
+
+async function createUser(
+  prisma: PrismaClient,
+  role: "ADMIN" | "CS_EXECUTIVE",
+  employeeId: string,
+) {
+  return prisma.user.create({
+    data: {
+      employeeId,
+      name: `User ${employeeId}`,
+      designation: role === "ADMIN" ? "Administrator" : "CS Executive",
+      role,
+      accountStatus: "ACTIVE",
+    },
+  });
+}

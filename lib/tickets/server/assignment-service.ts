@@ -140,6 +140,78 @@ export async function assignTicket(
   );
 }
 
+export async function reassignTicket(
+  prisma: PrismaClient,
+  input: { ticketId: string; assigneeId: string; actor: TicketActor },
+): Promise<void> {
+  if (input.actor.role !== "ADMIN") {
+    throw new Error(ASSIGNMENT_ERRORS.NOT_ADMIN);
+  }
+
+  await prisma.$transaction(async (transaction) => {
+    const [assignment, assignee, pendingHandovers] = await Promise.all([
+      transaction.ticketAssignment.findUniqueOrThrow({
+        where: { ticketId: input.ticketId },
+        include: { ticket: { select: { number: true, subject: true } } },
+      }),
+      transaction.user.findFirst({
+        where: {
+          id: input.assigneeId,
+          role: "CS_EXECUTIVE",
+          accountStatus: "ACTIVE",
+        },
+        select: { id: true },
+      }),
+      transaction.ticketHandover.findMany({
+        where: {
+          status: "PENDING",
+          items: { some: { ticketId: input.ticketId } },
+        },
+        select: { id: true, fromUserId: true, toUserId: true },
+      }),
+    ]);
+    if (!assignee) {
+      throw new Error(ASSIGNMENT_ERRORS.NOT_EXECUTIVE);
+    }
+
+    if (pendingHandovers.length > 0) {
+      await transaction.ticketHandover.updateMany({
+        where: { id: { in: pendingHandovers.map(({ id }) => id) } },
+        data: { status: "CANCELLED" },
+      });
+    }
+    await transaction.ticketAssignment.update({
+      where: { ticketId: input.ticketId },
+      data: {
+        assigneeId: assignee.id,
+        source: "ADMIN",
+        assignedAt: new Date(),
+      },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorId: input.actor.id,
+        targetId: assignee.id,
+        action: "TICKET_REASSIGNED",
+        details: {
+          ticketId: input.ticketId,
+          ticketNumber: assignment.ticket.number,
+          fromUserId: assignment.assigneeId,
+          toUserId: assignee.id,
+          cancelledHandoverIds: pendingHandovers.map(({ id }) => id),
+        },
+      },
+    });
+    await notifyUser(transaction, {
+      userId: assignee.id,
+      ticketId: input.ticketId,
+      title: "Ticket assigned to you",
+      body: `${assignment.ticket.number}: ${assignment.ticket.subject}`,
+      dedupeKey: assignDedupeKey(input.ticketId, assignee.id),
+    });
+  });
+}
+
 export async function drainQueue(prisma: PrismaClient): Promise<void> {
   for (let step = 0; step < 200; step += 1) {
     const assigned = await prisma.$transaction(async (transaction) => {
