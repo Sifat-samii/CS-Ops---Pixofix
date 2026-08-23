@@ -8,4 +8,6 @@ export const ATTENDANCE_ERRORS = {
   ALREADY_CLOCKED_IN: "Already clocked in.",
   ALREADY_SIGNED_OFF: "Already signed off.",
   NOT_CLOCKED_IN: "Clock in before signing off.",
+  OPEN_WORK:
+    "Sign off is blocked until every assigned ticket is closed or the incoming shift has acknowledged handover.",
 } as const;

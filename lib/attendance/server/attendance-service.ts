@@ -35,6 +35,7 @@ import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { netWorkingMinutes, sumStatusMinutes } from "../../availability/domain/intervals";
 import { drainQueue } from "../../tickets/server/auto-assign";
 import { countAssignedWorkTickets } from "../../tickets/server/assignment-service";
+import { blocksSignOff } from "../../handover/server/handover-service";
 import {
   closeOpenIntervals,
   openOnlineOnClockIn,
@@ -101,6 +102,7 @@ export type AttendanceHistoryDay = {
 export type ClockMenuState = {
   action: "hidden" | "present" | "signOff" | "signedOff" | "unavailable";
   assignedTicketCount: number;
+  blocksSignOff: boolean;
   shiftName: string | null;
   message: string | null;
 };
@@ -414,6 +416,15 @@ export async function signOff(
   if (latest.signOffAt) {
     throw new Error(ATTENDANCE_ERRORS.ALREADY_SIGNED_OFF);
   }
+  const [openAssignedCount, pendingHandoverCount] = await Promise.all([
+    countAssignedWorkTickets(db, actor.id),
+    db.ticketHandover.count({
+      where: { fromUserId: actor.id, status: "PENDING" },
+    }),
+  ]);
+  if (blocksSignOff({ openAssignedCount, pendingHandoverCount })) {
+    throw new Error(ATTENDANCE_ERRORS.OPEN_WORK);
+  }
   const row = await db.attendanceDay.update({
     where: { id: latest.id },
     data: { signOffAt: now, updatedById: actor.id },
@@ -483,6 +494,7 @@ export async function getClockMenuState(
     return {
       action: "hidden",
       assignedTicketCount: 0,
+      blocksSignOff: false,
       shiftName: null,
       message: null,
     };
@@ -490,9 +502,19 @@ export async function getClockMenuState(
   const now = input.now ?? new Date();
   const open = await findOpenAttendance(db, user.id);
   if (open) {
+    const [assignedTicketCount, pendingHandoverCount] = await Promise.all([
+      countAssignedWorkTickets(db, user.id),
+      db.ticketHandover.count({
+        where: { fromUserId: user.id, status: "PENDING" },
+      }),
+    ]);
     return {
       action: "signOff",
-      assignedTicketCount: await countAssignedWorkTickets(db, user.id),
+      assignedTicketCount,
+      blocksSignOff: blocksSignOff({
+        openAssignedCount: assignedTicketCount,
+        pendingHandoverCount,
+      }),
       shiftName: null,
       message: null,
     };
@@ -508,6 +530,7 @@ export async function getClockMenuState(
       return {
         action: "signedOff",
         assignedTicketCount: 0,
+        blocksSignOff: false,
         shiftName: candidate.shiftName,
         message: "Signed off",
       };
@@ -515,6 +538,7 @@ export async function getClockMenuState(
     return {
       action: "present",
       assignedTicketCount: 0,
+      blocksSignOff: false,
       shiftName: candidate.shiftName,
       message: null,
     };
@@ -522,6 +546,7 @@ export async function getClockMenuState(
   return {
     action: "unavailable",
     assignedTicketCount: 0,
+    blocksSignOff: false,
     shiftName: null,
     message: "No shift to clock in.",
   };

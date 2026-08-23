@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, ChevronDown, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useActionState,
@@ -231,7 +232,10 @@ function ClockMenuBody({ clockMenu }: { clockMenu: ClockMenuState }) {
   }
   if (clockMenu.action === "signOff") {
     return (
-      <SignOffControl assignedTicketCount={clockMenu.assignedTicketCount} />
+      <SignOffControl
+        assignedTicketCount={clockMenu.assignedTicketCount}
+        blocksSignOff={clockMenu.blocksSignOff}
+      />
     );
   }
   return null;
@@ -268,7 +272,13 @@ function PresentControl() {
   );
 }
 
-function SignOffControl({ assignedTicketCount }: { assignedTicketCount: number }) {
+function SignOffControl({
+  assignedTicketCount,
+  blocksSignOff,
+}: {
+  assignedTicketCount: number;
+  blocksSignOff: boolean;
+}) {
   const router = useRouter();
   const refreshPresence = usePresenceRefresh();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -298,6 +308,7 @@ function SignOffControl({ assignedTicketCount }: { assignedTicketCount: number }
       {confirmOpen ? (
         <SignOffConfirmDialog
           assignedTicketCount={assignedTicketCount}
+          blocksSignOff={blocksSignOff}
           error={state.error}
           formAction={formAction}
           onClose={() => setConfirmOpen(false)}
@@ -309,11 +320,13 @@ function SignOffControl({ assignedTicketCount }: { assignedTicketCount: number }
 
 function SignOffConfirmDialog({
   assignedTicketCount,
+  blocksSignOff,
   error,
   formAction,
   onClose,
 }: {
   assignedTicketCount: number;
+  blocksSignOff: boolean;
   error?: string;
   formAction: (payload: FormData) => void;
   onClose: () => void;
@@ -350,11 +363,12 @@ function SignOffConfirmDialog({
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold tracking-tight" id={titleId}>
-              Sign off?
+              {blocksSignOff ? "Cannot sign off" : "Sign off?"}
             </h2>
             <p className="mt-1 text-sm leading-6 text-muted">
-              End your shift and stop receiving new ticket assignments until you
-              clock in again.
+              {blocksSignOff
+                ? "Close your remaining tickets or complete an acknowledged handover before leaving."
+                : "End your shift and stop receiving new ticket assignments until you clock in again."}
             </p>
           </div>
           <button
@@ -367,7 +381,7 @@ function SignOffConfirmDialog({
           </button>
         </div>
 
-        {assignedTicketCount > 0 ? (
+        {blocksSignOff ? (
           <div className="mb-4 flex gap-3 rounded-xl border border-warning/30 bg-warning/10 p-3.5">
             <AlertTriangle
               aria-hidden
@@ -377,16 +391,34 @@ function SignOffConfirmDialog({
             />
             <div className="min-w-0">
               <p className="text-sm font-semibold text-warning">
-                You still have {ticketLabel}
+                You still have {ticketLabel} and/or a handover waiting for
+                acknowledgment
               </p>
               <p className="mt-1 text-sm leading-6 text-warning/85">
-                They stay on your queue after sign-off. Finish or hand them off
-                before you leave if you can.
+                Tickets stay assigned to you until the incoming executive
+                accepts the handover.
               </p>
             </div>
           </div>
         ) : null}
 
+        {blocksSignOff ? (
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              className="ui-btn px-4 py-2 text-[13px]"
+              onClick={onClose}
+              type="button"
+            >
+              Close
+            </button>
+            <Link
+              className="ui-btn border-transparent bg-accent px-4 py-2 text-center text-[13px] font-semibold text-white hover:bg-accent/85"
+              href="/workspace/handover"
+            >
+              Open handover
+            </Link>
+          </div>
+        ) : (
         <form
           action={formAction}
           className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
@@ -405,6 +437,7 @@ function SignOffConfirmDialog({
             Sign off
           </PendingButton>
         </form>
+        )}
         <p aria-live="polite" className="mt-3 min-h-4 text-xs text-danger">
           {error ?? ""}
         </p>

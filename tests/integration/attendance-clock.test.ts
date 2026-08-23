@@ -7,10 +7,12 @@ import { ATTENDANCE_ERRORS } from "../../lib/attendance/domain/errors";
 import {
   clockIn,
   getAttendanceBoard,
+  getClockMenuState,
   signOff,
   snapshotFirstAttendanceLogin,
 } from "../../lib/attendance/server/attendance-service";
 import { assignRosterSlot, startCurrentWeek } from "../../lib/roster/server/roster-service";
+import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 
 const tempPassword = "TempPassw0rd12";
 const onTime = new Date("2026-08-17T01:05:00.000Z");
@@ -133,7 +135,92 @@ describe("attendance clock-in and sign-off", () => {
       loginAt: "07:02",
     });
   });
+
+  it("blocks sign-off until assigned actionable tickets are closed", async () => {
+    const { executive } = await seedRosteredMorning(prisma);
+    await clockIn(prisma, { actorId: executive.id, now: onTime });
+    const ticket = await createAssignedTicket(prisma, executive.id);
+
+    await expect(
+      signOff(prisma, { actorId: executive.id, now: leftEarly }),
+    ).rejects.toThrow(ATTENDANCE_ERRORS.OPEN_WORK);
+
+    await prisma.ticket.update({
+      where: { id: ticket.id },
+      data: { status: "CLOSED" },
+    });
+    await expect(
+      signOff(prisma, { actorId: executive.id, now: leftEarly }),
+    ).resolves.toMatchObject({ signOffAt: leftEarly });
+  });
+
+  it("blocks sign-off while a sent handover is waiting for acknowledgment", async () => {
+    const { executive } = await seedRosteredMorning(prisma);
+    await clockIn(prisma, { actorId: executive.id, now: onTime });
+    const incoming = await prisma.user.create({
+      data: {
+        employeeId: "1511",
+        name: "Incoming Executive",
+        designation: "Executive",
+        role: "CS_EXECUTIVE",
+        accountStatus: "ACTIVE",
+      },
+    });
+    const pending = await prisma.ticketHandover.create({
+      data: {
+        fromUserId: executive.id,
+        toUserId: incoming.id,
+        shiftId: "shift-evening",
+        workDate: new Date("2026-08-17T00:00:00.000Z"),
+        summary: "Waiting for acknowledgment.",
+      },
+    });
+
+    await expect(
+      signOff(prisma, { actorId: executive.id, now: leftEarly }),
+    ).rejects.toThrow(ATTENDANCE_ERRORS.OPEN_WORK);
+    await expect(
+      getClockMenuState(prisma, { userId: executive.id, now: leftEarly }),
+    ).resolves.toMatchObject({
+      action: "signOff",
+      assignedTicketCount: 0,
+      blocksSignOff: true,
+    });
+
+    await prisma.ticketHandover.update({
+      where: { id: pending.id },
+      data: { status: "ACCEPTED", acceptedAt: leftEarly },
+    });
+    await expect(
+      signOff(prisma, { actorId: executive.id, now: leftEarly }),
+    ).resolves.toMatchObject({ signOffAt: leftEarly });
+  });
 });
+
+async function createAssignedTicket(prisma: PrismaClient, assigneeId: string) {
+  const mailbox = await prisma.emailMailbox.create({
+    data: {
+      address: "support@pixofix.test",
+      googleUserId: "google-support",
+    },
+  });
+  const { ticket } = await ingestInboundEmail(prisma, {
+    mailboxId: mailbox.id,
+    gmailThreadId: "attendance-open-work",
+    gmailMessageId: "attendance-open-work-message",
+    fromAddress: "client@example.com",
+    customerEmail: "client@example.com",
+    customerName: "Jordan Blake",
+    toAddresses: ["support@pixofix.test"],
+    subject: "Open revision",
+    textBody: "Please revise the crop.",
+    sentAt: onTime,
+  });
+  await prisma.ticketAssignment.create({
+    data: { ticketId: ticket.id, assigneeId, source: "SELF" },
+  });
+  return ticket;
+}
 
 async function seedRosteredMorning(prisma: PrismaClient) {
   const passwordHash = await argon2.hash(tempPassword, {
