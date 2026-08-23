@@ -7,6 +7,9 @@ import { TicketDetailView } from "../../../../components/workspace-pages";
 import { requireUser } from "../../../../../lib/auth/guards";
 
 import { getPrismaClient } from "../../../../../lib/prisma";
+import { matchProcedures } from "../../../../../lib/sop/server/sop-matcher";
+
+import { needsFirstResponse } from "../../../../../lib/tickets/domain/first-response";
 
 import { customerFirstName } from "../../../../../lib/tickets/domain/template-merge";
 
@@ -56,7 +59,7 @@ export default async function TicketDetailPage({
 
   }
 
-  const [related, templates, presence, activity] = await Promise.all([
+  const [related, templates, presence, activity, guidance] = await Promise.all([
 
     listRelatedTickets(prisma, { ticketId, actor: user }),
 
@@ -65,6 +68,20 @@ export default async function TicketDetailPage({
     listTicketPresence(prisma, { ticketId, actor: user }),
 
     listTicketActivity(prisma, ticketId),
+
+    matchProcedures(prisma, {
+
+      category: ticket.category,
+
+      clientInternalName: ticket.client?.internalName,
+
+      needsFirstResponse: needsFirstResponse(ticket),
+
+      hasFiles: ticket.attachments.length > 0 || ticket.fileLinks.length > 0,
+
+      hasClientDue: ticket.clientDueAt !== null,
+
+    }),
 
     markTicketRead(prisma, { userId: user.id, ticketId }),
 
@@ -95,6 +112,18 @@ export default async function TicketDetailPage({
     <TicketDetailView
 
       activity={activity}
+
+      guidance={guidance.map((procedure) => ({
+
+        id: procedure.id,
+
+        code: procedure.code,
+
+        title: procedure.title,
+
+        description: procedure.description,
+
+      }))}
 
       mergeContext={mergeContext}
 
@@ -175,4 +204,3 @@ export default async function TicketDetailPage({
   );
 
 }
-

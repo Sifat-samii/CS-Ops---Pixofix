@@ -92,13 +92,13 @@ test("File manager stays local and shows the backend-disabled empty state", asyn
   await expect(page.getByText("No local files selected yet.")).toBeVisible();
 });
 
-test("later modules keep a coming-later empty state", async ({ page }) => {
+test("account menu opens the live SOP knowledge base", async ({ page }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await page.getByRole("button", { name: "Account menu for E2E Admin" }).click();
   await page.getByRole("menuitem", { name: "SOP" }).click();
   await expect(page).toHaveURL(/\/sop$/);
-  await expect(page.getByRole("heading", { name: "SOP" })).toBeVisible();
-  await expect(page.getByText("Coming later")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "SOP library" })).toBeVisible();
+  await expect(page.getByText("SOP-CS-01")).toBeVisible();
 });
 
 test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {

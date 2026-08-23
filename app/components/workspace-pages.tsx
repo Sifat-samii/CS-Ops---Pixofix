@@ -24,6 +24,7 @@ import type { TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
 import type { TicketActivityItem } from "../../lib/tickets/server/ticket-activity";
 import type { TemplateMergeContext } from "../../lib/tickets/domain/template-merge";
+import { TicketGuidancePanel, type TicketGuidanceItem } from "./ticket-guidance-panel";
 
 const STATUS_TABS: Array<{ label: string; value: string }> = [
   { label: "All", value: "" },
@@ -164,6 +165,7 @@ export function AssignmentView({
 
 export function TicketDetailView({
   activity,
+  guidance,
   mergeContext,
   presence,
   related,
@@ -171,6 +173,7 @@ export function TicketDetailView({
   ticket,
 }: {
   activity: TicketActivityItem[];
+  guidance: TicketGuidanceItem[];
   mergeContext: TemplateMergeContext;
   presence: string[];
   related: Array<{ id: string; number: string; subject: string }>;
@@ -276,6 +279,7 @@ export function TicketDetailView({
           />
         </div>
         <div className="space-y-5">
+          <TicketGuidancePanel items={guidance} />
           <div className="ui-panel p-4">
             <h2 className="mb-3 text-sm font-semibold">Status</h2>
             <StatusForm status={ticket.status} ticketId={ticket.id} />

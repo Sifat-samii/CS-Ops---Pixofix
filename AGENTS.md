@@ -31,7 +31,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 - [docs/runbooks/gmail-pubsub.md](docs/runbooks/gmail-pubsub.md) — inbound mail
 - [CONTEXT.md](CONTEXT.md) — product language
 - `.env.example` — local template (copy to gitignored `.env`)
-- [docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md](docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md) — remaining work Phase 5b–7
+- [docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md](docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md) — remaining work Phase 6–7
 - [docs/superpowers/plans/2026-08-23-codex-agent-prompt.md](docs/superpowers/plans/2026-08-23-codex-agent-prompt.md) — paste-ready Codex prompt
 
 ## Routes
@@ -57,7 +57,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/leave/balances` | both | Year holiday columns (public catalog + company holidays) above leave balances; current month marked **Now**. Executives see only their own row (read-only). Types Casual / Sick / Unpaid / Early, default 5 days each; Admin can edit a person’s limit. Admin can create a company holiday |
 | `/leave/history` | — | Disabled for now; both roles are redirected as forbidden |
 | `/workspace/handover` | both | Shift ticket handover. Executives send selected open assigned tickets to an executive rostered on the next shift; tickets stay with the sender until incoming **Accept**. Decline/cancel leave assignments unchanged. Admin sees today's batches and uses Assignment for stuck work. Sign-off is blocked while open assigned work (including `RESOLVED`) or a sent `PENDING` handover remains |
-| `/sop` | both | Coming-later until Phase 5b. Then CS Ops SOP library (not team_sops.html). Ticket guidance on detail. Account menu link |
+| `/sop`, `/sop/[procedureId]` | both | Published CS Ops procedure library and session-only checklist wizard. Admin also sees drafts and can create, import, edit, reorder, publish, or delete procedures. Ticket detail suggests matching SOP-CS-01..03; SOP-CS-04 stays linked from the library/handover workflow, not ticket guidance |
 | `/team` | ADMIN | Redirects to `/team/profile` |
 | `/team/profile`, `/team/profile/[employeeId]`, `/team/user-management` | ADMIN | Team directory, member profile, account admin |
 | `/employee`, `/employee/...` | ADMIN | Redirects to the matching `/team/...` path |
@@ -86,6 +86,7 @@ Unknown or forbidden protected paths redirect to `/workspace/support-desk?notice
 - **Clients**: `lib/clients/domain`, `lib/clients/server/client-service.ts` (`listClients`, `listClientTimeZones`), `lib/clients/server/presenters.ts`, `app/(protected)/clients`, `app/components/client-directory.tsx`. `Client` + `ClientContact` (`POC` / `CC` / `INTERNAL`). CSV seed `pnpm db:import-clients` inserts by `internalName` and skips existing. Inbound tickets set nullable `clientId` when `customerEmail` matches a contact. Header time-zone board groups by IANA (`ianaTimeZone` + country), ticks in the browser, and uses office clock `Asia/Dhaka`.
 - **Roster / leave / attendance**: `lib/hr/calendar.ts`, `lib/roster`, `lib/leave`, `lib/attendance`, `lib/overtime`, `app/(protected)/roster`, `leave`, `attendance`. Current roster board: `app/components/roster-board.tsx`. Overtime: `OvertimeEntry` + `assignOvertime` / `reviewOvertime` (assign requires a current-week `RosterSlot`; roster shows **OT** hours on that shift cell for `PENDING` and `APPROVED`; reject removes auto OT from the roster). Company holidays: `CompanyHoliday` + `createCompanyHoliday`. Leave balances: `listLeaveBalances({ viewerId })` returns the holiday year grid plus all active CS executives for Admin, or only the signed-in executive’s row. Leave limits: `LeaveEntitlement` + `updateLeaveLimits` (`CASUAL`, `SICK`, `UNPAID`, `EARLY`; default 5 days). Attendance: rostered people start `ABSENT`; CS executives clock in with **Present** (`clockInAt`) and **Sign off** (`signOffAt`); first shift login is `firstLoginAt`. Sign-off is server-blocked while actionable assigned work or a sent `PENDING` handover exists. Idle stays blank.
 - **Handover**: `lib/handover/domain`, `lib/handover/server/handover-service.ts`, `app/(protected)/workspace/handover`, `app/components/handover-workspace.tsx`. Recipient eligibility comes from the published next-shift `RosterSlot` in `Asia/Dhaka`. Create keeps ticket ownership on the sender; only incoming **Accept** updates `TicketAssignment` with source `HANDOVER`. Decline/cancel do not change ownership. No handover path sends Gmail.
+- **SOP knowledge base**: Prisma `SopProcedure` → `SopScenario` → `SopStep`; `lib/sop/server/sop-service.ts`, `sop-seed.ts`, `sop-matcher.ts`; `app/(protected)/sop`; `app/components/sop-library.tsx`, `sop-editor.tsx`, `sop-wizard.tsx`, `ticket-guidance-panel.tsx`. `pnpm db:seed-sops` idempotently installs SOP-CS-01..04. Admin-only writes are enforced in actions and services. Wizard completion is session-only and never mutates tickets or sends Gmail.
 - **Mail ingest**: `POST /api/webhooks/gmail` → `EmailEvent` upsert → `gmailSyncQueue` / `worker.ts` poll of `QUEUED` → `lib/gmail/sync.ts` → Prisma
 - **Messages**: Spec [2026-08-22-internal-messages-design.md](docs/superpowers/specs/2026-08-22-internal-messages-design.md). Plan [2026-08-22-internal-messages.md](docs/superpowers/plans/2026-08-22-internal-messages.md). Prisma `Conversation*`, `lib/messages/domain`, `lib/messages/server` (`unreadCount`, channels, DMs, send, threads, search, attachments), `app/(protected)/messages/actions.ts`, `app/api/messages/*` (sync, rail, unread-count), workspace UI (`messages-workspace`, rail, timeline, composer), nav unread badge (`MessagesUnreadBadge`, 10s poll). Do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
 - **Prisma CLI**: `prisma.config.ts` (not the app runtime URL)
@@ -111,7 +112,7 @@ The compose template uses database name `pixofix_cs_ops` and separate app/worker
 - **Human-only client email:** Outbound to customers only via explicit **Send reply** on ticket detail; no auto-ack or worker-sent mail. See `docs/superpowers/specs/2026-08-23-human-only-client-email-policy.md`. First-response panel inserts AI/template text into draft only.
 - No RLS policies yet (`withDatabaseIdentity()` is prepared only).
 - Upload/Download Manager is frontend-only.
-- Analytics, notice, and SOP remain unrelated coming-later shells.
+- Analytics and notice remain unrelated coming-later shells.
 - Team profile view polish is approved and not shipped.
 - Leave History (`/leave/history`) is disabled for now: hidden from nested Leave nav and denied for both roles.
 - Internal Messages isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.

@@ -41,6 +41,19 @@ test("Executive completes the SOP-CS-01 checklist wizard", async ({ page }) => {
   await expect(page.getByText(/own follow-through until the ticket is CLOSED/i)).toBeVisible();
 });
 
+test("revision ticket shows delivery guidance but not shift handover", async ({ page }) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Invoice copy" })
+    .getByRole("link")
+    .click();
+
+  await expect(page.getByRole("heading", { name: "Suggested SOPs" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Delivery and close/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Shift handover in CS Ops/ })).toHaveCount(0);
+});
+
 async function signIn(page: Page, employeeId: string) {
   await page.goto("/login");
   await page.getByLabel("Employee ID").fill(employeeId);

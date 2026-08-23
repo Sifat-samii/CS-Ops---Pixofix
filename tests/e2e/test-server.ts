@@ -173,7 +173,7 @@ await prisma.ticketAssignment.create({
 });
 await prisma.ticket.update({
   where: { id: assigned.ticket.id },
-  data: { status: "OPEN" },
+  data: { status: "OPEN", category: "REVISION" },
 });
 const handoverTicket = await ingestInboundEmail(prisma, {
   mailboxId: mailbox.id,
