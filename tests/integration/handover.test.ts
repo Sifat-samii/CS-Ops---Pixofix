@@ -3,6 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
 import { HANDOVER_ERRORS } from "../../lib/handover/domain/errors";
+import {
+  handoverAcceptedKey,
+  handoverDeclinedKey,
+  handoverReceivedKey,
+} from "../../lib/notifications/domain/dedupe-keys";
 import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
 import {
   acceptHandover,
@@ -12,6 +17,7 @@ import {
 } from "../../lib/handover/server/handover-service";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 import { reassignTicket } from "../../lib/tickets/server/assignment-service";
+import { listTicketActivity } from "../../lib/tickets/server/ticket-activity";
 
 const NOW = new Date("2026-08-24T08:00:00.000Z"); // 14:00 Asia/Dhaka
 const WORK_DATE = new Date("2026-08-24T00:00:00.000Z");
@@ -52,6 +58,11 @@ describe("shift ticket handover", () => {
     expect(handover.status).toBe("PENDING");
     expect(handover.items).toHaveLength(1);
     expect(assignment.assigneeId).toBe(scenario.outgoing.id);
+    await expect(
+      prisma.notification.findUnique({
+        where: { dedupeKey: handoverReceivedKey(handover.id) },
+      }),
+    ).resolves.toMatchObject({ userId: scenario.incoming.id });
   });
 
   it("moves ticket ownership only when the incoming executive accepts", async () => {
@@ -81,6 +92,21 @@ describe("shift ticket handover", () => {
       assigneeId: scenario.incoming.id,
       source: "HANDOVER",
     });
+    await expect(
+      prisma.notification.findUnique({
+        where: { dedupeKey: handoverAcceptedKey(handover.id) },
+      }),
+    ).resolves.toMatchObject({ userId: scenario.outgoing.id });
+    await expect(
+      listTicketActivity(prisma, scenario.ticket.id),
+    ).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "ASSIGNMENT",
+          title: "Handover accepted",
+        }),
+      ]),
+    );
   });
 
   it("returns a declined batch to the sender without changing ownership", async () => {
@@ -110,6 +136,11 @@ describe("shift ticket handover", () => {
       declineReason: "The client context is incomplete.",
     });
     expect(assignment.assigneeId).toBe(scenario.outgoing.id);
+    await expect(
+      prisma.notification.findUnique({
+        where: { dedupeKey: handoverDeclinedKey(handover.id) },
+      }),
+    ).resolves.toMatchObject({ userId: scenario.outgoing.id });
   });
 
   it("rejects a second pending handover for the same ticket", async () => {

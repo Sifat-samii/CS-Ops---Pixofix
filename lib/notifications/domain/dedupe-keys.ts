@@ -25,3 +25,15 @@ export function slaBreachDedupeKey(
 ): string {
   return `sla:${ticketId}:${userId}:${kind}`;
 }
+
+export function handoverReceivedKey(handoverId: string): string {
+  return `handover:received:${handoverId}`;
+}
+
+export function handoverAcceptedKey(handoverId: string): string {
+  return `handover:accepted:${handoverId}`;
+}
+
+export function handoverDeclinedKey(handoverId: string): string {
+  return `handover:declined:${handoverId}`;
+}

@@ -18,6 +18,7 @@ const ACTIVITY_ACTIONS = [
   "TICKET_TRIAGE_UPDATED",
   "AI_TRIAGE_APPLIED",
   "TICKET_PRIORITY_UPDATED",
+  "TICKET_HANDED_OVER",
 ] as const;
 
 function ticketIdFromDetails(details: unknown, ticketId: string): boolean {
@@ -73,6 +74,16 @@ export async function listTicketActivity(
           typeof details.source === "string"
             ? `Source: ${details.source}`
             : null,
+      });
+      continue;
+    }
+    if (log.action === "TICKET_HANDED_OVER") {
+      items.push({
+        id: `handover:${log.id}`,
+        at: log.timestamp,
+        kind: "ASSIGNMENT",
+        title: "Handover accepted",
+        detail: null,
       });
       continue;
     }

@@ -7,6 +7,11 @@ import {
   clockTimeInTimeZone,
 } from "../../hr/calendar";
 import { notifyUser } from "../../notifications/server/notification-service";
+import {
+  handoverAcceptedKey,
+  handoverDeclinedKey,
+  handoverReceivedKey,
+} from "../../notifications/domain/dedupe-keys";
 import { isShiftRunningAt } from "../../roster/domain/shift-clock";
 import { isOpenAssignedWork } from "../domain/open-work";
 import { HANDOVER_ERRORS } from "../domain/errors";
@@ -173,6 +178,7 @@ export async function createHandover(
       ticketId: ticketIds[0],
       title: "Handover waiting for acknowledgment",
       body: `${ticketIds.length} ticket${ticketIds.length === 1 ? "" : "s"} need your review.`,
+      dedupeKey: handoverReceivedKey(handover.id),
     });
     return handover;
   });
@@ -236,6 +242,7 @@ export async function acceptHandover(
       ticketId: handover.items[0]?.ticketId,
       title: "Handover accepted",
       body: `${handover.items.length} ticket${handover.items.length === 1 ? "" : "s"} moved to the incoming shift.`,
+      dedupeKey: handoverAcceptedKey(handover.id),
     });
   });
 }
@@ -283,6 +290,7 @@ export async function declineHandover(
       ticketId: handover.items[0]?.ticketId,
       title: "Handover declined",
       body: reason,
+      dedupeKey: handoverDeclinedKey(handover.id),
     });
   });
 }
