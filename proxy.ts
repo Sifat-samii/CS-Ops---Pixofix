@@ -54,6 +54,8 @@ export const config = {
     "/clients/:path*",
     "/notice",
     "/notifications",
+    "/admin",
+    "/admin/:path*",
     "/profile",
     "/sop",
   ],

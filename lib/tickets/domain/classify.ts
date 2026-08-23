@@ -1,3 +1,4 @@
+import { isExcludedSender } from "../../settings/excluded-senders";
 import type { IntakeChannel, TicketCategory } from "./category";
 import { FILE_LINK_HOSTS } from "./extract-assets";
 import { mailboxPurpose } from "./mailbox-purpose";
@@ -9,6 +10,7 @@ export type ClassifyInboundInput = {
   textBody: string;
   htmlBody?: string;
   autoSubmitted?: string;
+  excludedSenders?: readonly string[];
 };
 
 export type ClassifyInboundResult = {
@@ -152,6 +154,14 @@ function hasFeedbackLanguage(text: string): boolean {
 export function classifyInboundEmail(
   input: ClassifyInboundInput,
 ): ClassifyInboundResult {
+  if (isExcludedSender(input.fromAddress, input.excludedSenders ?? [])) {
+    return {
+      category: "SYSTEM_NOTIFICATION",
+      intakeChannel: "EMAIL",
+      actionable: false,
+    };
+  }
+
   if (isOooOrBounce(input)) {
     return {
       category: "OOO_BOUNCE",

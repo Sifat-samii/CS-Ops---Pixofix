@@ -31,6 +31,8 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 - [docs/runbooks/gmail-pubsub.md](docs/runbooks/gmail-pubsub.md) — inbound mail
 - [CONTEXT.md](CONTEXT.md) — product language
 - `.env.example` — local template (copy to gitignored `.env`)
+- [docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md](docs/superpowers/plans/2026-08-23-codex-handoff-phase-5-to-7.md) — remaining work Phase 5a–7
+- [docs/superpowers/plans/2026-08-23-codex-agent-prompt.md](docs/superpowers/plans/2026-08-23-codex-agent-prompt.md) — paste-ready Codex prompt
 
 ## Routes
 
@@ -54,7 +56,8 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/leave/requests` | both | Admin reviews only (approve/reject). Executives submit and cancel their own. Request types Casual / Sick / Unpaid / Early only (`ANNUAL` retired) |
 | `/leave/balances` | both | Year holiday columns (public catalog + company holidays) above leave balances; current month marked **Now**. Executives see only their own row (read-only). Types Casual / Sick / Unpaid / Early, default 5 days each; Admin can edit a person’s limit. Admin can create a company holiday |
 | `/leave/history` | — | Disabled for now; both roles are redirected as forbidden |
-| `/sop` | both | Coming-later placeholder. Opened from the sidebar account menu, not primary nav |
+| `/workspace/handover` | both | Phase 5a (not shipped). Shift ticket handover. Complete only after incoming **Accept**. Sign-off blocked while open assigned work or PENDING handover |
+| `/sop` | both | Coming-later until Phase 5b. Then CS Ops SOP library (not team_sops.html). Ticket guidance on detail. Account menu link |
 | `/team` | ADMIN | Redirects to `/team/profile` |
 | `/team/profile`, `/team/profile/[employeeId]`, `/team/user-management` | ADMIN | Team directory, member profile, account admin |
 | `/employee`, `/employee/...` | ADMIN | Redirects to the matching `/team/...` path |
@@ -63,6 +66,7 @@ Single Next.js App Router app for TUUO customer-support operations. Roles are co
 | `/clients/new` | ADMIN | Create an account |
 | `/clients/[clientId]` | both | Account card (contacts, notes, timezone). Admin can edit. |
 | `/analytics`, `/notice` | ADMIN | Coming-later placeholders |
+| `/admin/email-events` | ADMIN | Failed Gmail event replay and excluded-sender settings |
 | `/notifications` | both | In-app notification list (assignments, customer replies, SLA breaches). Header bell polls unread count every 10s. |
 | `/profile` | CS_EXECUTIVE | Read-only own profile (same layout as Team member profile; no directory, no edit, no other people) |
 | `/api/auth/[...nextauth]` | Auth.js | Credentials provider |
@@ -100,10 +104,10 @@ The compose template uses database name `pixofix_cs_ops` and separate app/worker
 
 ## Known gaps
 
-- Queues are in-process (`lib/jobs/queue.ts`). Redis is composed and `REDIS_URL` is passed in prod, but BullMQ is not wired.
-- `getGmailAdapter` uses `RealGmailAdapter` when mailbox OAuth credentials exist; otherwise `FakeGmailAdapter`. Dual-mailbox OAuth/watch renewal is Phase 4. Worker does not call `renewWatch`.
+- BullMQ activates when `REDIS_URL` is set; local dev without Redis keeps in-memory queues.
+- `getGmailAdapter` uses `RealGmailAdapter` when mailbox OAuth credentials exist; otherwise `FakeGmailAdapter`.
+- MinIO and ClamAV adapters activate when their env vars are set; otherwise local file store (dev) or in-memory fallbacks apply.
 - **Human-only client email:** Outbound to customers only via explicit **Send reply** on ticket detail; no auto-ack or worker-sent mail. See `docs/superpowers/specs/2026-08-23-human-only-client-email-policy.md`. First-response panel inserts AI/template text into draft only.
-- Object store and antivirus factories are in-memory, not MinIO/ClamAV.
 - No RLS policies yet (`withDatabaseIdentity()` is prepared only).
 - Upload/Download Manager is frontend-only.
 - Analytics, notice, and SOP remain unrelated coming-later shells.

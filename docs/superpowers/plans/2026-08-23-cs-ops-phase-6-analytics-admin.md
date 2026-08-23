@@ -1,107 +1,97 @@
 # Phase 6 — Analytics and Admin Intelligence Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans. Prerequisites: Phases 2–3 complete (SLA events + rich desk data).
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans. Prerequisites: Phases 2–3 (SLA events + desk data) and Phase 5 complete.
 
-**Goal:** Admin analytics dashboard, notice board, re-enabled leave history.
+**Goal:** Admin analytics dashboard, notice board, re-enable leave history.
 
-**Architecture:** Read-only SQL aggregates in `lib/analytics/server/support-metrics.ts`. Simple `Notice` model for admin announcements.
+**Architecture:** Read-only aggregates in `lib/analytics/server/support-metrics.ts`. `Notice` model for in-app announcements. Leave history page already exists; restore authorization.
 
 **Tech Stack:** Same as master plan.
 
 ## Global Constraints
 
-(Inherit from master plan. Analytics is read-only. Notices are in-app only.)
-
----
+Inherit master plan. Analytics is read-only. Notices are in-app only (no email). Human-only client mail unchanged.
 
 ## Files
 
-- Create: `prisma/migrations/…_notice/migration.sql`, `lib/analytics/server/support-metrics.ts`, `lib/notice/server/notice-service.ts`, `app/(protected)/analytics/page.tsx`, `app/(protected)/notice/page.tsx`, `app/(protected)/notice/actions.ts`, `app/components/analytics-dashboard.tsx`, `app/components/notice-banner.tsx`, `tests/integration/support-metrics.test.ts`, `tests/e2e/analytics.spec.ts`
-- Modify: `prisma/schema.prisma`, `app/(protected)/[section]/page.tsx`, `app/(protected)/leave/history/page.tsx`, `lib/auth/guards.ts`, `app/components/support-desk.tsx`, `AGENTS.md`
+- Create: Prisma `Notice` + migration, `lib/analytics/server/support-metrics.ts`, `lib/notice/server/notice-service.ts`, `app/(protected)/analytics/page.tsx`, `app/(protected)/notice/page.tsx`, `app/(protected)/notice/actions.ts`, `app/components/analytics-dashboard.tsx`, `app/components/notice-banner.tsx`, `tests/integration/support-metrics.test.ts`, `tests/e2e/analytics.spec.ts`
+- Modify: `prisma/schema.prisma`, `app/(protected)/[section]/page.tsx` (stop ComingLater for analytics/notice once dedicated pages exist), `lib/auth/authorization.ts` (`/leave/history` currently `[]` — restore `BOTH_ROLES`), `app/components/support-desk.tsx` (banner), nested Leave nav, `AGENTS.md`
+- Existing leave history: `app/(protected)/leave/history/page.tsx`, `listLeaveHistory` in `lib/leave/server/leave-service.ts`, `app/components/leave-history.tsx`
 
 ---
 
 ### Task 1: Support metrics service
 
-**Files:**
-- Create: `lib/analytics/server/support-metrics.ts`
-- Test: `tests/integration/support-metrics.test.ts`
+**Produces:** `getSupportMetrics(prisma, { from: Date, to: Date })`:
 
-**Interfaces:**
-- `getSupportMetrics(prisma, { from: Date, to: Date })` returns:
-  - `openCount`, `resolvedCount`, `breachCount`
-  - `slaComplianceFirstResponse` (0–1)
-  - `workVsNoiseRatio`
-  - `byMailbox: { client, portal }`
-  - `byCategory: Record<TicketCategory, number>`
-  - `byExecutive: Array<{ userId, name, assigned, avgFirstResponseMs, breaches }>`
+- `openCount` — tickets with status not in RESOLVED, CLOSED
+- `resolvedCount` — resolvedAt in range
+- `breachCount` — SlaEvent (or existing SLA tables) in range
+- `slaComplianceFirstResponse` 0–1
+- `workVsNoiseRatio` — actionable vs not
+- `byMailbox: { client, portal }` using mailbox purpose helper
+- `byCategory: Record<TicketCategory, number>`
+- `byExecutive: Array<{ userId, name, assigned, avgFirstResponseMs, breaches }>`
 
-- [ ] **Step 1: Integration test** with seeded tickets across statuses
-- [ ] **Step 2: Implement** queries with Prisma aggregates (no raw SQL unless needed)
-- [ ] **Step 3: Commit** `feat: support metrics aggregation service`
+- [ ] Integration test with seeded tickets (PGlite, same harness as tickets tests)
+- [ ] Implement Prisma aggregates (no raw SQL unless required)
+- [ ] Commit `feat: support metrics aggregation service`
 
 ---
 
-### Task 2: Analytics dashboard UI
+### Task 2: Analytics dashboard
 
-**Files:**
-- Create: `app/(protected)/analytics/page.tsx`, `app/components/analytics-dashboard.tsx`
+Replace `/analytics` ComingLater.
 
-Replace `/analytics` coming-later:
-- Date range selector (7d / 30d default)
-- Stat cards + simple tables
-- Loading, empty (no data in range), error states
+- Admin-only (`requiredRolesForPath("/analytics")` is already ADMIN)
+- Range chips 7d / 30d
+- Stat cards + tables
+- Loading, empty (no tickets in range), error
 
-- [ ] **Step 1: Admin-only route**
-- [ ] **Step 2: Dashboard component**
-- [ ] **Step 3: E2E** admin sees metrics after seed
-- [ ] **Step 4: Commit** `feat: admin analytics dashboard`
+- [ ] Page + `analytics-dashboard.tsx`
+- [ ] E2E admin sees dashboard
+- [ ] Commit `feat: admin analytics dashboard`
 
 ---
 
 ### Task 3: Notice board
 
-**Files:**
-- Create: `Notice` model, `lib/notice/server/notice-service.ts`, notice pages/actions, `app/components/notice-banner.tsx`
-
 ```prisma
 model Notice {
-  id        String   @id @default(cuid())
-  title     String
-  body      String
-  pinned    Boolean  @default(false)
-  expiresAt DateTime?
+  id          String    @id @default(cuid())
+  title       String
+  body        String
+  pinned      Boolean   @default(false)
+  expiresAt   DateTime?
   createdById String
-  createdAt DateTime @default(now())
+  createdAt   DateTime  @default(now())
+  createdBy   User      @relation(...)
 }
 ```
 
-- [ ] **Step 1: Migration**
-- [ ] **Step 2: Admin CRUD** at `/notice`
-- [ ] **Step 3: Banner** on Support Desk for active pinned notices (both roles read)
-- [ ] **Step 4: Commit** `feat: admin notice board`
+- Admin CRUD `/notice`
+- Both roles: read active notices (not expired)
+- Pinned banner on Support Desk (`support-desk.tsx`)
+- Loading/empty/error
+
+- [ ] Migration + service + UI
+- [ ] Commit `feat: admin notice board`
 
 ---
 
 ### Task 4: Re-enable leave history
 
-**Files:**
-- Modify: `app/(protected)/leave/history/page.tsx`, `lib/auth/authorization.ts`, `app/components/app-shell.tsx` (leave nav)
+In `lib/auth/authorization.ts`, `/leave/history` currently returns `[]` (forbidden). Change to `BOTH_ROLES`. Add nested Leave nav link (hidden today). Page and `listLeaveHistory` already scope executives to `userId: user.id`.
 
-Per [2026-08-17-roster-leave-attendance-design.md](../specs/2026-08-17-roster-leave-attendance-design.md):
+- [ ] Unit test `requiredRolesForPath("/leave/history")` includes both roles
+- [ ] Nav link in authorization nav config
+- [ ] E2E both roles can open history (executive sees own rows)
+- [ ] `pnpm release:check`
+- [ ] Commit `feat: re-enable leave history`
 
-- [ ] **Step 1: Remove** forbidden redirect for `/leave/history`
-- [ ] **Step 2: Implement** history list page using existing leave service
-- [ ] **Step 3: Add** nested nav link
-- [ ] **Step 4: E2E** both roles can view history appropriate to role
-- [ ] **Step 5: Run** `pnpm release:check`
-- [ ] **Step 6: Commit** `feat: re-enable leave history`
+## Exit criteria
 
----
-
-## Phase 6 exit criteria
-
-- `/analytics` shows live metrics
+- `/analytics` live metrics
 - `/notice` CRUD + desk banner
-- `/leave/history` accessible
+- `/leave/history` authorized
 - `pnpm release:check` PASS

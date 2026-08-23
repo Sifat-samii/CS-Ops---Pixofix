@@ -1,13 +1,18 @@
 import { registerJobHandlers, processQueuedEmailEvents } from "./lib/jobs/processors";
+import { maintainGmailMailboxes } from "./lib/gmail/maintain";
 import { getPrismaClient } from "./lib/prisma";
 import { processSlaBreaches } from "./lib/tickets/server/sla-worker";
 
-registerJobHandlers();
+registerJobHandlers({ enableWorkers: true });
 
 const intervalMs = Number(process.env.WORKER_POLL_MS ?? 5_000);
 const slaIntervalMs = Number(process.env.WORKER_SLA_POLL_MS ?? 5 * 60_000);
+const gmailMaintainIntervalMs = Number(
+  process.env.GMAIL_MAINTAIN_POLL_MS ?? 24 * 60 * 60_000,
+);
 
 let lastSlaRunAt = 0;
+let lastGmailMaintainAt = 0;
 
 async function tick() {
   try {
@@ -23,6 +28,15 @@ async function tick() {
       await processSlaBreaches(getPrismaClient());
     } catch {
       process.stderr.write("worker_sla_tick_failed\n");
+    }
+  }
+
+  if (now - lastGmailMaintainAt >= gmailMaintainIntervalMs) {
+    lastGmailMaintainAt = now;
+    try {
+      await maintainGmailMailboxes(getPrismaClient());
+    } catch {
+      process.stderr.write("worker_gmail_maintain_failed\n");
     }
   }
 }

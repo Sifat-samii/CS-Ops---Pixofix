@@ -88,7 +88,7 @@ describe("listTicketActivity", () => {
       toAddresses: ["customer@example.com"],
       subject: "Re: Help needed",
       textBody: "We are on it.",
-      sentAt: new Date("2026-08-23T12:00:00.000Z"),
+      sentAt: new Date("2100-08-23T12:00:00.000Z"),
     });
 
     const activity = await listTicketActivity(prisma, ticket.id);

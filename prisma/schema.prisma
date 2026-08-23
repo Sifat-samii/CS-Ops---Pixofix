@@ -342,6 +342,12 @@ model LoginThrottle {
   @@index([lockedUntil])
 }
 
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
 enum TicketStatus {
   NEW
   OPEN

@@ -30,6 +30,7 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
   "/clients/new": ["ADMIN"],
   "/notice": ["ADMIN"],
   "/notifications": BOTH_ROLES,
+  "/admin/email-events": ["ADMIN"],
   "/profile": ["CS_EXECUTIVE"],
   "/sop": BOTH_ROLES,
 };
@@ -102,6 +103,7 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
         ],
       },
       { href: "/analytics", label: "Analytics" },
+      { href: "/admin/email-events", label: "Email ingest" },
       { href: "/clients", label: "Clients" },
       { href: "/notifications", label: "Notifications" },
       { href: "/notice", label: "Notice" },
@@ -162,6 +164,9 @@ export function requiredRolesForPath(pathname: string): readonly AppRole[] {
   }
   if (pathname === "/clients" || pathname.startsWith("/clients/")) {
     return BOTH_ROLES;
+  }
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    return ["ADMIN"];
   }
   return ROUTE_ROLES[pathname] ?? [];
 }

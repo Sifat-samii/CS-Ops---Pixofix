@@ -30,11 +30,14 @@
 | 2 | [2026-08-23-cs-ops-phase-2-operations-engine.md](./2026-08-23-cs-ops-phase-2-operations-engine.md) | SLA breach worker, in-app notifications, presence banners |
 | 3 | [2026-08-23-cs-ops-phase-3-support-desk-excellence.md](./2026-08-23-cs-ops-phase-3-support-desk-excellence.md) | Intelligent desk, board view, take ticket, templates v2, activity, Ticket Management |
 | 4 | [2026-08-23-cs-ops-phase-4-production-pipeline.md](./2026-08-23-cs-ops-phase-4-production-pipeline.md) | BullMQ, MinIO, ClamAV, Gmail hardening, ingest resilience |
-| 5 | [2026-08-23-cs-ops-phase-5-sop-knowledge-base.md](./2026-08-23-cs-ops-phase-5-sop-knowledge-base.md) | `/sop` library, editor, wizard, ticket guidance |
+| 5a | [2026-08-23-cs-ops-phase-5a-shift-handover.md](./2026-08-23-cs-ops-phase-5a-shift-handover.md) | Shift ticket handover + blocked sign-off |
+| 5b | [2026-08-23-cs-ops-phase-5-sop-knowledge-base.md](./2026-08-23-cs-ops-phase-5-sop-knowledge-base.md) | `/sop` CS Ops library, wizard, ticket guidance |
 | 6 | [2026-08-23-cs-ops-phase-6-analytics-admin.md](./2026-08-23-cs-ops-phase-6-analytics-admin.md) | `/analytics`, `/notice`, leave history |
 | 7 | [2026-08-23-cs-ops-phase-7-polish-production.md](./2026-08-23-cs-ops-phase-7-polish-production.md) | Team profile polish, file manager, health, docs |
 
-**Dependency order:** 1 → 2 → 3; 4 before 5 (SOP images); 2+3 before 6; 4+5+6 before 7.
+**Dependency order:** 1 → 2 → 3; 4 before 5a; **5a before 5b**; 2+3 before 6; 4+5+6 before 7.
+
+**Codex handoff:** [2026-08-23-codex-handoff-phase-5-to-7.md](./2026-08-23-codex-handoff-phase-5-to-7.md) · prompt [2026-08-23-codex-agent-prompt.md](./2026-08-23-codex-agent-prompt.md)
 
 ## File structure (program-wide)
 

@@ -5,6 +5,7 @@ import { getObjectStore } from "../storage/factory";
 import { isMailboxOutbound } from "../tickets/domain/mailbox-direction";
 import {
   ingestInboundEmail,
+  InboundEmailSkippedError,
   ingestMailboxAuthoredMessage,
 } from "../tickets/server/ticket-service";
 import type { GmailAdapter } from "./types";
@@ -65,38 +66,46 @@ export async function syncMailbox(
       continue;
     }
 
-    const ingested = await ingestInboundEmail(prisma, payload);
-    if (ingested.ticket.actionable) {
-      ticketIds.push(ingested.ticket.id);
-    }
-    if (!ingested.messageCreated) {
-      processed += 1;
-      continue;
-    }
-    for (const attachment of message.attachments) {
-      try {
-        await ingestAttachment(prisma, getObjectStore(), getAntivirusScanner(), {
-          ticketId: ingested.ticket.id,
-          mailboxId,
-          fileName: attachment.filename,
-          mimeType: attachment.mimeType,
-          body: attachment.data,
-        });
-      } catch {
-        await prisma.attachment.create({
-          data: {
+    try {
+      const ingested = await ingestInboundEmail(prisma, payload);
+      if (ingested.ticket.actionable) {
+        ticketIds.push(ingested.ticket.id);
+      }
+      if (!ingested.messageCreated) {
+        processed += 1;
+        continue;
+      }
+      for (const attachment of message.attachments) {
+        try {
+          await ingestAttachment(prisma, getObjectStore(), getAntivirusScanner(), {
             ticketId: ingested.ticket.id,
             mailboxId,
-            fileName: attachment.filename.replace(/[^\w.\- ()]/g, "_"),
+            fileName: attachment.filename,
             mimeType: attachment.mimeType,
-            sizeBytes: attachment.data.byteLength,
-            scanStatus: "FAILED",
-            objectKey: `rejected/${ingested.ticket.id}/${attachment.filename}`,
-          },
-        });
+            body: attachment.data,
+          });
+        } catch {
+          await prisma.attachment.create({
+            data: {
+              ticketId: ingested.ticket.id,
+              mailboxId,
+              fileName: attachment.filename.replace(/[^\w.\- ()]/g, "_"),
+              mimeType: attachment.mimeType,
+              sizeBytes: attachment.data.byteLength,
+              scanStatus: "FAILED",
+              objectKey: `rejected/${ingested.ticket.id}/${attachment.filename}`,
+            },
+          });
+        }
       }
+      processed += 1;
+    } catch (error) {
+      if (error instanceof InboundEmailSkippedError) {
+        processed += 1;
+        continue;
+      }
+      throw error;
     }
-    processed += 1;
   }
 
   await prisma.emailSyncCursor.upsert({

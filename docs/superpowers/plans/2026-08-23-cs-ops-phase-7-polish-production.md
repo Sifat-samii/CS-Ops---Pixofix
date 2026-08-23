@@ -2,120 +2,100 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans. Prerequisites: Phases 1–6 complete.
 
-**Goal:** Close approved polish specs, production health observability, file manager decision, documentation, launch checklist.
+**Goal:** Team profile polish, honest file manager, extended health, docs, launch checklist.
 
-**Architecture:** Minimal changes — mostly UI copy, health endpoints, docs, optional MinIO for file manager.
+**Architecture:** Small UI/docs/health changes. Optional MinIO for team files only if Phase 4 object store is already wired.
 
 **Tech Stack:** Same as master plan.
 
 ## Global Constraints
 
-(Inherit from master plan.)
-
----
+Inherit master plan. Do not weaken auth. Do not send client email from health/docs work.
 
 ## Files
 
-- Modify: `app/components/team-profile.tsx`, `lib/team/server/presenters.ts`, `app/api/health/route.ts`, `app/components/file-manager.tsx`, `AGENTS.md`, `CONTEXT.md`, `.env.example`, `docs/runbooks/office-server.md`, `tests/unit/team-presenters.test.ts`, `tests/e2e/health.spec.ts`
+- Modify: `app/components/team-profile.tsx`, `lib/team/server/presenters.ts`, `app/api/health/route.ts`, `app/components/file-manager.tsx`, `AGENTS.md`, `CONTEXT.md`, `.env.example`, `docs/runbooks/office-server.md`
+- Create: `docs/runbooks/production-launch-checklist.md`
+- Tests: `tests/unit/team-presenters.test.ts`, `tests/e2e/health.spec.ts`
 
 ---
 
 ### Task 1: Team profile view polish
 
-Per [2026-08-17-team-profile-view-polish-design.md](../specs/2026-08-17-team-profile-view-polish-design.md):
+Follow [2026-08-17-team-profile-view-polish-design.md](../specs/2026-08-17-team-profile-view-polish-design.md) exactly.
 
-**Files:**
-- Modify: `app/components/team-profile.tsx`, `lib/team/server/presenters.ts`, `tests/unit/team-presenters.test.ts`
+- Optional fields: `Not set` (reuse directory helper)
+- Missing metrics: `Not available yet`
+- Joining date: never `Joined Not set`
+- Employee ID: `font-mono`, not accent color
+- Spacing / Edit Profile class per spec
 
-- [ ] **Step 1: Update tests** — optional fields render `Not set`; performance metrics `Not available yet`
-- [ ] **Step 2: Run tests** — FAIL
-- [ ] **Step 3: Implement** presenter helpers; remove `displayBlank` if unused
-- [ ] **Step 4: Visual density** tweaks per spec (spacing, Edit Profile button class)
-- [ ] **Step 5: Run** `pnpm test tests/unit/team-presenters.test.ts` — PASS
-- [ ] **Step 6: Commit** `feat: team profile view polish`
+- [ ] Update unit tests first
+- [ ] Implement presenters + view
+- [ ] Commit `feat: team profile view polish`
 
 ---
 
-### Task 2: File manager — MinIO-backed or explicit local-only
+### Task 2: File manager honesty
 
-**Decision gate:** If Phase 4 MinIO is configured in office-server compose, wire upload/download to a `team-files` bucket. Else, update UI copy to state “Local browser only — files are not stored on server.”
+`app/components/file-manager.tsx` is frontend-only today.
 
-**Files:**
-- Modify: `app/components/file-manager.tsx`, optionally `app/(protected)/workspace/files/actions.ts`
+- If Phase 4 MinIO env is standard in office compose: optional `team-files` prefix using existing `getObjectStore()` — still require auth on every action.
+- Else: UI copy **Local browser only — files are not stored on the server.** Keep loading/empty/error. Do not imply a shared drive.
 
-- [ ] **Step 1: Document decision** in component header and AGENTS.md
-- [ ] **Step 2: If MinIO:** server actions upload/list/download with auth
-- [ ] **Step 3: If local-only:** remove misleading “manager” language; keep honest empty/error states
-- [ ] **Step 4: Commit** `feat: file manager production behavior`
+- [ ] Document the decision in AGENTS.md Known gaps or Routes `/workspace/files`
+- [ ] Commit `feat: file manager production behavior`
 
 ---
 
 ### Task 3: Health and observability
 
-**Files:**
-- Modify: `app/api/health/route.ts`, `worker.ts` (heartbeat file or DB row)
+Extend `GET /api/health` (already has DB + Gmail watch age):
 
-Health response additions:
-- `queues`: depth or in-memory processed count
-- `workerLastTickAt`
-- `gmailWatchAgeHours` per mailbox
-- `ollama`: up/down (existing degraded pattern)
+- `queues`: BullMQ enabled boolean + optional counts (no Redis password)
+- `workerLastTickAt` if you add a cheap heartbeat (file or `SystemSetting` key `worker.lastTickAt` updated in `worker.ts`)
+- Keep Gmail watch fields
+- Ollama up/degraded (existing pattern)
+- Never log secrets or mail bodies
 
-- [ ] **Step 1: Unit test** health shape
-- [ ] **Step 2: Implement** without logging secrets
-- [ ] **Step 3: E2E** `/api/health` returns 200 when DB up
-- [ ] **Step 4: Commit** `feat: extended health endpoint`
+- [ ] Unit or e2e: 200 when DB up; JSON shape includes `checks`
+- [ ] Commit `feat: extended health endpoint`
 
 ---
 
 ### Task 4: Documentation and launch checklist
 
-**Files:**
-- Modify: `AGENTS.md`, `CONTEXT.md`, `.env.example`, `docs/runbooks/office-server.md`
-- Create: `docs/runbooks/production-launch-checklist.md`
+Create `docs/runbooks/production-launch-checklist.md`:
 
-Checklist items (adapted from SQL plan §16):
-- Human-only client email policy verified
+- Human-only client email + CI test present
 - Dual mailbox OAuth + watch
-- Redis/MinIO/ClamAV in compose
-- Backup restore tested
+- Redis / MinIO / ClamAV in prod compose
+- Backup restore
 - `pnpm release:check` on office server
-- No automated client email regression test in CI
+- Handover + SOP live
+- Analytics / notice / leave history
+- No automated client email
 
-- [ ] **Step 1: Update all docs** with new routes, env vars, phases shipped
-- [ ] **Step 2: Launch checklist** markdown
-- [ ] **Step 3: Commit** `docs: production launch checklist and AGENTS sync`
+Update `AGENTS.md`, `CONTEXT.md`, `.env.example`, `docs/runbooks/office-server.md` for new routes: `/workspace/handover`, live `/sop`, `/analytics`, `/notice`, `/leave/history`.
+
+- [ ] Commit `docs: production launch checklist and AGENTS sync`
 
 ---
 
 ### Task 5: Final release gate
 
-- [ ] **Step 1: Run** `pnpm release:check`
-- [ ] **Step 2: Fix** any regressions
-- [ ] **Step 3: Tag** release notes in CHANGELOG if project uses one
-- [ ] **Step 4: Commit** `chore: phase 7 complete — production ready`
+- [ ] `pnpm release:check` PASS
+- [ ] Fix regressions
+- [ ] Commit `chore: phase 7 complete — production ready`
 
----
-
-## Phase 7 exit criteria
+## Exit criteria
 
 - Team profile polish shipped
-- File manager behavior documented and honest
-- Health endpoint extended
-- Docs + launch checklist current
-- Full program `pnpm release:check` PASS
+- File manager copy/behavior honest
+- Health extended
+- Docs + checklist current
+- Program `pnpm release:check` PASS
 
----
+## Program done when
 
-## Program completion definition
-
-All seven phases merged. System meets:
-
-- Zero automated client email (guard + CI test)
-- Smart triage with human apply + draft-first-response UX
-- SLA worker + in-app notifications + presence
-- Excellent Support Desk (table + board, take ticket, templates, activity)
-- Production pipeline (BullMQ, MinIO, ClamAV, Gmail hardening)
-- SOP library linked to tickets
-- Admin analytics + notices + leave history
-- Team polish + observability + runbooks
+All seven phases merged, including Phase 5a handover ack + blocked sign-off and CS Ops SOP library (not the old HTML pack).

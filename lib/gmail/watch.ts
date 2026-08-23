@@ -1,4 +1,15 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
+export function watchExpiryAgeHours(
+  expiry: Date | null,
+  now: Date,
+): number | null {
+  if (!expiry) {
+    return null;
+  }
+  return (expiry.getTime() - now.getTime()) / HOUR_MS;
+}
 
 export function isInvalidHistoryError(error: unknown): boolean {
   if (!error || typeof error !== "object") {

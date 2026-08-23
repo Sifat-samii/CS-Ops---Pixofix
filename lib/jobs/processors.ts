@@ -3,7 +3,12 @@ import { getAiProvider } from "../ai/factory";
 import { getGmailAdapter } from "../gmail/adapter-factory";
 import { syncMailbox } from "../gmail/sync";
 import { getPrismaClient } from "../prisma";
-import { aiInsightQueue, gmailSyncQueue } from "./queue";
+import {
+  getAiInsightQueue,
+  getGmailSyncQueue,
+  isBullMQEnabled,
+  registerQueueWorkers,
+} from "./queue";
 
 export async function processGmailSyncJob(payload: {
   mailboxId: string;
@@ -37,7 +42,7 @@ export async function processGmailSyncJob(payload: {
       data: { status: result.fullSyncRequired ? "NEEDS_FULL_SYNC" : "PROCESSED" },
     });
     for (const ticketId of result.ticketIds) {
-      await aiInsightQueue.enqueue({ ticketId });
+      await getAiInsightQueue().enqueue({ ticketId });
     }
   } catch (error) {
     await prisma.emailEvent.updateMany({
@@ -76,13 +81,18 @@ export async function processAiInsightJob(payload: {
 
 let handlersRegistered = false;
 
-export function registerJobHandlers() {
+export function registerJobHandlers(options: { enableWorkers?: boolean } = {}) {
   if (handlersRegistered) {
     return;
   }
   handlersRegistered = true;
-  gmailSyncQueue.subscribe(processGmailSyncJob);
-  aiInsightQueue.subscribe(processAiInsightJob);
+  if (isBullMQEnabled() && !options.enableWorkers) {
+    return;
+  }
+  registerQueueWorkers({
+    gmailSync: processGmailSyncJob,
+    aiInsight: processAiInsightJob,
+  });
 }
 
 export async function replayFailedEmailEvents() {
@@ -97,7 +107,7 @@ export async function replayFailedEmailEvents() {
       where: { id: event.id },
       data: { status: "QUEUED" },
     });
-    await gmailSyncQueue.enqueue({
+    await getGmailSyncQueue().enqueue({
       mailboxId: event.mailboxId,
       providerEventId: event.providerEventId,
       historyId: event.historyId ?? undefined,

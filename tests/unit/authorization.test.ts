@@ -110,6 +110,7 @@ describe("role route matrix and navigation", () => {
       "/attendance",
       "/attendance/history",
       "/analytics",
+      "/admin/email-events",
       "/clients/new",
       "/notice",
     ];
@@ -153,6 +154,7 @@ describe("role route matrix and navigation", () => {
       "Day board",
       "Attendance History",
       "Analytics",
+      "Email ingest",
       "Clients",
       "Notifications",
       "Notice",

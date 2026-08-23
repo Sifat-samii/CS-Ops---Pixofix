@@ -31,7 +31,9 @@ If a refresh token is already in `.env`, the command skips consent and only rene
 
 ## Watch
 
-The worker renews `users.watch` when `EmailSyncCursor.watchExpiry` is missing or within 24 hours. Renewing does not advance `historyId`. Google watches expire after at most 7 days; daily renewal is required.
+The worker renews `users.watch` when `EmailSyncCursor.watchExpiry` is missing or within 24 hours (`maintainGmailMailboxes` on a daily tick). Renewing does not advance `historyId`. Google watches expire after at most 7 days; daily renewal is required.
+
+`/api/health` exposes each mailbox’s `watchExpiry` and remaining `watchAgeHours` under `checks.gmail`.
 
 The worker also runs `history.list` at most once per 60 seconds per mailbox (`GMAIL_FALLBACK_SYNC_MS`) so dropped Pub/Sub deliveries still ingest.
 

@@ -1,6 +1,10 @@
-import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import type { Prisma, PrismaClient, Ticket } from "../../../generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import type { AppRole } from "../../auth/authorization";
+import {
+  getExcludedSenders,
+  isExcludedSender,
+} from "../../settings/excluded-senders";
 import {
   inboundDedupeKey,
   reopenDedupeKey,
@@ -24,6 +28,7 @@ import {
   type TicketStatus,
 } from "../domain/status";
 import { formatTicketNumber } from "../domain/ticket-number";
+import { parseTicketNumberFromSubject } from "../domain/subject-ticket-match";
 import { ensureSlaPolicies } from "./sla-policies";
 import {
   assignTicket as assignTicketToExecutive,
@@ -66,6 +71,13 @@ export type TicketListFilter = {
   cursor?: string;
 };
 
+export class InboundEmailSkippedError extends Error {
+  constructor() {
+    super("Inbound email skipped");
+    this.name = "InboundEmailSkippedError";
+  }
+}
+
 export async function ingestInboundEmail(
   prisma: PrismaClient,
   input: InboundEmailInput,
@@ -89,7 +101,11 @@ export async function ingestInboundEmail(
     const mailbox = await transaction.emailMailbox.findUniqueOrThrow({
       where: { id: input.mailboxId },
     });
-    const triage = triageInbound(mailbox.address, input);
+    const excludedSenders = await getExcludedSenders(transaction);
+    if (isExcludedSender(input.fromAddress, excludedSenders)) {
+      throw new InboundEmailSkippedError();
+    }
+    const triage = triageInbound(mailbox.address, input, excludedSenders);
 
     const existingTicket = await transaction.ticket.findUnique({
       where: {
@@ -101,62 +117,33 @@ export async function ingestInboundEmail(
     });
 
     if (existingTicket) {
-      const previousStatus = existingTicket.status;
-      let reopened = false;
-      if (triage.classified.actionable) {
-        const nextStatus = statusAfterCustomerReply(existingTicket.status);
-        if (nextStatus !== existingTicket.status) {
-          reopened = true;
-          await transitionTicket(transaction, {
-            ticketId: existingTicket.id,
-            toStatus: nextStatus,
-            reason: "Customer reply reopened the ticket",
-          });
-        }
-      }
-      await transaction.ticketMessage.create({
-        data: inboundMessageUnchecked(existingTicket.id, input),
+      return appendInboundToExistingTicket(transaction, {
+        existingTicket,
+        input,
+        triage,
       });
-      if (triage.fileLinks.length > 0) {
-        await transaction.ticketFileLink.createMany({
-          data: triage.fileLinks.map((link) => ({
-            ticketId: existingTicket.id,
-            ...link,
-          })),
+    }
+
+    const subjectTicketNumber = parseTicketNumberFromSubject(input.subject);
+    if (subjectTicketNumber) {
+      const subjectMatchedTicket = await transaction.ticket.findFirst({
+        where: {
+          mailboxId: input.mailboxId,
+          number: subjectTicketNumber,
+        },
+      });
+      if (subjectMatchedTicket) {
+        await logThreadIdMismatchAudit(transaction, {
+          ticketId: subjectMatchedTicket.id,
+          input,
+          matchedTicketNumber: subjectTicketNumber,
+        });
+        return appendInboundToExistingTicket(transaction, {
+          existingTicket: subjectMatchedTicket,
+          input,
+          triage,
         });
       }
-      const ticket = await transaction.ticket.findUniqueOrThrow({
-        where: { id: existingTicket.id },
-        include: { assignment: true },
-      });
-      if (ticket.assignment && triage.classified.actionable) {
-        const assigneeId = ticket.assignment.assigneeId;
-        await notifyUser(transaction, {
-          userId: assigneeId,
-          ticketId: ticket.id,
-          title: "Customer replied",
-          body: `${ticket.number}: ${ticket.subject}`,
-          dedupeKey: inboundDedupeKey(
-            ticket.id,
-            assigneeId,
-            input.gmailMessageId,
-          ),
-        });
-        if (reopened) {
-          await notifyUser(transaction, {
-            userId: assigneeId,
-            ticketId: ticket.id,
-            title: "Ticket reopened",
-            body: `${ticket.number} reopened from ${previousStatus}`,
-            dedupeKey: reopenDedupeKey(
-              ticket.id,
-              assigneeId,
-              previousStatus,
-            ),
-          });
-        }
-      }
-      return { ticket, created: false as const, messageCreated: true as const };
     }
 
     const priority = input.priority ?? "MEDIUM";
@@ -934,7 +921,11 @@ function inboundMessageUnchecked(
   };
 }
 
-function triageInbound(mailboxAddress: string, input: InboundEmailInput) {
+function triageInbound(
+  mailboxAddress: string,
+  input: InboundEmailInput,
+  excludedSenders: readonly string[],
+) {
   return {
     classified: classifyInboundEmail({
       mailboxAddress,
@@ -943,9 +934,112 @@ function triageInbound(mailboxAddress: string, input: InboundEmailInput) {
       textBody: input.textBody,
       htmlBody: input.htmlBody,
       autoSubmitted: input.autoSubmitted,
+      excludedSenders,
     }),
     fileLinks: extractFileLinks(input.textBody, input.htmlBody),
     projectReference: extractProjectReference(input.subject, input.textBody),
     due: extractClientDue(`${input.subject}\n${input.textBody}`, input.sentAt),
   };
+}
+
+type InboundTriage = ReturnType<typeof triageInbound>;
+
+async function appendInboundToExistingTicket(
+  transaction: Prisma.TransactionClient,
+  input: {
+    existingTicket: Ticket;
+    input: InboundEmailInput;
+    triage: InboundTriage;
+  },
+) {
+  const previousStatus = input.existingTicket.status;
+  let reopened = false;
+  if (input.triage.classified.actionable) {
+    const nextStatus = statusAfterCustomerReply(input.existingTicket.status);
+    if (nextStatus !== input.existingTicket.status) {
+      reopened = true;
+      await transitionTicket(transaction, {
+        ticketId: input.existingTicket.id,
+        toStatus: nextStatus,
+        reason: "Customer reply reopened the ticket",
+      });
+    }
+  }
+  await transaction.ticketMessage.create({
+    data: inboundMessageUnchecked(input.existingTicket.id, input.input),
+  });
+  if (input.triage.fileLinks.length > 0) {
+    await transaction.ticketFileLink.createMany({
+      data: input.triage.fileLinks.map((link) => ({
+        ticketId: input.existingTicket.id,
+        ...link,
+      })),
+    });
+  }
+  const ticket = await transaction.ticket.findUniqueOrThrow({
+    where: { id: input.existingTicket.id },
+    include: { assignment: true },
+  });
+  if (ticket.assignment && input.triage.classified.actionable) {
+    const assigneeId = ticket.assignment.assigneeId;
+    await notifyUser(transaction, {
+      userId: assigneeId,
+      ticketId: ticket.id,
+      title: "Customer replied",
+      body: `${ticket.number}: ${ticket.subject}`,
+      dedupeKey: inboundDedupeKey(
+        ticket.id,
+        assigneeId,
+        input.input.gmailMessageId,
+      ),
+    });
+    if (reopened) {
+      await notifyUser(transaction, {
+        userId: assigneeId,
+        ticketId: ticket.id,
+        title: "Ticket reopened",
+        body: `${ticket.number} reopened from ${previousStatus}`,
+        dedupeKey: reopenDedupeKey(ticket.id, assigneeId, previousStatus),
+      });
+    }
+  }
+  return { ticket, created: false as const, messageCreated: true as const };
+}
+
+async function logThreadIdMismatchAudit(
+  transaction: Prisma.TransactionClient,
+  input: {
+    ticketId: string;
+    input: InboundEmailInput;
+    matchedTicketNumber: string;
+  },
+) {
+  const ticket = await transaction.ticket.findUnique({
+    where: { id: input.ticketId },
+    include: { assignment: true },
+  });
+  const actorId =
+    ticket?.assignment?.assigneeId ??
+    (
+      await transaction.user.findFirst({
+        where: { role: "ADMIN", accountStatus: "ACTIVE" },
+        select: { id: true },
+      })
+    )?.id;
+  if (!actorId) {
+    return;
+  }
+  await transaction.auditLog.create({
+    data: {
+      actorId,
+      targetId: actorId,
+      action: "THREAD_ID_MISMATCH",
+      details: {
+        ticketId: input.ticketId,
+        matchedTicketNumber: input.matchedTicketNumber,
+        gmailThreadId: input.input.gmailThreadId,
+        gmailMessageId: input.input.gmailMessageId,
+      },
+    },
+  });
 }

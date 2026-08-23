@@ -242,10 +242,33 @@ let closing = false;
 async function close() {
   if (closing) return;
   closing = true;
-  next.kill();
-  await server.close();
+  await stopNext();
+  await Promise.race([
+    server.close(),
+    new Promise<void>((resolveClose) => setTimeout(resolveClose, 5_000)),
+  ]);
+}
+
+async function stopNext() {
+  if (!next.pid) return;
+  if (process.platform !== "win32") {
+    next.kill("SIGTERM");
+    return;
+  }
+  await new Promise<void>((resolveStop) => {
+    const taskkill = spawn(
+      "taskkill",
+      ["/pid", String(next.pid), "/T", "/F"],
+      { stdio: "ignore", windowsHide: true },
+    );
+    taskkill.once("exit", () => resolveStop());
+    taskkill.once("error", () => resolveStop());
+  });
 }
 
 process.once("SIGINT", () => void close().finally(() => process.exit(0)));
 process.once("SIGTERM", () => void close().finally(() => process.exit(0)));
-next.once("exit", (code) => void close().finally(() => process.exit(code ?? 1)));
+next.once("exit", (code) => {
+  if (closing) return;
+  void close().finally(() => process.exit(code ?? 1));
+});

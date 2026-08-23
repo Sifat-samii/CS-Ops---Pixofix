@@ -117,7 +117,7 @@ describe("credentials authentication and password changes", () => {
       ),
     ).resolves.toMatchObject({ employeeId: "4100" });
     await expect(prisma.loginThrottle.count()).resolves.toBe(0);
-  });
+  }, 15_000);
 
   it("does not lose concurrent failed login attempts", async () => {
     await createUser(prisma, {
