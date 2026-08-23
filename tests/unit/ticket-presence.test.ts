@@ -4,6 +4,7 @@ import {
   PRESENCE_TTL_MS,
   formatPresenceLine,
   isFreshPresence,
+  isReplyBlockedByPresence,
 } from "../../lib/tickets/domain/presence";
 
 describe("ticket presence freshness", () => {
@@ -27,5 +28,15 @@ describe("ticket presence freshness", () => {
     expect(
       formatPresenceLine({ name: "Ada Khan", state: "REPLYING" }),
     ).toBe("Ada Khan is drafting a reply");
+  });
+
+  it("blocks send when another user is replying", () => {
+    expect(isReplyBlockedByPresence([])).toBe(false);
+    expect(
+      isReplyBlockedByPresence([{ state: "VIEWING" }]),
+    ).toBe(false);
+    expect(
+      isReplyBlockedByPresence([{ state: "REPLYING" }]),
+    ).toBe(true);
   });
 });

@@ -15,3 +15,9 @@ export function formatPresenceLine(input: {
   }
   return `${input.name} is viewing this ticket`;
 }
+
+export function isReplyBlockedByPresence(
+  rows: ReadonlyArray<{ state: PresenceState }>,
+): boolean {
+  return rows.some((row) => row.state === "REPLYING");
+}

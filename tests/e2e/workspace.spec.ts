@@ -383,6 +383,30 @@ test("Admin can open notifications", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
 });
 
+test("Admin sees reply collision banner when executive is drafting", async ({
+  browser,
+}) => {
+  const adminContext = await browser.newContext();
+  const execContext = await browser.newContext();
+  const adminPage = await adminContext.newPage();
+  const execPage = await execContext.newPage();
+
+  await signIn(adminPage, E2E_ADMIN_EMPLOYEE_ID);
+  await signIn(execPage, E2E_EXECUTIVE_EMPLOYEE_ID);
+
+  await execPage.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
+  await adminPage.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
+
+  await execPage.getByPlaceholder("Write a reply").fill("Drafting a reply for the client.");
+  await expect(
+    adminPage.getByText("E2E Executive is drafting a reply"),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(adminPage.getByRole("button", { name: "Send reply" })).toBeDisabled();
+
+  await adminContext.close();
+  await execContext.close();
+});
+
 async function signIn(
   page: import("@playwright/test").Page,
   employeeId: string,

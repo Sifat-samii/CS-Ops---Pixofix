@@ -11,6 +11,7 @@ export function PendingButton({
   disabled,
   name,
   role,
+  title,
   value,
 }: {
   "aria-current"?: boolean | "true" | "false";
@@ -20,6 +21,7 @@ export function PendingButton({
   disabled?: boolean;
   name?: string;
   role?: string;
+  title?: string;
   value?: string;
 }) {
   const { pending } = useFormStatus();
@@ -30,6 +32,7 @@ export function PendingButton({
       disabled={pending || disabled}
       name={name}
       role={role}
+      title={title}
       type="submit"
       value={value}
     >

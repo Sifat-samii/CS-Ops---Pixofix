@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 
 import {
   addInternalNoteAction,
+  applyAiTriageAction,
   assignTicketAction,
   changeStatusAction,
   replyToTicketAction,
@@ -16,6 +17,9 @@ import {
   type IntakeChannel,
   type TicketCategory,
 } from "../../lib/tickets/domain/category";
+import { categoryLabel } from "../../lib/tickets/domain/category-labels";
+import { needsFirstResponse } from "../../lib/tickets/domain/first-response";
+import type { TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
 import { PendingButton } from "./pending-button";
 
@@ -51,14 +55,19 @@ export function AssignTicketForm({
 }
 
 export function ReplyForm({
+  draft,
+  onDraftChange,
+  replyBlocked = false,
   templates = [],
   ticketId,
 }: {
+  draft: string;
+  onDraftChange: (value: string) => void;
+  replyBlocked?: boolean;
   templates?: Array<{ id: string; title: string; body: string }>;
   ticketId: string;
 }) {
   const [state, action] = useActionState(replyToTicketAction, initialState);
-  const [draft, setDraft] = useState("");
   return (
     <form action={action} className="space-y-3">
       <input name="ticketId" type="hidden" value={ticketId} />
@@ -69,8 +78,8 @@ export function ReplyForm({
               className="ui-btn px-2.5 py-1 text-[13px]"
               key={template.id}
               onClick={() => {
-                setDraft((current) =>
-                  current ? `${current}\n${template.body}` : template.body,
+                onDraftChange(
+                  draft ? `${draft}\n${template.body}` : template.body,
                 );
               }}
               type="button"
@@ -83,12 +92,131 @@ export function ReplyForm({
       <textarea
         className="ui-field min-h-32 w-full px-3 py-2 text-sm disabled:opacity-55"
         name="textBody"
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => onDraftChange(event.target.value)}
         placeholder="Write a reply. This is sent only after you click Send."
         required
         value={draft}
       />
-      <PendingButton pendingLabel="Sending…">Send reply</PendingButton>
+      <PendingButton
+        disabled={replyBlocked}
+        pendingLabel="Sending…"
+        title={
+          replyBlocked
+            ? "Another person is drafting a reply on this ticket."
+            : undefined
+        }
+      >
+        Send reply
+      </PendingButton>
+      <ActionError message={state.error} />
+    </form>
+  );
+}
+
+export function TicketConversationSection({
+  firstRespondedAt,
+  actionable,
+  onDraftActivity,
+  replyBlocked = false,
+  suggestedReply,
+  templates,
+  ticketId,
+}: {
+  firstRespondedAt: Date | null;
+  actionable: boolean;
+  onDraftActivity?: (draft: string) => void;
+  replyBlocked?: boolean;
+  suggestedReply: string | null;
+  templates: Array<{ id: string; title: string; body: string }>;
+  ticketId: string;
+}) {
+  const [draft, setDraft] = useState("");
+  const showFirstResponse = needsFirstResponse({
+    actionable,
+    firstRespondedAt,
+  });
+  const updateDraft = (value: string) => {
+    setDraft(value);
+    onDraftActivity?.(value);
+  };
+
+  return (
+    <div className="space-y-4">
+      {showFirstResponse ? (
+        <div className="rounded-xl border border-warning/30 bg-warning/10 p-4">
+          <h3 className="text-sm font-semibold text-warning">
+            First response needed
+          </h3>
+          <p className="mt-1 text-sm text-muted">
+            Review the suggested reply below, insert it into your draft, edit if
+            needed, then click Send reply. Nothing is sent automatically.
+          </p>
+          {suggestedReply ? (
+            <div className="mt-3 space-y-2">
+              <p className="whitespace-pre-wrap text-sm">{suggestedReply}</p>
+              <button
+                className="ui-btn px-2.5 py-1 text-[13px]"
+                onClick={() => {
+                  updateDraft(
+                    draft ? `${draft}\n${suggestedReply}` : suggestedReply,
+                  );
+                }}
+                type="button"
+              >
+                Insert suggested reply
+              </button>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-muted">
+              Advisory AI has not suggested a reply yet.
+            </p>
+          )}
+        </div>
+      ) : null}
+      <ReplyForm
+        draft={draft}
+        onDraftChange={updateDraft}
+        replyBlocked={replyBlocked}
+        templates={templates}
+        ticketId={ticketId}
+      />
+      <InternalNoteForm ticketId={ticketId} />
+    </div>
+  );
+}
+
+export function ApplyAiTriageForm({
+  currentCategory,
+  currentPriority,
+  insight,
+  ticketId,
+}: {
+  currentCategory: TicketCategory;
+  currentPriority: TicketPriority;
+  insight: {
+    id: string;
+    category: string | null;
+    priority: TicketPriority | null;
+    summary: string | null;
+  };
+  ticketId: string;
+}) {
+  const [state, action] = useActionState(applyAiTriageAction, initialState);
+  return (
+    <form action={action} className="space-y-3 border-t border-white/10 pt-3">
+      <input name="ticketId" type="hidden" value={ticketId} />
+      <input name="insightId" type="hidden" value={insight.id} />
+      <p className="text-xs text-muted">
+        Category: {categoryLabel(currentCategory)} →{" "}
+        {insight.category ?? "unchanged"}
+      </p>
+      <p className="text-xs text-muted">
+        Priority: {currentPriority} → {insight.priority ?? "unchanged"}
+      </p>
+      {insight.summary ? (
+        <p className="text-sm text-muted">{insight.summary}</p>
+      ) : null}
+      <PendingButton pendingLabel="Applying…">Apply AI triage</PendingButton>
       <ActionError message={state.error} />
     </form>
   );

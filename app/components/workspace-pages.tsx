@@ -11,11 +11,11 @@ import { TicketTable, type TicketRow } from "./ticket-table";
 import { PriorityBadge, StatusBadge } from "./ticket-table";
 import {
   AssignTicketForm,
-  InternalNoteForm,
-  ReplyForm,
+  ApplyAiTriageForm,
   StatusForm,
   TriageForm,
 } from "./ticket-forms";
+import { TicketConversationWithPresence } from "./ticket-presence-banner";
 import { AttachmentDownloadForm } from "./attachment-download";
 import { PageHeader } from "./page-header";
 import type { IntakeChannel, TicketCategory } from "../../lib/tickets/domain/category";
@@ -160,10 +160,12 @@ export function AssignmentView({
 }
 
 export function TicketDetailView({
+  presence,
   related,
   templates,
   ticket,
 }: {
+  presence: string[];
   related: Array<{ id: string; number: string; subject: string }>;
   templates: Array<{ id: string; title: string; body: string }>;
   ticket: {
@@ -202,9 +204,12 @@ export function TicketDetailView({
     aiInsights: Array<{
       id: string;
       status: string;
+      category: string | null;
+      priority: TicketPriority | null;
       summary: string | null;
       suggestedReply: string | null;
     }>;
+    firstRespondedAt: Date | null;
   };
 }) {
   const latestInsight = ticket.aiInsights[0];
@@ -244,8 +249,14 @@ export function TicketDetailView({
               </article>
             ))
           )}
-          <ReplyForm templates={templates} ticketId={ticket.id} />
-          <InternalNoteForm ticketId={ticket.id} />
+          <TicketConversationWithPresence
+            actionable={ticket.actionable}
+            firstRespondedAt={ticket.firstRespondedAt}
+            initialPresence={presence}
+            suggestedReply={latestInsight?.suggestedReply ?? null}
+            templates={templates}
+            ticketId={ticket.id}
+          />
         </div>
         <div className="space-y-5">
           <div className="ui-panel p-4">
@@ -324,6 +335,17 @@ export function TicketDetailView({
               <div className="space-y-3 text-sm">
                 <p>{latestInsight.summary}</p>
                 <p className="text-muted">{latestInsight.suggestedReply}</p>
+                <ApplyAiTriageForm
+                  currentCategory={ticket.category}
+                  currentPriority={ticket.priority}
+                  insight={{
+                    id: latestInsight.id,
+                    category: latestInsight.category,
+                    priority: latestInsight.priority,
+                    summary: latestInsight.summary,
+                  }}
+                  ticketId={ticket.id}
+                />
               </div>
             )}
           </div>
