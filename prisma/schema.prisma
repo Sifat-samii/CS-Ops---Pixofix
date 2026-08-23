@@ -70,6 +70,8 @@ model User {
   availabilityIntervals  AvailabilityInterval[]
   rosterPatternSlots     RosterPatternSlot[]
   weeklyHolidayWorkingDays WeeklyHolidayWorkingDay[] @relation("WeeklyHolidayWorkingDayCreator")
+  handoversFrom          TicketHandover[] @relation("HandoverFrom")
+  handoversTo            TicketHandover[] @relation("HandoverTo")
 }
 
 enum AvailabilityStatus {
@@ -82,6 +84,14 @@ enum TicketAssignmentSource {
   AUTO
   ADMIN
   SELF
+  HANDOVER
+}
+
+enum TicketHandoverStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
 }
 
 enum RosterWeekStatus {
@@ -138,6 +148,7 @@ model Shift {
   slots           RosterSlot[]
   overtimeEntries OvertimeEntry[]
   patternSlots    RosterPatternSlot[]
+  handovers       TicketHandover[]
 }
 
 model RosterWeek {
@@ -499,6 +510,7 @@ model Ticket {
   fileLinks           TicketFileLink[]
   presence            TicketPresence[]
   readCursors         TicketReadCursor[]
+  handoverItems       TicketHandoverItem[]
 
   @@unique([mailboxId, gmailThreadId])
   @@index([status, priority])
@@ -520,6 +532,37 @@ model TicketAssignment {
   assignee   User                   @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
 
   @@index([assigneeId])
+}
+
+model TicketHandover {
+  id            String               @id @default(cuid())
+  fromUserId    String
+  toUserId      String
+  shiftId       String
+  workDate      DateTime             @db.Date
+  status        TicketHandoverStatus @default(PENDING)
+  summary       String               @default("")
+  declineReason String               @default("")
+  createdAt     DateTime             @default(now())
+  acceptedAt    DateTime?
+  fromUser      User                 @relation("HandoverFrom", fields: [fromUserId], references: [id], onDelete: Restrict)
+  toUser        User                 @relation("HandoverTo", fields: [toUserId], references: [id], onDelete: Restrict)
+  shift         Shift                @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  items         TicketHandoverItem[]
+
+  @@index([fromUserId, status])
+  @@index([toUserId, status])
+}
+
+model TicketHandoverItem {
+  id         String         @id @default(cuid())
+  handoverId String
+  ticketId   String
+  handover   TicketHandover @relation(fields: [handoverId], references: [id], onDelete: Cascade)
+  ticket     Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@unique([handoverId, ticketId])
+  @@index([ticketId])
 }
 
 model TicketStatusEvent {

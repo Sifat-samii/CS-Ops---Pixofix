@@ -1,11 +1,14 @@
 import type { TicketRow } from "../../../app/components/ticket-table";
-import type { PrismaClient } from "../../../generated/prisma/client";
+import type {
+  PrismaClient,
+  TicketAssignmentSource,
+} from "../../../generated/prisma/client";
 import type { AvailabilityStatus } from "../../availability/domain/status";
 import { listPresentExecutives } from "../../availability/server/availability-service";
 import { toTicketRow } from "./presenters";
 
 export type AssignmentCard = TicketRow & {
-  source: "AUTO" | "ADMIN" | "SELF" | null;
+  source: TicketAssignmentSource | null;
 };
 
 export type AssignmentColumn = {
@@ -72,7 +75,7 @@ export async function listAssignmentBoard(
 
 function toAssignmentCard(ticket: Parameters<typeof toTicketRow>[0] & {
   assignment?: {
-    source: "AUTO" | "ADMIN" | "SELF";
+    source: TicketAssignmentSource;
     assignee?: { id: string; name: string } | null;
   } | null;
 }): AssignmentCard {
