@@ -332,6 +332,15 @@ export function MessagesWorkspace({
           onSelect={(conversationId, item) =>
             selectConversation(conversationId, item)
           }
+          onStarChange={(conversationId, starred, defaultStarred) => {
+            setRailItems((current) =>
+              current.map((item) =>
+                item.id === conversationId
+                  ? { ...item, starred, defaultStarred }
+                  : item,
+              ),
+            );
+          }}
           people={peopleOptions}
           rail={railItems}
           search={<MessagesSearch onSelectHit={onSearchHit} variant="rail" />}
@@ -349,6 +358,7 @@ export function MessagesWorkspace({
             composer={composer}
             conversationId={selected.id}
             conversationType={selected.type}
+            directUserId={selected.otherUserId ?? undefined}
             error={syncError}
             highlightMessageId={highlightMessageId}
             loading={messagesLoading}
@@ -377,6 +387,7 @@ export function MessagesWorkspace({
             onQuote={onQuote}
             onRetry={() => syncPullRef.current()}
             title={selected.title}
+            topic={selected.topic}
             viewerId={viewer.id}
             viewerRole={viewer.role}
           />
@@ -567,3 +578,5 @@ function advanceSyncCursor(
   }
   return next;
 }
+
+

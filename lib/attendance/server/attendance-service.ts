@@ -1,4 +1,4 @@
-import {
+﻿import {
   addUtcDays,
   calendarDateInTimeZone,
   dateKey,
@@ -14,6 +14,8 @@ import {
   formatDurationMinutes,
   isLate,
   isLeftEarly,
+  lateDurationMinutes,
+  leftEarlyDurationMinutes,
   isWithinPresentWindow,
   shiftWindow,
   workingMinutes,
@@ -337,6 +339,223 @@ export async function listAttendanceHistory(
     .filter((day) => day.present + day.absent + day.leave > 0);
 }
 
+export type MonthlyAttendanceDayDetail = {
+  status: AttendanceStatus;
+  shiftId: string | null;
+  shiftName: string | null;
+  shiftStartTime: string | null;
+  shiftEndTime: string | null;
+  shiftSortOrder: number | null;
+  clockInAt: string | null;
+  signOffAt: string | null;
+  lateMinutes: number;
+  leftEarlyMinutes: number;
+  breakMinutes: number;
+  workingMinutes: number;
+  overtimeMinutes: number;
+};
+
+export type MonthlyAttendancePerson = {
+  userId: string;
+  name: string;
+  employeeId: string;
+  present: number;
+  absent: number;
+  leave: number;
+  recordedDays: number;
+  attendanceRate: number | null;
+  clockedMinutes: number;
+  lateDays: number;
+  earlyLeaveDays: number;
+  breakDays: number;
+  breakMinutes: number;
+  workingMinutes: number;
+  overtimeDays: number;
+  overtimeMinutes: number;
+  days: Record<string, AttendanceStatus>;
+  dayDetails: Record<string, MonthlyAttendanceDayDetail>;
+};
+
+export type MonthlyAttendanceRecord = {
+  month: string;
+  monthLabel: string;
+  from: string;
+  to: string;
+  days: string[];
+  people: MonthlyAttendancePerson[];
+  totals: { present: number; absent: number; leave: number; recordedDays: number; clockedMinutes: number };
+};
+
+export async function getMonthlyAttendanceRecord(
+  db: Db,
+  input: { month?: string; now?: Date } = {},
+): Promise<MonthlyAttendanceRecord> {
+  const today = calendarDateInTimeZone(input.now ?? new Date());
+  const month = parseAttendanceMonth(input.month, today);
+  const from = new Date(Date.UTC(month.year, month.monthIndex, 1));
+  const to = new Date(Date.UTC(month.year, month.monthIndex + 1, 0));
+  const days = eachDayInclusive(from, to).map(dateKey);
+  const [people, records, slots, intervals, overtimeEntries] = await Promise.all([
+    db.user.findMany({
+      where: { role: "CS_EXECUTIVE", accountStatus: "ACTIVE" },
+      select: { id: true, name: true, employeeId: true },
+      orderBy: [{ name: "asc" }, { employeeId: "asc" }],
+    }),
+    db.attendanceDay.findMany({
+      where: { workDate: { gte: from, lte: to } },
+      select: { userId: true, workDate: true, status: true, clockInAt: true, signOffAt: true },
+    }),
+    db.rosterSlot.findMany({
+      where: { workDate: { gte: from, lte: to } },
+      select: {
+        userId: true,
+        workDate: true,
+        shiftId: true,
+        shift: { select: { name: true, startTime: true, endTime: true, sortOrder: true } },
+      },
+    }),
+    db.availabilityInterval.findMany({
+      where: { workDate: { gte: from, lte: to } },
+      select: { userId: true, workDate: true, status: true, startedAt: true, endedAt: true },
+    }),
+    db.overtimeEntry.findMany({
+      where: { workDate: { gte: from, lte: to }, status: { in: ["PENDING", "APPROVED"] }, shiftId: { not: null } },
+      select: { userId: true, workDate: true, shiftId: true, extraMinutes: true },
+    }),
+  ]);
+
+  const recordsByUser = new Map<string, typeof records>();
+  for (const record of records) {
+    recordsByUser.set(record.userId, [...(recordsByUser.get(record.userId) ?? []), record]);
+  }
+  const slotByUserDate = new Map(
+    slots.map((slot) => [`${slot.userId}:${dateKey(slot.workDate)}`, slot]),
+  );
+  const intervalsByUserDate = new Map<string, typeof intervals>();
+  for (const interval of intervals) {
+    const key = `${interval.userId}:${dateKey(interval.workDate)}`;
+    intervalsByUserDate.set(key, [...(intervalsByUserDate.get(key) ?? []), interval]);
+  }
+  const overtimeByUserDateShift = new Map<string, number>();
+  for (const entry of overtimeEntries) {
+    if (!entry.shiftId) continue;
+    const key = `${entry.userId}:${dateKey(entry.workDate)}:${entry.shiftId}`;
+    overtimeByUserDateShift.set(key, (overtimeByUserDateShift.get(key) ?? 0) + entry.extraMinutes);
+  }
+
+  const summaries = people.map((person) => {
+    const personalRecords = recordsByUser.get(person.id) ?? [];
+    const daysByDate: Record<string, AttendanceStatus> = {};
+    const dayDetails: Record<string, MonthlyAttendanceDayDetail> = {};
+    let present = 0;
+    let absent = 0;
+    let leave = 0;
+    let clockedMinutes = 0;
+    let lateDays = 0;
+    let earlyLeaveDays = 0;
+    let breakDays = 0;
+    let breakMinutes = 0;
+    let workingMinutesTotal = 0;
+    let overtimeDays = 0;
+    let overtimeMinutes = 0;
+
+    for (const record of personalRecords) {
+      const workDate = dateKey(record.workDate);
+      const key = `${person.id}:${workDate}`;
+      const slot = slotByUserDate.get(key);
+      const window = slot ? shiftWindow(record.workDate, slot.shift.startTime, slot.shift.endTime) : null;
+      const elapsedMinutes = record.clockInAt && record.signOffAt ? Math.max(0, workingMinutes(record.clockInAt, record.signOffAt)) : 0;
+      const dayBreakMinutes = record.clockInAt && record.signOffAt
+        ? sumStatusMinutes(intervalsByUserDate.get(key) ?? [], "ON_BREAK", record.clockInAt, record.signOffAt)
+        : 0;
+      const dayWorkingMinutes = netWorkingMinutes(elapsedMinutes, dayBreakMinutes);
+      const dayLateMinutes = window && record.clockInAt && isLate(record.clockInAt, window)
+        ? lateDurationMinutes(record.clockInAt, window)
+        : 0;
+      const dayLeftEarlyMinutes = window && record.signOffAt && isLeftEarly(record.signOffAt, window)
+        ? leftEarlyDurationMinutes(record.signOffAt, window)
+        : 0;
+      const dayOvertimeMinutes = slot
+        ? overtimeByUserDateShift.get(`${key}:${slot.shiftId}`) ?? 0
+        : 0;
+
+      daysByDate[workDate] = record.status;
+      dayDetails[workDate] = {
+        status: record.status,
+        shiftId: slot?.shiftId ?? null,
+        shiftName: slot?.shift.name ?? null,
+        shiftStartTime: slot?.shift.startTime ?? null,
+        shiftEndTime: slot?.shift.endTime ?? null,
+        shiftSortOrder: slot?.shift.sortOrder ?? null,
+        clockInAt: record.clockInAt ? formatClockTime(record.clockInAt) : null,
+        signOffAt: record.signOffAt ? formatClockTime(record.signOffAt) : null,
+        lateMinutes: dayLateMinutes,
+        leftEarlyMinutes: dayLeftEarlyMinutes,
+        breakMinutes: dayBreakMinutes,
+        workingMinutes: dayWorkingMinutes,
+        overtimeMinutes: dayOvertimeMinutes,
+      };
+
+      if (record.status === "PRESENT") present += 1;
+      if (record.status === "ABSENT") absent += 1;
+      if (record.status === "LEAVE") leave += 1;
+      clockedMinutes += elapsedMinutes;
+      breakMinutes += dayBreakMinutes;
+      workingMinutesTotal += dayWorkingMinutes;
+      overtimeMinutes += dayOvertimeMinutes;
+      if (dayLateMinutes > 0) lateDays += 1;
+      if (dayLeftEarlyMinutes > 0) earlyLeaveDays += 1;
+      if (dayBreakMinutes > 0) breakDays += 1;
+      if (dayOvertimeMinutes > 0) overtimeDays += 1;
+    }
+
+    const attendanceBase = present + absent;
+    return {
+      userId: person.id,
+      name: person.name,
+      employeeId: person.employeeId,
+      present,
+      absent,
+      leave,
+      recordedDays: personalRecords.length,
+      attendanceRate: attendanceBase ? Math.round((present / attendanceBase) * 100) : null,
+      clockedMinutes,
+      lateDays,
+      earlyLeaveDays,
+      breakDays,
+      breakMinutes,
+      workingMinutes: workingMinutesTotal,
+      overtimeDays,
+      overtimeMinutes,
+      days: daysByDate,
+      dayDetails,
+    } satisfies MonthlyAttendancePerson;
+  });
+
+  return {
+    month: `${month.year}-${String(month.monthIndex + 1).padStart(2, "0")}`,
+    monthLabel: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(from),
+    from: dateKey(from),
+    to: dateKey(to),
+    days,
+    people: summaries,
+    totals: summaries.reduce((totals, person) => ({
+      present: totals.present + person.present,
+      absent: totals.absent + person.absent,
+      leave: totals.leave + person.leave,
+      recordedDays: totals.recordedDays + person.recordedDays,
+      clockedMinutes: totals.clockedMinutes + person.clockedMinutes,
+    }), { present: 0, absent: 0, leave: 0, recordedDays: 0, clockedMinutes: 0 }),
+  };
+}
+function parseAttendanceMonth(value: string | undefined, fallback: Date): { year: number; monthIndex: number } {
+  const match = value ? /^(\d{4})-(\d{2})$/.exec(value) : null;
+  if (!match) return { year: fallback.getUTCFullYear(), monthIndex: fallback.getUTCMonth() };
+  const year = Number(match[1]);
+  const monthIndex = Number(match[2]) - 1;
+  if (monthIndex < 0 || monthIndex > 11) return { year: fallback.getUTCFullYear(), monthIndex: fallback.getUTCMonth() };
+  return { year, monthIndex };
+}
 export async function clockIn(
   db: Db,
   input: { actorId: string; now?: Date },
@@ -753,3 +972,4 @@ function toDayRecord(row: {
     signOffAt: row.signOffAt,
   };
 }
+

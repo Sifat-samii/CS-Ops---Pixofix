@@ -7,7 +7,7 @@ import { userCanAccessPath } from "./lib/auth/authorization";
 export default auth((request) => {
   const user = request.auth?.user;
   const pathname = request.nextUrl.pathname;
-  if (!user) {
+  if (!user?.sessionValid) {
     return redirectTo("/login", request);
   }
   if (user.mustChangePassword && pathname !== "/change-password") {
@@ -52,7 +52,7 @@ export const config = {
     "/analytics",
     "/clients",
     "/clients/:path*",
-    "/notice",
+    "/payroll",
     "/notifications",
     "/admin",
     "/admin/:path*",

@@ -1,7 +1,15 @@
 "use client";
 
 import { useActionState, useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, KeyRound, Plus, Shield, UserCheck, UserX, X } from "lucide-react";
+import {
+  AlertTriangle,
+  KeyRound,
+  Plus,
+  Shield,
+  UserCheck,
+  UserX,
+  X,
+} from "lucide-react";
 
 import {
   changeTeamRoleAction,
@@ -30,12 +38,11 @@ const initialState: TeamActionState = {};
 const fieldClass =
   "ui-field w-full px-3 py-2 text-sm disabled:cursor-wait disabled:opacity-55";
 const actionButtonClass =
-  "ui-btn h-9 px-3 text-xs font-medium whitespace-nowrap";
-const stickyHeadClass =
-  "sticky right-0 z-20 bg-card px-4 py-3 shadow-[-10px_0_16px_rgba(0,0,0,0.45)]";
-const stickyCellClass = (deactivated: boolean) =>
-  `sticky right-0 z-10 px-4 py-3 whitespace-nowrap shadow-[-10px_0_16px_rgba(0,0,0,0.45)] ${
-    deactivated ? "bg-danger/10" : "bg-card"
+  "ui-btn !min-h-8 h-8 w-8 justify-center !gap-0 rounded-lg border border-border bg-surface/80 !p-0 shadow-sm transition hover:-translate-y-px hover:border-accent/45 hover:bg-hover-fill focus-visible:ring-2 focus-visible:ring-accent/45";
+const actionHeadClass = "bg-elevated/45 !px-2.5 !py-3.5 text-center";
+const actionCellClass = (deactivated: boolean) =>
+  `!px-2.5 !py-3.5 text-center whitespace-nowrap ${
+    deactivated ? "bg-danger/[0.04]" : "bg-transparent"
   }`;
 
 export function TeamUserManagement({
@@ -80,55 +87,73 @@ export function TeamUserManagement({
           </div>
         </div>
       ) : (
-        <div className="ui-panel overflow-x-auto">
-          <table className="ui-table">
-            <thead className="text-xs tracking-[0.12em] text-muted uppercase">
+        <div className="ui-panel overflow-hidden shadow-[0_16px_40px_rgb(0_0_0_/_0.12)]">
+          <table
+            aria-label="User accounts"
+            className="ui-table w-full table-fixed"
+          >
+            <colgroup>
+              <col className="w-[24%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[11%]" />
+              <col className="w-[12%]" />
+              <col className="w-[11%]" />
+              <col className="w-[12%]" />
+            </colgroup>
+            <thead className="bg-elevated/45 !text-[11px] leading-4 !tracking-[0.08em] text-muted uppercase">
               <tr>
-                <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Employee ID</th>
-                <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Active sessions</th>
-                <th className="px-4 py-3">Last active</th>
-                <th className="px-4 py-3">Last updated</th>
-                <th className={stickyHeadClass}>Actions</th>
+                <th className="!py-3.5 !pr-2.5 !pl-6">Name</th>
+                <th className="!px-2.5 !py-3.5">Employee ID</th>
+                <th className="!px-2.5 !py-3.5">Role</th>
+                <th className="!px-2.5 !py-3.5">Status</th>
+                <th className="!px-2.5 !py-3.5 text-center">Active sessions</th>
+                <th className="!px-2.5 !py-3.5">Last active</th>
+                <th className="!px-2.5 !py-3.5">Last updated</th>
+                <th className={actionHeadClass}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {members.map((member) => (
                 <tr
-                  className={`border-t border-border ${
-                    member.accountStatus === "DISABLED" ? "bg-red-500/[0.06]" : ""
+                  className={`group border-t border-border transition-colors odd:bg-white/[0.012] hover:bg-accent/[0.045] ${
+                    member.accountStatus === "DISABLED"
+                      ? "bg-red-500/[0.06]"
+                      : ""
                   }`}
                   key={member.id}
                 >
-                  <td className="px-4 py-3 font-medium">
-                    <div className="flex items-center gap-2">
-                      <span>
-                        <PersonName name={member.name} userId={member.id} />
-                      </span>
-                      {member.accountStatus === "DISABLED" ? (
-                        <StatusPill status={member.accountStatus} />
-                      ) : null}
-                    </div>
+                  <td className="overflow-hidden !py-3.5 !pr-2.5 !pl-6 font-medium">
+                    <PersonName
+                      className="w-full text-[14px] font-semibold tracking-tight"
+                      name={member.name}
+                      userId={member.id}
+                    />
                   </td>
-                  <td className="px-4 py-3 font-mono text-accent">
+                  <td className="!px-2.5 !py-3.5 font-mono text-[13px] font-medium text-accent">
                     {member.employeeId}
                   </td>
-                  <td className="px-4 py-3">{displayRole(member.role)}</td>
-                  <td className="px-4 py-3">
+                  <td className="truncate !px-2.5 !py-3.5 text-[13px] font-medium">
+                    {displayRole(member.role)}
+                  </td>
+                  <td className="overflow-hidden !px-2.5 !py-3.5">
                     <StatusPill status={member.accountStatus} />
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="!px-2.5 !py-3.5 text-center text-[13px] font-medium">
                     {displayActiveSessions(member.activeSessionCount)}
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">
-                    {displayLastActive(member.lastActiveAt)}
+                  <td className="!px-2.5 !py-3.5 font-mono text-[13px] leading-5 text-muted">
+                    <LastActive value={member.lastActiveAt} />
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">
-                    {member.updatedAt.toISOString().slice(0, 10)}
+                  <td className="!px-2.5 !py-3.5 font-mono text-[13px] text-muted">
+                    <UpdatedDate value={member.updatedAt} />
                   </td>
-                  <td className={stickyCellClass(member.accountStatus === "DISABLED")}>
+                  <td
+                    className={actionCellClass(
+                      member.accountStatus === "DISABLED",
+                    )}
+                  >
                     <MemberActions
                       activeAdminCount={activeAdminCount}
                       actorId={actorId}
@@ -173,6 +198,32 @@ export function TeamUserManagement({
   );
 }
 
+function LastActive({ value }: { value: Date | null }) {
+  if (!value) return null;
+  const [date, time] = displayLastActive(value).split(", ");
+  return (
+    <time className="block leading-5" dateTime={value.toISOString()}>
+      <span className="block whitespace-nowrap text-text-primary/80">
+        {date}
+      </span>
+      <span className="block whitespace-nowrap text-[11px] text-muted/80">
+        {time}
+      </span>
+    </time>
+  );
+}
+
+function UpdatedDate({ value }: { value: Date }) {
+  const [date] = displayLastActive(value).split(", ");
+  return (
+    <time
+      className="whitespace-nowrap text-text-primary/75"
+      dateTime={value.toISOString()}
+    >
+      {date}
+    </time>
+  );
+}
 function MemberActions({
   activeAdminCount,
   actorId,
@@ -202,40 +253,55 @@ function MemberActions({
 
   if (isSelf) {
     return (
-      <p className="max-w-56 text-xs leading-5 text-muted">
-        Use Change password for your own account.
+      <p
+        className="inline-flex items-center rounded-full border border-border bg-elevated/60 px-2.5 py-1 text-xs font-medium text-muted"
+        title="Use Change password for your own account."
+      >
+        Current account
       </p>
     );
   }
 
   return (
-    <div className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white/[0.03] p-1">
-      <button className={actionButtonClass} onClick={onChangeRole} type="button">
-        <Shield aria-hidden size={13} />
-        Change role
+    <div className="inline-flex items-center gap-0.5 rounded-xl border border-border bg-elevated/70 p-1 shadow-sm">
+      <button
+        aria-label="Change role"
+        className={actionButtonClass}
+        onClick={onChangeRole}
+        title="Change role"
+        type="button"
+      >
+        <Shield aria-hidden size={14} strokeWidth={1.8} />
       </button>
-      <button className={actionButtonClass} onClick={onReset} type="button">
-        <KeyRound aria-hidden size={13} />
-        Reset password
+      <button
+        aria-label="Reset password"
+        className={actionButtonClass}
+        onClick={onReset}
+        title="Reset password"
+        type="button"
+      >
+        <KeyRound aria-hidden size={14} strokeWidth={1.8} />
       </button>
       {canDeactivate ? (
         <button
-          className={`${actionButtonClass} bg-red-500/15 text-red-200 hover:bg-red-500/25`}
+          className={`${actionButtonClass} border-danger/45 bg-danger/10 text-danger hover:border-danger hover:bg-danger hover:text-white`}
+          aria-label="Deactivate"
           onClick={onToggleStatus}
           type="button"
+          title="Deactivate"
         >
-          <UserX aria-hidden size={13} />
-          Deactivate
+          <UserX aria-hidden size={14} strokeWidth={1.8} />
         </button>
       ) : null}
       {canActivate ? (
         <button
-          className={`${actionButtonClass} bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25`}
+          className={`${actionButtonClass} border-success/45 bg-success/10 text-success hover:border-success hover:bg-success hover:text-white`}
           onClick={onToggleStatus}
+          aria-label="Activate"
           type="button"
+          title="Activate"
         >
-          <UserCheck aria-hidden size={13} />
-          Activate
+          <UserCheck aria-hidden size={14} strokeWidth={1.8} />
         </button>
       ) : null}
     </div>
@@ -255,7 +321,11 @@ function AddUserModal({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <Modal onClose={onClose} title="Add New User" subtitle="Create a team member account">
+    <Modal
+      onClose={onClose}
+      title="Add New User"
+      subtitle="Create a team member account"
+    >
       <form action={action} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <LabeledInput label="Employee ID" name="employeeId" required />
@@ -289,11 +359,7 @@ function AddUserModal({ onClose }: { onClose: () => void }) {
           />
         </div>
         <div className="flex justify-end gap-2">
-          <button
-            className="ui-btn px-3 py-2"
-            onClick={onClose}
-            type="button"
-          >
+          <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
             Cancel
           </button>
           <PendingButton pendingLabel="Creating…">Create User</PendingButton>
@@ -337,7 +403,7 @@ function AccountStatusModal({
         <input name="employeeId" type="hidden" value={member.employeeId} />
         <input name="nextStatus" type="hidden" value={nextStatus} />
         {deactivate ? (
-          <div className="space-y-4 rounded-xl border border-red-500/35 bg-red-500/10 p-4">
+          <div className="space-y-4 rounded-xl border border-danger/35 bg-danger/[0.06] p-4">
             <div className="flex gap-3">
               <AlertTriangle
                 aria-hidden
@@ -345,10 +411,10 @@ function AccountStatusModal({
                 size={18}
               />
               <div>
-                <p className="text-sm font-semibold text-red-100">
+                <p className="text-sm font-semibold text-danger">
                   This will immediately block sign-in
                 </p>
-                <p className="mt-1 text-sm leading-6 text-red-100/75">
+                <p className="mt-1 text-sm leading-6 text-text-primary/75">
                   {member.name} will not be able to sign in until you activate
                   this account again. Assigned tickets stay assigned.
                 </p>
@@ -356,15 +422,16 @@ function AccountStatusModal({
             </div>
             <div>
               <label
-                className="mb-2 block text-sm font-medium text-red-50"
+                className="mb-2 block text-sm font-medium text-text-primary"
                 htmlFor="deactivate-confirm"
               >
-                Type <span className="font-mono">{DEACTIVATE_CONFIRMATION}</span>{" "}
-                to confirm
+                Type{" "}
+                <span className="font-mono">{DEACTIVATE_CONFIRMATION}</span> to
+                confirm
               </label>
               <input
                 autoComplete="off"
-                className="ui-field w-full border-danger/40 bg-danger/10 px-3 py-2 text-sm text-white"
+                className="ui-field w-full border-danger/45 bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-muted/70 focus:border-danger/70 focus:shadow-[0_0_0_3px_rgb(220_38_38_/_0.14)]"
                 id="deactivate-confirm"
                 name="confirmText"
                 onChange={(event) => setConfirmText(event.target.value)}
@@ -382,18 +449,14 @@ function AccountStatusModal({
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <button
-            className="ui-btn px-3 py-2"
-            onClick={onClose}
-            type="button"
-          >
+          <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
             Cancel
           </button>
           {needsPassword ? null : (
             <PendingButton
               className={
                 deactivate
-                  ? "rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  ? "inline-flex min-h-10 items-center justify-center rounded-lg border border-danger bg-danger px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-95 focus-visible:ring-2 focus-visible:ring-danger/30 focus-visible:outline-none disabled:cursor-not-allowed disabled:border-danger/25 disabled:bg-danger/10 disabled:text-danger/70 disabled:shadow-none"
                   : undefined
               }
               disabled={deactivate && !confirmed}
@@ -469,11 +532,7 @@ function ChangeRoleModal({
           </p>
         ) : null}
         <div className="flex justify-end gap-2">
-          <button
-            className="ui-btn px-3 py-2"
-            onClick={onClose}
-            type="button"
-          >
+          <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
             Cancel
           </button>
           {locked ? null : (
@@ -533,15 +592,11 @@ function ResetPasswordModal({
           type="password"
         />
         <p className="text-xs leading-5 text-muted">
-          At least 8 characters with upper, lower, and a digit. They must
-          change this password at next sign-in.
+          At least 8 characters with upper, lower, and a digit. They must change
+          this password at next sign-in.
         </p>
         <div className="flex justify-end gap-2">
-          <button
-            className="ui-btn px-3 py-2"
-            onClick={onClose}
-            type="button"
-          >
+          <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
             Cancel
           </button>
           <PendingButton pendingLabel="Saving…">Reset password</PendingButton>
@@ -594,7 +649,7 @@ function Modal({
           </div>
           <button
             aria-label="Close"
-            className="rounded-lg p-1 text-muted hover:bg-white/5"
+            className="rounded-lg p-1 text-muted transition hover:bg-hover-fill hover:text-text-primary"
             onClick={onClose}
             type="button"
           >

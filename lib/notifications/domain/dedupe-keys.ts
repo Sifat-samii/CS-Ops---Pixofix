@@ -37,3 +37,7 @@ export function handoverAcceptedKey(handoverId: string): string {
 export function handoverDeclinedKey(handoverId: string): string {
   return `handover:declined:${handoverId}`;
 }
+
+export function messageMentionDedupeKey(messageId: string, userId: string): string {
+  return `message-mention:${messageId}:${userId}`;
+}

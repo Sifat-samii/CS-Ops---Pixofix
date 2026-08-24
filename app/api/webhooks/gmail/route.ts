@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 
 import {
+  authenticateGmailPush,
   decodePubSubData,
-  verifyPubSubOidc,
 } from "../../../../lib/gmail/verify-push";
 import { registerJobHandlers } from "../../../../lib/jobs/processors";
 import { gmailSyncQueue } from "../../../../lib/jobs/queue";
@@ -16,24 +16,42 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "misconfigured" }, { status: 503 });
   }
 
-  const verified = verifyPubSubOidc({
+  const expectedServiceAccountEmail =
+    process.env.GMAIL_PUSH_SERVICE_ACCOUNT_EMAIL;
+  if (process.env.NODE_ENV === "production" && !expectedServiceAccountEmail) {
+    return NextResponse.json({ error: "misconfigured" }, { status: 503 });
+  }
+
+  const verified = await authenticateGmailPush({
     authorizationHeader: request.headers.get("authorization") ?? undefined,
     expectedAudience: audience,
     expectedIssuer: process.env.GMAIL_PUSH_ISSUER,
+    expectedServiceAccountEmail,
   });
   if (!verified.ok) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const body = (await request.json()) as {
-    message?: { data?: string; messageId?: string };
-  };
+  let body: { message?: { data?: unknown; messageId?: unknown } };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: "invalid_payload" }, { status: 400 });
+  }
   const messageId = body.message?.messageId;
-  if (!messageId || !body.message?.data) {
+  const data = body.message?.data;
+  if (
+    typeof messageId !== "string" ||
+    messageId.length === 0 ||
+    messageId.length > 256 ||
+    typeof data !== "string" ||
+    data.length === 0 ||
+    data.length > 64 * 1024
+  ) {
     return NextResponse.json({ error: "invalid_payload" }, { status: 400 });
   }
 
-  const decoded = decodePubSubData(body.message.data);
+  const decoded = decodePubSubData(data);
   const prisma = getPrismaClient();
   const mailbox = decoded.emailAddress
     ? await prisma.emailMailbox.findUnique({

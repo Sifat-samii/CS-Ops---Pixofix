@@ -8,6 +8,7 @@ import {
   assignTicketAction,
   changeStatusAction,
   replyToTicketAction,
+  reassignTicketAction,
   updateTicketTriageAction,
   type TicketActionState,
 } from "../(protected)/tickets/actions";
@@ -53,6 +54,31 @@ export function AssignTicketForm({
         ))}
       </select>
       <PendingButton pendingLabel="Assigning…">Assign</PendingButton>
+      <ActionError message={state.error} />
+    </form>
+  );
+}
+
+export function ReassignTicketForm({
+  agents,
+  ticketId,
+}: {
+  agents: Array<{ id: string; name: string }>;
+  ticketId: string;
+}) {
+  const [state, action] = useActionState(reassignTicketAction, initialState);
+  return (
+    <form action={action} className="mt-3 flex flex-wrap gap-2">
+      <input name="ticketId" type="hidden" value={ticketId} />
+      <select className="ui-field flex-1 px-3 py-2 text-sm" name="assigneeId" required>
+        <option value="">Reassign to…</option>
+        {agents.map((agent) => (
+          <option key={agent.id} value={agent.id}>
+            {agent.name}
+          </option>
+        ))}
+      </select>
+      <PendingButton pendingLabel="Moving…">Move</PendingButton>
       <ActionError message={state.error} />
     </form>
   );

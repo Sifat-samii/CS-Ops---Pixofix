@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  calendarDateInTimeZone,
+  clockTimeInTimeZone,
+  weekBoundsContaining,
+} from "../../lib/hr/calendar";
+import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
+import { liveShiftWorkDate } from "../../lib/roster/domain/shift-clock";
+import {
   E2E_ADMIN_EMPLOYEE_ID,
   E2E_EXECUTIVE_EMPLOYEE_ID,
   E2E_FORCE_CHANGE_EMPLOYEE_ID,
@@ -113,7 +120,28 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
     await startThisWeek.click();
   }
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
-  await expect(page.getByText("Now", { exact: true }).first()).toBeVisible();
+  const rosterNow = new Date();
+  const rosterToday = calendarDateInTimeZone(rosterNow);
+  const rosterWeek = weekBoundsContaining(rosterToday);
+  const rosterClock = clockTimeInTimeZone(rosterNow);
+  const runningShiftBelongsToDisplayedWeek = BASE_SHIFTS.some((shift) => {
+    const workDate = liveShiftWorkDate(
+      rosterToday,
+      shift.startTime,
+      shift.endTime,
+      rosterClock,
+    );
+    return (
+      workDate !== null &&
+      workDate.getTime() >= rosterWeek.weekStart.getTime() &&
+      workDate.getTime() <= rosterWeek.weekEnd.getTime()
+    );
+  });
+  if (runningShiftBelongsToDisplayedWeek) {
+    await expect(page.getByText("Now", { exact: true }).first()).toBeVisible();
+  } else {
+    await expect(page.getByText("Now", { exact: true })).toHaveCount(0);
+  }
   await expect(page.getByRole("link", { name: "Next week" })).toBeVisible();
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(page.getByText("Now", { exact: true })).toHaveCount(0);

@@ -2,10 +2,10 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { OAuth2Client } from "google-auth-library";
 
-export type PushSignatureVerifier = (
+export type PushTokenVerifier = (
   token: string,
   audience: string,
-) => Promise<boolean>;
+) => Promise<Record<string, unknown> | null>;
 
 function bearerToken(header?: string): string {
   if (!header?.startsWith("Bearer ")) {
@@ -14,16 +14,26 @@ function bearerToken(header?: string): string {
   return header.slice(7);
 }
 
-export async function verifyGoogleOidcSignature(
+export async function verifyGoogleOidcToken(
   token: string,
   audience: string,
-): Promise<boolean> {
+): Promise<Record<string, unknown> | null> {
   try {
     const client = new OAuth2Client();
-    await client.verifyIdToken({ idToken: token, audience });
-    return true;
+    const ticket = await client.verifyIdToken({ idToken: token, audience });
+    const payload = ticket.getPayload();
+    return payload
+      ? {
+          iss: payload.iss,
+          aud: payload.aud,
+          sub: payload.sub,
+          exp: payload.exp,
+          email: payload.email,
+          email_verified: payload.email_verified,
+        }
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -31,19 +41,61 @@ export async function authenticateGmailPush(input: {
   authorizationHeader?: string;
   expectedAudience: string;
   expectedIssuer?: string;
+  expectedServiceAccountEmail?: string;
   now?: number;
-  verifySignature?: PushSignatureVerifier;
-}): Promise<{ ok: true; subject: string } | { ok: false; reason: string }> {
+  verifyToken?: PushTokenVerifier;
+}): Promise<
+  | { ok: true; subject: string; email: string }
+  | { ok: false; reason: string }
+> {
   const token = bearerToken(input.authorizationHeader);
   if (!token) {
     return { ok: false, reason: "missing_bearer" };
   }
-  const verifySignature =
-    input.verifySignature ?? verifyGoogleOidcSignature;
-  if (!(await verifySignature(token, input.expectedAudience))) {
+  const verifyToken = input.verifyToken ?? verifyGoogleOidcToken;
+  const payload = await verifyToken(token, input.expectedAudience);
+  if (!payload) {
     return { ok: false, reason: "invalid_signature" };
   }
-  return verifyPubSubOidc(input);
+  return verifyVerifiedClaims(payload, input);
+}
+
+function verifyVerifiedClaims(
+  payload: Record<string, unknown>,
+  input: {
+    expectedAudience: string;
+    expectedIssuer?: string;
+    expectedServiceAccountEmail?: string;
+    now?: number;
+  },
+):
+  | { ok: true; subject: string; email: string }
+  | { ok: false; reason: string } {
+  const issuer = input.expectedIssuer ?? "https://accounts.google.com";
+  if (payload.iss !== issuer && payload.iss !== "accounts.google.com") {
+    return { ok: false, reason: "invalid_issuer" };
+  }
+  if (payload.aud !== input.expectedAudience) {
+    return { ok: false, reason: "invalid_audience" };
+  }
+  const now = input.now ?? Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== "number" || payload.exp <= now) {
+    return { ok: false, reason: "expired" };
+  }
+  if (typeof payload.sub !== "string" || payload.sub.length === 0) {
+    return { ok: false, reason: "missing_subject" };
+  }
+  if (payload.email_verified !== true) {
+    return { ok: false, reason: "unverified_email" };
+  }
+  if (typeof payload.email !== "string" || payload.email.length === 0) {
+    return { ok: false, reason: "missing_email" };
+  }
+  const expectedEmail = input.expectedServiceAccountEmail?.trim().toLowerCase();
+  if (expectedEmail && payload.email.toLowerCase() !== expectedEmail) {
+    return { ok: false, reason: "invalid_email" };
+  }
+  return { ok: true, subject: payload.sub, email: payload.email };
 }
 
 export function verifyPubSubOidc(input: {
@@ -90,9 +142,16 @@ export function decodePubSubData(data: string): {
   historyId?: string;
 } {
   try {
-    return JSON.parse(Buffer.from(data, "base64").toString("utf8")) as {
-      emailAddress?: string;
-      historyId?: string;
+    const parsed = JSON.parse(
+      Buffer.from(data, "base64").toString("utf8"),
+    ) as Record<string, unknown>;
+    return {
+      emailAddress:
+        typeof parsed.emailAddress === "string"
+          ? parsed.emailAddress.trim().toLowerCase()
+          : undefined,
+      historyId:
+        typeof parsed.historyId === "string" ? parsed.historyId : undefined,
     };
   } catch {
     return {};

@@ -20,7 +20,7 @@ export function BrandLogo({
       className="object-contain"
       height={px}
       priority={priority}
-      src="/tuuo-logo.png"
+      src="/TUUO_logo.png"
       width={px}
     />
   );

@@ -107,6 +107,7 @@ describe("role route matrix and navigation", () => {
       "/leave/balances",
       "/leave/history",
       "/sop",
+      "/profile",
       "/clients",
       "/notifications",
     ];
@@ -119,13 +120,12 @@ describe("role route matrix and navigation", () => {
       "/attendance",
       "/attendance/history",
       "/analytics",
+      "/payroll",
       "/admin/email-events",
       "/clients/new",
-      "/notice",
     ];
     const executiveOnly = [
       "/workspace/assigned-task",
-      "/profile",
     ];
 
     for (const pathname of shared) {
@@ -146,10 +146,12 @@ describe("role route matrix and navigation", () => {
     expect(adminLabels).toEqual([
       "Support Desk",
       "Messages",
-      "Handover",
-      "Assignment",
       "Ticket Management",
-      "Upload/Download",
+      "Assignment",
+      "Upload / Download",
+      "Handover",
+      "Day board",
+      "Attendance History",
       "Current Roster",
       "Roster History",
       "Overtime",
@@ -158,28 +160,26 @@ describe("role route matrix and navigation", () => {
       "History",
       "Profile",
       "User Management",
-      "Day board",
-      "Attendance History",
-      "Analytics",
-      "Email ingest",
       "Clients",
+      "Analytics",
+      "Email Ingest",
+      "Payroll",
       "Notifications",
-      "Notice",
     ]);
     expect(executiveLabels).toEqual([
       "Support Desk",
       "Messages",
-      "Handover",
       "Ticket Management",
-      "Upload/Download",
-      "Clients",
+      "Upload / Download",
+      "Handover",
       "Current Roster",
       "Roster History",
       "My requests",
       "Balance + Holidays",
       "History",
-      "Notifications",
       "Profile",
+      "Clients",
+      "Notifications",
     ]);
   });
 

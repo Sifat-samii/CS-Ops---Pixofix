@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { actionErrorMessage } from "../../../../lib/actions/errors";
 
 import { requireUser } from "../../../../lib/auth/guards";
 import {
@@ -18,10 +19,10 @@ export type HandoverActionState = {
 
 function fail(error: unknown): HandoverActionState {
   return {
-    error:
-      error instanceof Error
-        ? error.message
-        : "The handover request could not be completed.",
+    error: actionErrorMessage(
+      error,
+      "The handover request could not be completed.",
+    ),
   };
 }
 
@@ -111,7 +112,12 @@ export async function cancelHandoverAction(
       handoverId: String(formData.get("handoverId") ?? ""),
     });
     refreshHandover();
-    return { success: "Handover cancelled. The tickets remain assigned to you." };
+    return {
+      success:
+        actor.role === "ADMIN"
+          ? "Handover cancelled. Use Assignment if ticket ownership must change."
+          : "Handover cancelled. The tickets remain assigned to you.",
+    };
   } catch (error) {
     return fail(error);
   }

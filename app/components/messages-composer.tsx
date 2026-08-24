@@ -14,6 +14,8 @@ import {
 } from "../../lib/messages/domain";
 import {
   MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_MESSAGE_ATTACHMENT_BYTES,
 } from "../../lib/storage/types";
 import { FormError } from "./form-error";
 import { PendingButton } from "./pending-button";
@@ -136,6 +138,19 @@ export function MessagesComposer({
 
   function addFiles(list: FileList | File[]) {
     const incoming = Array.from(list);
+    if (files.length + incoming.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+      setFileError(
+        `A message can include at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments`,
+      );
+      return;
+    }
+    if (
+      [...files, ...incoming].reduce((total, file) => total + file.size, 0) >
+      MAX_MESSAGE_ATTACHMENT_BYTES
+    ) {
+      setFileError("The combined attachments exceed the allowed size");
+      return;
+    }
     const accepted: File[] = [];
     for (const file of incoming) {
       if (file.size > MAX_ATTACHMENT_BYTES) {

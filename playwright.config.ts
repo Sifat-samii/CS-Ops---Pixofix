@@ -17,13 +17,20 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: "pnpm tsx tests/e2e/test-server.ts",
+    command:
+      "node --require ./tests/e2e/windows-node-user-shim.cjs ./node_modules/tsx/dist/cli.mjs tests/e2e/test-server.ts",
     url: `http://127.0.0.1:${e2ePort}`,
     reuseExistingServer: false,
     timeout: 120_000,
     env: {
       ...process.env,
       E2E_PORT: e2ePort,
+      NODE_OPTIONS: [
+        process.env.NODE_OPTIONS,
+        "--require=./tests/e2e/windows-node-user-shim.cjs",
+      ]
+        .filter(Boolean)
+        .join(" "),
     },
   },
 });

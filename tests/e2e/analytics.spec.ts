@@ -9,7 +9,7 @@ test("Admin can review the support analytics dashboard", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Support analytics" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Last 7 days" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Last 30 days" })).toBeVisible();
-  await expect(page.getByText("Open tickets", { exact: true })).toBeVisible();
+  await expect(page.getByText("Open tickets", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("First-response compliance", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Executive performance" })).toBeVisible();
 });

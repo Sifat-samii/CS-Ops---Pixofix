@@ -14,6 +14,7 @@ import { SupportDeskBoard } from "./support-desk-board";
 import { DeskRefresh } from "./desk-refresh";
 import { TicketTable, type TicketRow } from "./ticket-table";
 import { PageHeader } from "./page-header";
+import { PersonName, PresenceLabel } from "./presence-mark";
 
 export type DeskMailboxFacet = "all" | "client" | "portal";
 
@@ -161,9 +162,18 @@ export function SupportDeskView({
                     className="flex items-center justify-between rounded-xl bg-white/[0.03] px-4 py-3"
                     key={agent.id}
                   >
-                    <div>
-                      <p className="font-medium">{agent.name}</p>
+                    <div className="min-w-0">
+                      <PersonName
+                        className="font-medium text-text-primary"
+                        name={agent.name}
+                        userId={agent.id}
+                      />
                       <p className="text-xs text-muted">{agent.employeeId}</p>
+                      <PresenceLabel
+                        className="block text-[11px] text-muted"
+                        fallback="Offline"
+                        userId={agent.id}
+                      />
                     </div>
                     <p className="text-sm text-muted">
                       {agent.assignedCount} assigned

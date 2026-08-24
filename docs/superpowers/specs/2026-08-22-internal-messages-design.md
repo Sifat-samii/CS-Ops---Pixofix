@@ -10,6 +10,8 @@ Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-
 
 Shipped: `/workspace/messages` for both roles; nav after Support Desk with unread badge (`MessagesUnreadBadge`, SSR `unreadCount` + 10s poll on `/api/messages/unread-count`). Prisma `Conversation*` models. `lib/messages/domain`, `lib/messages/server/message-service.ts` (channels, DMs, send/edit/delete, threads, quotes, mentions, reactions, forward, search, sync, attachments). `app/(protected)/messages/actions.ts`, `app/api/messages/*` (sync, rail, unread-count). Workspace UI (`messages-workspace`, rail, timeline, composer, thread pane). E2E in `tests/e2e/messages.spec.ts`. Post-login landing stays Support Desk; header bell unwired.
 
+Added 2026-08-24: persisted Starred state. An Admin starring a channel changes its company-wide default; members inherit that default unless they set a personal override. DM stars remain personal. Messages also renders the platform’s shared Online / Busy / On Break / Absent presence in the rail, direct header, people picker, member list, and author avatars.
+
 Isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
 
 ## Goal
@@ -64,8 +66,8 @@ Avoid: Chat (as the product name), Internal note, ticket message, `@channel` / `
 
 Three panes on `/workspace/messages`:
 
-1. **Left rail** — Channels (non-archived first; archived in a collapsed **Archived** section), then Direct messages. Filter box over the lists. Unread names are bold. A mention in that conversation shows an `@` badge. **New message** opens a people picker (ACTIVE users except self; show `name` and `employeeId`). Admin: **New channel** at the top of Channels.
-2. **Center** — conversation header (channel `#name` or the other person’s name + employeeId), timeline, composer.
+1. **Left rail** — Starred, Channels (non-archived first; archived in a collapsed **Archived** section), then Direct messages. Filter box over the lists. Unread names are bold. A mention in that conversation shows an `@` badge. **New message** opens a people picker (ACTIVE users except self; show `name`, `employeeId`, and shared presence). Admin: **New channel** at the top of Channels. Admin star/unstar on a channel changes the default for all users; other stars are personal.
+2. **Center** — conversation header (channel `#name` or the other person’s name + shared presence), timeline, composer. Person avatars use the same presence source as the rest of the platform.
 3. **Right** — thread pane when a channel thread is open; otherwise closed. DMs never open this pane.
 
 No fourth pane for pins, files, or canvas.
@@ -125,7 +127,7 @@ Prisma names use **Conversation\*** so they never collide with `TicketMessage` /
 
 ### `Conversation`
 
-- `id`, `type`, `name` (required unique among channels; null on DMs), `topic` optional, `createdById`, `archivedAt` optional, timestamps.
+- `id`, `type`, `name` (required unique among channels; null on DMs), `topic` optional, `createdById`, `archivedAt` optional, `defaultStarred` (Admin-controlled channel default), timestamps.
 - Channel names: required, 2–80 characters after normalize. Trim, lowercase, collapse spaces/underscores to hyphens, allow `[a-z0-9]+(-[a-z0-9]+)*` only (e.g. `shift-handoff`). Unique among all channels including archived. Display as `#shift-handoff`. Reject empty or duplicate names.
 
 ### `ConversationMember`
@@ -133,6 +135,7 @@ Prisma names use **Conversation\*** so they never collide with `TicketMessage` /
 - `conversationId`, `userId`, unique pair.
 - `lastReadAt`, `lastReadMessageId` optional.
 - `mentionedAt` optional — set when a visible mention targets this member; cleared when they open the conversation. Drives the `@` rail badge.
+- `starredOverride` nullable — null follows `Conversation.defaultStarred`; true/false is the member’s explicit choice. DM stars always use this field.
 
 ### `DirectPair`
 
@@ -276,7 +279,7 @@ Authorization checks belong in the service, not only in the UI.
 
 ## Out of scope (v1)
 
-Group DMs, private channels, join/leave/mute, pins, saved items, typing indicators, markdown, custom emoji, huddles/calls, canvases, apps, workflows, read receipts, green-dot chat presence, “Also send to channel”, email/push, header bell, linking tickets into a channel, replacing `/notice` or `/notifications`, WebSockets, SSE, Redis fan-out, Mattermost/Matrix/Rocket.Chat.
+Group DMs, private channels, join/leave/mute, pins, saved items, typing indicators, markdown, custom emoji, huddles/calls, canvases, apps, workflows, read receipts, “Also send to channel”, email/push, header bell, linking tickets into a channel, replacing `/notice` or `/notifications`, WebSockets, SSE, Redis fan-out, Mattermost/Matrix/Rocket.Chat.
 
 ## Compatibility
 

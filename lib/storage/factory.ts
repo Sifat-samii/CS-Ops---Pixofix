@@ -1,5 +1,4 @@
 import { LocalFileObjectStore } from "./local-files";
-import { MemoryObjectStore } from "./memory";
 import { MinioObjectStore, minioConfigFromEnv } from "./minio";
 import type { ObjectStore } from "./types";
 
@@ -11,7 +10,9 @@ export function getObjectStore(): ObjectStore {
     if (minio) {
       store = new MinioObjectStore(minio);
     } else if (process.env.NODE_ENV === "production") {
-      store = new MemoryObjectStore();
+      throw new Error(
+        "Persistent object storage is not configured. Set the MINIO_* variables before enabling uploads.",
+      );
     } else {
       store = new LocalFileObjectStore();
     }

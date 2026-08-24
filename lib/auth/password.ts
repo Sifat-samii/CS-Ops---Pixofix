@@ -5,6 +5,7 @@ import {
   changePasswordSchema,
   type ChangePasswordInput,
 } from "./validation";
+import { revokeOtherAuthSessions } from "./sessions";
 
 export const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -25,6 +26,7 @@ export async function changePassword(
   prisma: PrismaClient,
   userId: string,
   input: ChangePasswordInput,
+  currentSessionId?: string,
 ): Promise<PasswordChangeResult> {
   const parsed = changePasswordSchema.safeParse(input);
   if (!parsed.success) {
@@ -80,6 +82,9 @@ export async function changePassword(
         details: { algorithm: "argon2id" },
       },
     });
+    if (currentSessionId) {
+      await revokeOtherAuthSessions(transaction, userId, currentSessionId);
+    }
     return true;
   });
 

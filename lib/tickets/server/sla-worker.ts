@@ -121,6 +121,7 @@ export async function processSlaBreaches(
         userId,
         ticketId: event.ticketId,
         title,
+        type: "SLA_BREACH",
         body,
         dedupeKey: slaBreachDedupeKey(event.ticketId, userId, event.kind),
         now,

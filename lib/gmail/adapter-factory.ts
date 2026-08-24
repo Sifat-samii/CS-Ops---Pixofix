@@ -8,16 +8,19 @@ import { RealGmailAdapter } from "./real";
 import type { GmailAdapter } from "./types";
 
 export function getGmailAdapter(
-  mailbox: string | GmailMailboxRef,
+  mailbox: GmailMailboxRef,
 ): GmailAdapter {
-  const ref: GmailMailboxRef =
-    typeof mailbox === "string" ? { id: mailbox, address: "" } : mailbox;
-
-  if (ref.address && hasGmailCredentials(ref.address)) {
-    const credentials = gmailCredentialsForAddress(ref.address);
+  if (hasGmailCredentials(mailbox.address)) {
+    const credentials = gmailCredentialsForAddress(mailbox.address);
     if (credentials) {
       return new RealGmailAdapter({ credentials });
     }
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      `Gmail OAuth credentials are not configured for mailbox ${mailbox.address}`,
+    );
   }
 
   return new FakeGmailAdapter();

@@ -229,21 +229,22 @@ describe("named shift clocks", () => {
     expect(isShiftRunningAt("23:00", "07:00", "22:59")).toBe(false);
   });
 
-  it("pins the live cell to today, including overnight Night after midnight", () => {
-    const saturday = parseDateKey("2026-08-22");
-    expect(liveShiftWorkDate(saturday, "07:00", "15:00", "10:00")).toEqual(
-      saturday,
+  it("pins an overnight live shift after midnight to the date it started", () => {
+    const monday = parseDateKey("2026-08-24");
+    const sunday = parseDateKey("2026-08-23");
+    expect(liveShiftWorkDate(monday, "07:00", "15:00", "10:00")).toEqual(
+      monday,
     );
-    expect(liveShiftWorkDate(saturday, "15:00", "23:00", "16:00")).toEqual(
-      saturday,
+    expect(liveShiftWorkDate(monday, "15:00", "23:00", "16:00")).toEqual(
+      monday,
     );
-    expect(liveShiftWorkDate(saturday, "23:00", "07:00", "23:30")).toEqual(
-      saturday,
+    expect(liveShiftWorkDate(monday, "23:00", "07:00", "23:30")).toEqual(
+      monday,
     );
-    expect(liveShiftWorkDate(saturday, "23:00", "07:00", "02:00")).toEqual(
-      saturday,
+    expect(liveShiftWorkDate(monday, "23:00", "07:00", "02:00")).toEqual(
+      sunday,
     );
-    expect(liveShiftWorkDate(saturday, "07:00", "15:00", "16:00")).toBeNull();
+    expect(liveShiftWorkDate(monday, "07:00", "15:00", "16:00")).toBeNull();
   });
 
   it("can mark more than one overlapping extra shift as running", () => {

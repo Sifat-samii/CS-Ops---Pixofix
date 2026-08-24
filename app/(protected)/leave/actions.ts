@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { actionErrorMessage } from "../../../lib/actions/errors";
 
 import { requireRole } from "../../../lib/auth/guards";
 import { getPrismaClient } from "../../../lib/prisma";
@@ -20,10 +21,7 @@ export type LeaveActionState = {
 
 function fail(error: unknown): LeaveActionState {
   return {
-    error:
-      error instanceof Error
-        ? error.message
-        : "The request could not be completed.",
+    error: actionErrorMessage(error),
   };
 }
 

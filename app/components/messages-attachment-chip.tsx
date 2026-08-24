@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, FileText, X, ZoomIn } from "lucide-react";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 
 import { isImageAttachmentMimeType, messageAttachmentUrl } from "../../lib/messages/domain";
@@ -100,12 +101,15 @@ export function MessageAttachmentChip({
                 </a>
               </div>
             ) : previewUrl ? (
-              <img
+              <Image
                 alt={attachment.fileName}
                 className="max-h-80 max-w-full cursor-zoom-in object-contain"
+                height={900}
                 onClick={() => setLightboxOpen(true)}
                 onError={() => setFailed(true)}
                 src={previewUrl}
+                unoptimized
+                width={1200}
               />
             ) : null}
             {!failed && loaded && previewUrl ? (
@@ -150,11 +154,14 @@ export function MessageAttachmentChip({
             >
               <X aria-hidden size={20} />
             </button>
-            <img
+            <Image
               alt={attachment.fileName}
               className="max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+              height={1200}
               onClick={(event) => event.stopPropagation()}
               src={previewUrl}
+              unoptimized
+              width={1600}
             />
           </div>
         ) : null}

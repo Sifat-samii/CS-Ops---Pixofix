@@ -19,6 +19,29 @@ enum AccountStatus {
   DISABLED
 }
 
+enum Gender {
+  FEMALE
+  MALE
+  NON_BINARY
+  PREFER_NOT_TO_SAY
+}
+
+enum ProfileEditRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum NotificationType {
+  ASSIGNMENT
+  CUSTOMER_REPLY
+  SLA_BREACH
+  MENTION
+  HANDOVER
+  PROFILE_EDIT_REQUEST
+  TICKET_UPDATE
+  SYSTEM
+}
+
 model User {
   id                 String        @id @default(cuid())
   employeeId         String        @unique
@@ -33,6 +56,12 @@ model User {
   managerName        String?
   timeZone           String?
   location           String?
+  birthDate          DateTime?     @db.Date
+  nationalId         String?
+  emergencyContact   String?
+  gender             Gender?
+  avatarKey          String?
+  avatarMimeType     String?
   accountStatus      AccountStatus @default(PENDING_ACTIVATION)
   mustChangePassword Boolean       @default(false)
   createdAt          DateTime      @default(now())
@@ -73,6 +102,23 @@ model User {
   handoversFrom          TicketHandover[] @relation("HandoverFrom")
   handoversTo            TicketHandover[] @relation("HandoverTo")
   createdNotices         Notice[] @relation("NoticeCreator")
+  profileEditRequests    ProfileEditRequest[] @relation("ProfileEditRequestSubject")
+  reviewedProfileEditRequests ProfileEditRequest[] @relation("ProfileEditRequestReviewer")
+}
+
+model ProfileEditRequest {
+  id          String                   @id @default(cuid())
+  userId      String
+  status      ProfileEditRequestStatus @default(PENDING)
+  reviewerId  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  user        User                     @relation("ProfileEditRequestSubject", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer    User?                    @relation("ProfileEditRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, createdAt])
+  @@index([status, createdAt])
 }
 
 enum AvailabilityStatus {
@@ -463,10 +509,15 @@ model EmailEvent {
   providerEventId String
   historyId      String?
   status         String
+  attemptCount   Int          @default(0)
+  lastError      String?
+  nextAttemptAt  DateTime?
   createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
   mailbox        EmailMailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
 
   @@unique([mailboxId, providerEventId])
+  @@index([status, nextAttemptAt])
 }
 
 model SlaPolicy {
@@ -625,6 +676,7 @@ model Notification {
   ticketId  String?
   title     String
   body      String
+  type      NotificationType @default(SYSTEM)
   dedupeKey String?  @unique
   readAt    DateTime?
   createdAt DateTime @default(now())
@@ -792,6 +844,7 @@ model Conversation {
   createdById     String
   archivedAt      DateTime?
   autoAddMembers  Boolean          @default(true)
+  defaultStarred  Boolean          @default(false)
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   createdBy   User             @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -826,6 +879,7 @@ model ConversationMember {
   lastReadAt     DateTime?
   lastReadMessageId String?
   mentionedAt    DateTime?
+  starredOverride Boolean?
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 

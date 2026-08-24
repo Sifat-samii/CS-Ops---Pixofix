@@ -1,4 +1,4 @@
-# TUUO CS Ops Assignment, Ticket Management, and availability
+﻿# TUUO CS Ops Assignment, Ticket Management, and availability
 
 Date: 2026-08-21  
 Last updated: 2026-08-22  
@@ -6,7 +6,7 @@ Status: Shipped
 
 Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-17-attendance-clock-design.md](./2026-08-17-attendance-clock-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
 
-This spec restores Assignment and Ticket Management as real pages, adds Present-gated **Online / Busy / On Break**, and auto-assigns queued Work tickets to Online executives. Support Desk stays the email inbox (reply, notes, Mine). This supersedes the Support Desk rules “never auto-assign” and “Admin assigns inline on Unassigned”.
+This spec restores Assignment and Ticket Management as real pages, adds Present-gated **Online / Busy / On Break**, and auto-assigns queued Work tickets to Online executives. Support Desk stays the email inbox (reply, notes, Mine). This supersedes the Support Desk rules â€œnever auto-assignâ€ and â€œAdmin assigns inline on Unassignedâ€.
 
 ## Implementation status (2026-08-22)
 
@@ -95,7 +95,7 @@ Open row (`endedAt` null) is current status. `TicketAssignment.source` is additi
 
 ## Assignment kanban
 
-Horizontal board: sticky **Queue**, then one column per Present CS executive (name, status pill, assigned count). Cards: number, subject, mailbox, Auto/Manual badge. Native HTML5 drag from Queue only. Drop only onto Busy / On Break. Online columns are not droppable (“Assigned automatically”). Empty queue / empty column copy. Pending drop disabled. Recoverable error. Poll ≤ 5s.
+Horizontal board: sticky **Queue**, then one column per Present CS executive (name, status pill, assigned count). Cards: number, subject, mailbox, Auto/Manual badge. Native HTML5 drag from Queue only. Drop only onto Busy / On Break. Online columns are not droppable (â€œAssigned automaticallyâ€). Empty queue / empty column copy. Pending drop disabled. Recoverable error. Poll â‰¤ 5s.
 
 ## Ticket Management
 
@@ -103,16 +103,16 @@ Reuse `TicketTable` plus search, status, mailbox facet, Work/Noise. No assign co
 
 ## Attendance
 
-Day board and history add **Break** and **Busy** duration columns between Idle and Working (`22m`, `1h 5m`, `8h`, or `—`).
+Day board and history add **Break** and **Busy** duration columns between Idle and Worked Hours (`22m`, `1h 5m`, `8h`, or `â€”`).
 
 - Break = sum of `ON_BREAK` intervals clipped to clock-in..sign-off (live `now` if still on break).
 - Busy = same for `BUSY`. Not deducted from anything.
-- Working after sign-off = `(signOff − clockIn) − break`, floor 0. Blank until sign-off. Idle stays blank.
+- Worked Hours after sign-off = `(signOff âˆ’ clockIn) âˆ’ break`, floor 0. Blank until sign-off. Idle stays blank.
 
 ## Tests
 
-- Unit: picker (least-loaded, ties, none Online); break/busy sums; working minus break; live open break.
-- Integration: Present → Online + drain; Busy blocks auto; On Break allows Admin assign; Admin assign to Online rejected; ingest with one Online assigns; ingest with none stays queued; Sign off leaves pool and keeps tickets; executive cannot assign.
+- Unit: picker (least-loaded, ties, none Online); break/busy sums; worked hours minus break; live open break.
+- Integration: Present â†’ Online + drain; Busy blocks auto; On Break allows Admin assign; Admin assign to Online rejected; ingest with one Online assigns; ingest with none stays queued; Sign off leaves pool and keeps tickets; executive cannot assign.
 - E2E: Admin Assignment heading (no Support Desk redirect); nav Assignment + Ticket Management; executive Ticket Management, no Assignment, assignment URL forbidden; status control after Present, not for Admin.
 
 `pnpm release:check` must pass.
@@ -120,3 +120,4 @@ Day board and history add **Break** and **Busy** duration columns between Idle a
 ## Out of scope
 
 Ticket presence banners, round-robin, unassign/reassign between people, Admin availability, capacity caps, Idle tracking, Assigned Task page.
+

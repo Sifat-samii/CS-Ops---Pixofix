@@ -27,31 +27,30 @@ const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
   "/team/user-management": ["ADMIN"],
   "/employee": ["ADMIN"],
   "/analytics": ["ADMIN"],
+  "/payroll": ["ADMIN"],
   "/clients": BOTH_ROLES,
   "/clients/new": ["ADMIN"],
-  "/notice": ["ADMIN"],
   "/notifications": BOTH_ROLES,
   "/admin/email-events": ["ADMIN"],
-  "/profile": ["CS_EXECUTIVE"],
+  "/profile": BOTH_ROLES,
   "/sop": BOTH_ROLES,
 };
 
 const ADMIN_WORKSPACE: NavigationItem[] = [
   { href: "/workspace/support-desk", label: "Support Desk" },
   { href: "/workspace/messages", label: "Messages" },
-  { href: "/workspace/handover", label: "Handover" },
-  { href: "/workspace/assignment", label: "Assignment" },
   { href: "/workspace/tickets", label: "Ticket Management" },
-  { href: "/workspace/files", label: "Upload/Download" },
+  { href: "/workspace/assignment", label: "Assignment" },
+  { href: "/workspace/files", label: "Upload / Download" },
+  { href: "/workspace/handover", label: "Handover" },
 ];
 
 const EXECUTIVE_WORKSPACE: NavigationItem[] = [
   { href: "/workspace/support-desk", label: "Support Desk" },
   { href: "/workspace/messages", label: "Messages" },
-  { href: "/workspace/handover", label: "Handover" },
   { href: "/workspace/tickets", label: "Ticket Management" },
-  { href: "/workspace/files", label: "Upload/Download" },
-  { href: "/clients", label: "Clients" },
+  { href: "/workspace/files", label: "Upload / Download" },
+  { href: "/workspace/handover", label: "Handover" },
 ];
 
 const ROSTER_NAV: NavigationItem = {
@@ -78,8 +77,16 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
     items: [...ADMIN_WORKSPACE],
   },
   {
-    label: "Operations",
+    label: "Workforce",
     items: [
+      {
+        href: "/attendance",
+        label: "Attendance",
+        children: [
+          { href: "/attendance", label: "Day board" },
+          { href: "/attendance/history", label: "Attendance Record" },
+        ],
+      },
       ADMIN_ROSTER_NAV,
       {
         href: "/leave/requests",
@@ -87,7 +94,6 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
         children: [
           { href: "/leave/requests", label: "Review Requests" },
           { href: "/leave/balances", label: "Balance + Holidays" },
-          { href: "/leave/history", label: "History" },
         ],
       },
       {
@@ -98,19 +104,16 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
           { href: "/team/user-management", label: "User Management" },
         ],
       },
-      {
-        href: "/attendance",
-        label: "Attendance",
-        children: [
-          { href: "/attendance", label: "Day board" },
-          { href: "/attendance/history", label: "Attendance History" },
-        ],
-      },
-      { href: "/analytics", label: "Analytics" },
-      { href: "/admin/email-events", label: "Email ingest" },
+    ],
+  },
+  {
+    label: "Administration",
+    items: [
       { href: "/clients", label: "Clients" },
+      { href: "/analytics", label: "Analytics" },
+      { href: "/admin/email-events", label: "Email Ingest" },
+      { href: "/payroll", label: "Payroll" },
       { href: "/notifications", label: "Notifications" },
-      { href: "/notice", label: "Notice" },
     ],
   },
 ];
@@ -121,7 +124,7 @@ const EXECUTIVE_NAVIGATION: NavigationGroup[] = [
     items: [...EXECUTIVE_WORKSPACE],
   },
   {
-    label: "My work",
+    label: "General",
     items: [
       ROSTER_NAV,
       {
@@ -133,8 +136,9 @@ const EXECUTIVE_NAVIGATION: NavigationGroup[] = [
           { href: "/leave/history", label: "History" },
         ],
       },
-      { href: "/notifications", label: "Notifications" },
       { href: "/profile", label: "Profile" },
+      { href: "/clients", label: "Clients" },
+      { href: "/notifications", label: "Notifications" },
     ],
   },
 ];

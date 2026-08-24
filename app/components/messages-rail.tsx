@@ -14,25 +14,24 @@ import {
   useActionState,
   useCallback,
   useEffect,
-  useMemo,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
 import {
   createChannelAction,
   openDirectMessageAction,
+  setConversationStarredAction,
   type MessageActionState,
 } from "../(protected)/messages/actions";
 import { normalizeChannelName } from "../../lib/messages/domain";
-import { avatarColor, personInitials } from "../../lib/team/server/presenters";
 import { FormError } from "./form-error";
 import { MessagesErrorBanner, MessagesSkeleton } from "./messages-timeline";
 import { PendingButton } from "./pending-button";
+import { PresenceAvatar, PresenceLabel } from "./presence-mark";
+import { UserAvatar } from "./user-avatar";
 
 const emptyState: MessageActionState = {};
-const STARRED_STORAGE_KEY = "tuuo-messages-starred-v1";
 const fieldClass =
   "ui-field w-full px-3 py-2 text-sm disabled:cursor-wait disabled:opacity-55";
 
@@ -53,9 +52,13 @@ export type MessagesRailItem = {
   id: string;
   type: "CHANNEL" | "DIRECT";
   title: string;
+  topic: string | null;
   archived: boolean;
   unread: boolean;
   mentioned: boolean;
+  starred: boolean;
+  defaultStarred: boolean;
+  otherUserId: string | null;
 };
 
 export function channelRailTitle(rawName: string): string {
@@ -76,45 +79,6 @@ export function upsertRailItem(
   return [...current, item];
 }
 
-function readStarredIds(): string[] {
-  if (typeof window === "undefined") {
-    return [];
-  }
-  try {
-    const raw = window.localStorage.getItem(STARRED_STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-const starredStoreListeners = new Set<() => void>();
-
-function subscribeStarredStore(onStoreChange: () => void) {
-  starredStoreListeners.add(onStoreChange);
-  return () => {
-    starredStoreListeners.delete(onStoreChange);
-  };
-}
-
-function notifyStarredStore() {
-  starredStoreListeners.forEach((listener) => listener());
-}
-
-function readStarredSnapshot(): string {
-  return JSON.stringify(readStarredIds());
-}
-
-function getServerStarredSnapshot(): string {
-  return "[]";
-}
-
 function channelDisplayName(title: string): string {
   return title.startsWith("#") ? title.slice(1) : title;
 }
@@ -125,6 +89,7 @@ export function MessagesRail({
   loading,
   onRetry,
   onSelect,
+  onStarChange,
   people,
   rail,
   search,
@@ -136,21 +101,17 @@ export function MessagesRail({
   loading: boolean;
   onRetry: () => void;
   onSelect: (conversationId: string, item?: MessagesRailItem) => void;
+  onStarChange: (
+    conversationId: string,
+    starred: boolean,
+    defaultStarred: boolean,
+  ) => void;
   people: MessagesRailPerson[];
   rail: MessagesRailItem[];
   search?: ReactNode;
   selectedId?: string;
   viewerId: string;
 }) {
-  const starredIdsJson = useSyncExternalStore(
-    subscribeStarredStore,
-    readStarredSnapshot,
-    getServerStarredSnapshot,
-  );
-  const starredIds = useMemo(
-    () => JSON.parse(starredIdsJson) as string[],
-    [starredIdsJson],
-  );
   const [starredOpen, setStarredOpen] = useState(true);
   const [channelsOpen, setChannelsOpen] = useState(true);
   const [directsOpen, setDirectsOpen] = useState(true);
@@ -159,38 +120,41 @@ export function MessagesRail({
   const [messageModalOpen, setMessageModalOpen] = useState(false);
   const [starDropActive, setStarDropActive] = useState(false);
 
-  const persistStarred = useCallback((ids: string[]) => {
-    window.localStorage.setItem(STARRED_STORAGE_KEY, JSON.stringify(ids));
-    notifyStarredStore();
-  }, []);
-
   const toggleStar = useCallback(
-    (conversationId: string) => {
-      persistStarred(
-        starredIds.includes(conversationId)
-          ? starredIds.filter((id) => id !== conversationId)
-          : [...starredIds, conversationId],
+    async (item: MessagesRailItem, nextStarred = !item.starred) => {
+      const nextDefault =
+        canManageChannels && item.type === "CHANNEL"
+          ? nextStarred
+          : item.defaultStarred;
+      onStarChange(item.id, nextStarred, nextDefault);
+      const formData = new FormData();
+      formData.set("conversationId", item.id);
+      formData.set("starred", String(nextStarred));
+      const result = await setConversationStarredAction({}, formData);
+      if (result.error) {
+        onRetry();
+        return;
+      }
+      onStarChange(
+        item.id,
+        result.starred ?? nextStarred,
+        result.defaultStarred ?? nextDefault,
       );
     },
-    [persistStarred, starredIds],
+    [canManageChannels, onRetry, onStarChange],
   );
 
   const starFromDrop = useCallback(
     (conversationId: string) => {
-      if (!starredIds.includes(conversationId)) {
-        persistStarred([...starredIds, conversationId]);
+      const item = rail.find((candidate) => candidate.id === conversationId);
+      if (item && !item.starred) {
+        void toggleStar(item, true);
       }
     },
-    [persistStarred, starredIds],
+    [rail, toggleStar],
   );
 
-  const railById = useMemo(
-    () => new Map(rail.map((item) => [item.id, item])),
-    [rail],
-  );
-  const starredItems = starredIds
-    .map((id) => railById.get(id))
-    .filter((item): item is MessagesRailItem => item != null);
+  const starredItems = rail.filter((item) => item.starred);
 
   const channels = rail.filter(
     (item) => item.type === "CHANNEL" && !item.archived,
@@ -233,9 +197,10 @@ export function MessagesRail({
                     <li key={item.id}>
                       <RailRow
                         active={item.id === selectedId}
+                        canManageGlobalStar={canManageChannels}
                         item={item}
                         onSelect={onSelect}
-                        onToggleStar={() => toggleStar(item.id)}
+                        onToggleStar={() => void toggleStar(item)}
                         starred
                       />
                     </li>
@@ -282,10 +247,11 @@ export function MessagesRail({
                     <li key={item.id}>
                       <RailRow
                         active={item.id === selectedId}
+                        canManageGlobalStar={canManageChannels}
                         item={item}
                         onSelect={onSelect}
-                        onToggleStar={() => toggleStar(item.id)}
-                        starred={starredIds.includes(item.id)}
+                        onToggleStar={() => void toggleStar(item)}
+                        starred={item.starred}
                       />
                     </li>
                   ))}
@@ -324,10 +290,11 @@ export function MessagesRail({
                           <RailRow
                             active={item.id === selectedId}
                             archived
+                            canManageGlobalStar={canManageChannels}
                             item={item}
                             onSelect={onSelect}
-                            onToggleStar={() => toggleStar(item.id)}
-                            starred={starredIds.includes(item.id)}
+                            onToggleStar={() => void toggleStar(item)}
+                            starred={item.starred}
                           />
                         </li>
                       ))}
@@ -363,10 +330,11 @@ export function MessagesRail({
                     <li key={item.id}>
                       <RailRow
                         active={item.id === selectedId}
+                        canManageGlobalStar={canManageChannels}
                         item={item}
                         onSelect={onSelect}
-                        onToggleStar={() => toggleStar(item.id)}
-                        starred={starredIds.includes(item.id)}
+                        onToggleStar={() => void toggleStar(item)}
+                        starred={item.starred}
                       />
                     </li>
                   ))}
@@ -384,7 +352,6 @@ export function MessagesRail({
             onSelect(id, item);
             setChannelModalOpen(false);
           }}
-          people={peopleOptions}
         />
       ) : null}
       {messageModalOpen ? (
@@ -442,6 +409,7 @@ function RailSection({
 function RailRow({
   active,
   archived = false,
+  canManageGlobalStar,
   item,
   onSelect,
   onToggleStar,
@@ -449,6 +417,7 @@ function RailRow({
 }: {
   active: boolean;
   archived?: boolean;
+  canManageGlobalStar: boolean;
   item: MessagesRailItem;
   onSelect: (conversationId: string, item?: MessagesRailItem) => void;
   onToggleStar: () => void;
@@ -480,13 +449,9 @@ function RailRow({
               <Hash aria-hidden className="h-3.5 w-3.5" strokeWidth={1.75} />
             )
           ) : (
-            <span
-              aria-hidden
-              className="grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold text-white shadow-sm"
-              style={{ background: avatarColor(label) }}
-            >
-              {personInitials(label)}
-            </span>
+            <PresenceAvatar pipSize="xs" userId={item.otherUserId ?? ""}>
+              <UserAvatar className="h-5 w-5 rounded-full text-[9px] shadow-sm" name={label} size={20} userId={item.otherUserId ?? ""} />
+            </PresenceAvatar>
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">
@@ -508,7 +473,15 @@ function RailRow({
         ) : null}
       </button>
       <button
-        aria-label={starred ? "Unstar conversation" : "Star conversation"}
+        aria-label={
+          canManageGlobalStar && isChannel
+            ? starred
+              ? "Remove channel from everyone's default starred list"
+              : "Star channel for everyone by default"
+            : starred
+              ? "Unstar conversation"
+              : "Star conversation"
+        }
         aria-pressed={starred}
         className={`absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded transition-all duration-150 ${
           starred
@@ -535,23 +508,12 @@ function RailRow({
 function NewChannelModal({
   onClose,
   onCreated,
-  people,
 }: {
   onClose: () => void;
   onCreated: (conversationId: string, item?: MessagesRailItem) => void;
-  people: MessagesRailPerson[];
 }) {
-  const [membershipMode, setMembershipMode] = useState<"all" | "selective">("all");
-  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [state, action] = useActionState(
     async (previous: MessageActionState, formData: FormData) => {
-      formData.set("addAllMembers", membershipMode === "all" ? "true" : "false");
-      formData.delete("memberIds");
-      if (membershipMode === "selective") {
-        for (const userId of selectedMemberIds) {
-          formData.append("memberIds", userId);
-        }
-      }
       const result = await createChannelAction(previous, formData);
       if (result.conversationId) {
         onCreated(result.conversationId, {
@@ -561,6 +523,10 @@ function NewChannelModal({
           archived: false,
           unread: false,
           mentioned: false,
+          topic: String(formData.get("topic") ?? "").trim() || null,
+          starred: false,
+          defaultStarred: false,
+          otherUserId: null,
         });
       }
       return result;
@@ -568,23 +534,28 @@ function NewChannelModal({
     emptyState,
   );
 
-  function toggleMember(userId: string) {
-    setSelectedMemberIds((current) =>
-      current.includes(userId)
-        ? current.filter((id) => id !== userId)
-        : [...current, userId],
-    );
-  }
-
   return (
     <MessagesModal
       onClose={onClose}
-      subtitle="Create a channel and choose who joins"
+      subtitle="All active team members automatically join company channels"
       title="New channel"
     >
       <form action={action} className="space-y-4">
         <div>
           <label className="mb-2 block text-sm font-medium" htmlFor="new-channel-name">
+        <div>
+          <label className="mb-2 block text-sm font-medium" htmlFor="new-channel-description">
+            Channel description
+          </label>
+          <textarea
+            className={fieldClass}
+            id="new-channel-description"
+            maxLength={500}
+            name="topic"
+            placeholder="What this channel is for"
+            rows={3}
+          />
+        </div>
             Channel name
           </label>
           <input
@@ -597,52 +568,6 @@ function NewChannelModal({
             type="text"
           />
         </div>
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Members</legend>
-          <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover-fill">
-            <input
-              checked={membershipMode === "all"}
-              name="membership-mode"
-              onChange={() => setMembershipMode("all")}
-              type="radio"
-            />
-            <span className="text-sm">Add all active members</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover-fill">
-            <input
-              checked={membershipMode === "selective"}
-              name="membership-mode"
-              onChange={() => setMembershipMode("selective")}
-              type="radio"
-            />
-            <span className="text-sm">Choose members</span>
-          </label>
-        </fieldset>
-        {membershipMode === "selective" ? (
-          <div className="rounded-md border border-border p-2">
-            <p className="mb-2 text-xs text-muted">
-              You are added automatically. Pick at least one other person, or leave empty
-              for a solo channel.
-            </p>
-            <ul className="max-h-40 space-y-1 overflow-y-auto">
-              {people.map((person) => (
-                <li key={person.id}>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover-fill">
-                    <input
-                      checked={selectedMemberIds.includes(person.id)}
-                      onChange={() => toggleMember(person.id)}
-                      type="checkbox"
-                    />
-                    <span className="text-sm">
-                      {person.name}{" "}
-                      <span className="text-muted">· {person.employeeId}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
         <div className="flex justify-end gap-2">
           <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
             Cancel
@@ -679,9 +604,13 @@ function NewMessageModal({
         id: result.conversationId,
         type: "DIRECT",
         title: person.name,
+        topic: null,
         archived: false,
         unread: false,
         mentioned: false,
+        starred: false,
+        defaultStarred: false,
+        otherUserId: person.id,
       });
       return;
     }
@@ -710,15 +639,17 @@ function NewMessageModal({
                 role="option"
                 type="button"
               >
-                <span
-                  aria-hidden
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded text-[10px] font-semibold text-white"
-                  style={{ background: avatarColor(person.name) }}
-                >
-                  {personInitials(person.name)}
-                </span>
-                <span>
-                  {person.name} · {person.employeeId}
+                <PresenceAvatar pipSize="sm" userId={person.id}>
+                  <UserAvatar className="h-7 w-7 rounded text-[10px]" name={person.name} size={28} userId={person.id} />
+                </PresenceAvatar>
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {person.name} · {person.employeeId}
+                  </span>
+                  <PresenceLabel
+                    className="block text-[11px] text-muted"
+                    userId={person.id}
+                  />
                 </span>
               </button>
             </li>
@@ -784,3 +715,8 @@ export function MessagesModal({
     </div>
   );
 }
+
+
+
+
+

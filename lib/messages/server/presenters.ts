@@ -34,8 +34,12 @@ export type RailView = {
   type: "CHANNEL" | "DIRECT";
   title: string;
   archived: boolean;
+  topic: string | null;
   unread: boolean;
   mentioned: boolean;
+  starred: boolean;
+  defaultStarred: boolean;
+  otherUserId: string | null;
 };
 
 export type SyncView = {
@@ -52,8 +56,12 @@ export function toRailView(item: RailItem): RailView {
     type: item.type,
     title: item.title,
     archived: item.archived,
+    topic: item.topic,
     unread: item.unread,
     mentioned: item.mentioned,
+    starred: item.starred,
+    defaultStarred: item.defaultStarred,
+    otherUserId: item.otherUserId,
   };
 }
 

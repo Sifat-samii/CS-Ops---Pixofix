@@ -15,7 +15,8 @@ export type AssignmentColumn = {
   userId: string;
   name: string;
   employeeId: string;
-  status: AvailabilityStatus;
+  status: AvailabilityStatus | "OFFLINE" | "DISABLED";
+  active: boolean;
   assignedCount: number;
   tickets: AssignmentCard[];
 };
@@ -29,17 +30,25 @@ export async function listAssignmentBoard(
   prisma: PrismaClient,
 ): Promise<AssignmentBoard> {
   const present = await listPresentExecutives(prisma);
-  const presentIds = present.map((row) => row.user.id);
+  const executives = await prisma.user.findMany({
+    where: {
+      role: "CS_EXECUTIVE",
+      OR: [
+        { accountStatus: "ACTIVE" },
+        {
+          assignedTickets: {
+            some: { ticket: { actionable: true, status: { not: "CLOSED" } } },
+          },
+        },
+      ],
+    },
+    select: { id: true, name: true, employeeId: true, accountStatus: true },
+    orderBy: { name: "asc" },
+  });
   const tickets = await prisma.ticket.findMany({
     where: {
       actionable: true,
       status: { not: "CLOSED" },
-      OR: [
-        { assignment: null },
-        presentIds.length > 0
-          ? { assignment: { assigneeId: { in: presentIds } } }
-          : { id: { in: [] } },
-      ],
     },
     include: {
       assignment: { include: { assignee: true } },
@@ -60,15 +69,22 @@ export async function listAssignmentBoard(
     list.push(toAssignmentCard(ticket));
     byAssignee.set(assigneeId, list);
   }
+  const statusByUserId = new Map(
+    present.map((row) => [row.user.id, row.status] as const),
+  );
   return {
     queue,
-    columns: present.map((row) => ({
-      userId: row.user.id,
-      name: row.user.name,
-      employeeId: row.user.employeeId,
-      status: row.status,
-      assignedCount: byAssignee.get(row.user.id)?.length ?? 0,
-      tickets: byAssignee.get(row.user.id) ?? [],
+    columns: executives.map((user) => ({
+      userId: user.id,
+      name: user.name,
+      employeeId: user.employeeId,
+      status:
+        user.accountStatus !== "ACTIVE"
+          ? "DISABLED"
+          : (statusByUserId.get(user.id) ?? "OFFLINE"),
+      active: user.accountStatus === "ACTIVE",
+      assignedCount: byAssignee.get(user.id)?.length ?? 0,
+      tickets: byAssignee.get(user.id) ?? [],
     })),
   };
 }

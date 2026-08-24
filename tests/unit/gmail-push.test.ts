@@ -56,7 +56,7 @@ describe("Gmail Pub/Sub verification", () => {
         exp: Math.floor(Date.now() / 1000) + 60,
       }),
       expectedAudience: "https://csops.example/api/webhooks/gmail",
-      verifySignature: async () => false,
+      verifyToken: async () => null,
     });
     expect(result).toEqual({ ok: false, reason: "invalid_signature" });
   });
@@ -70,12 +70,38 @@ describe("Gmail Pub/Sub verification", () => {
         exp: Math.floor(Date.now() / 1000) + 60,
       }),
       expectedAudience: "https://csops.example/api/webhooks/gmail",
-      verifySignature: async () => true,
+      expectedServiceAccountEmail: "push@project.iam.gserviceaccount.com",
+      verifyToken: async () => ({
+        iss: "https://accounts.google.com",
+        aud: "https://csops.example/api/webhooks/gmail",
+        sub: "service-account-subject",
+        exp: Math.floor(Date.now() / 1000) + 60,
+        email: "push@project.iam.gserviceaccount.com",
+        email_verified: true,
+      }),
     });
     expect(result).toEqual({
       ok: true,
-      subject: "pubsub@system.gserviceaccount.com",
+      subject: "service-account-subject",
+      email: "push@project.iam.gserviceaccount.com",
     });
+  });
+
+  it("rejects a valid token issued for a different push service account", async () => {
+    const result = await authenticateGmailPush({
+      authorizationHeader: "Bearer signed-token",
+      expectedAudience: "https://csops.example/api/webhooks/gmail",
+      expectedServiceAccountEmail: "expected@project.iam.gserviceaccount.com",
+      verifyToken: async () => ({
+        iss: "https://accounts.google.com",
+        aud: "https://csops.example/api/webhooks/gmail",
+        sub: "service-account-subject",
+        exp: Math.floor(Date.now() / 1000) + 60,
+        email: "other@project.iam.gserviceaccount.com",
+        email_verified: true,
+      }),
+    });
+    expect(result).toEqual({ ok: false, reason: "invalid_email" });
   });
 
   it("decodes the Gmail history notification payload", () => {

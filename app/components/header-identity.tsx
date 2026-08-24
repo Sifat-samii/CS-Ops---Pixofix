@@ -20,11 +20,11 @@ import {
 import type { ClockMenuState } from "../../lib/attendance/server/attendance-service";
 import type { AvailabilityStatus } from "../../lib/availability/domain/status";
 import type { AuthenticatedUser } from "../../lib/auth/guards";
-import { avatarColor, personInitials } from "../../lib/team/server/presenters";
 import { AvailabilityPicker } from "./availability-status";
 import { PresenceAvatar } from "./presence-mark";
 import { usePresenceRefresh } from "./presence-provider";
 import { PendingButton } from "./pending-button";
+import { UserAvatar } from "./user-avatar";
 
 const clockInitialState: AttendanceClockState = {};
 
@@ -96,7 +96,7 @@ function ClockChip({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={label}
-        className={`flex min-w-0 max-w-64 shrink-0 items-center gap-2.5 rounded-lg border py-1 pr-2.5 pl-1.5 text-left transition hover:bg-hover-fill ${
+        className={`flex min-w-0 max-w-64 shrink-0 items-center gap-2.5 rounded-xl border py-1.5 pr-2.5 pl-1.5 text-left shadow-sm transition hover:border-accent/25 hover:bg-hover-fill ${
           clockMenu.action === "present"
             ? "border-accent/45 bg-accent/8 ring-2 ring-accent/20"
             : "border-border bg-white/[0.03]"
@@ -164,8 +164,9 @@ function PresentAttendanceReminder({
         Start your day
       </p>
       <p className="mt-0.5 text-[11px] leading-5 text-muted">
-        Open your profile and tap <span className="font-medium text-success">Present</span>{" "}
-        to give attendance.
+        Open your profile and tap{" "}
+        <span className="font-medium text-success">Present</span> to give
+        attendance.
       </p>
       {shiftName ? (
         <p className="mt-1 text-[10px] font-medium tracking-wide text-accent uppercase">
@@ -419,24 +420,24 @@ function SignOffConfirmDialog({
             </Link>
           </div>
         ) : (
-        <form
-          action={formAction}
-          className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
-        >
-          <button
-            className="ui-btn px-4 py-2 text-[13px]"
-            onClick={onClose}
-            type="button"
+          <form
+            action={formAction}
+            className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
           >
-            Cancel
-          </button>
-          <PendingButton
-            className="ui-btn border-transparent bg-danger px-4 py-2 text-[13px] font-semibold text-white hover:bg-danger/85"
-            pendingLabel="Signing off…"
-          >
-            Sign off
-          </PendingButton>
-        </form>
+            <button
+              className="ui-btn px-4 py-2 text-[13px]"
+              onClick={onClose}
+              type="button"
+            >
+              Cancel
+            </button>
+            <PendingButton
+              className="ui-btn border-transparent bg-danger px-4 py-2 text-[13px] font-semibold text-white hover:bg-danger/85"
+              pendingLabel="Signing off…"
+            >
+              Sign off
+            </PendingButton>
+          </form>
         )}
         <p aria-live="polite" className="mt-3 min-h-4 text-xs text-danger">
           {error ?? ""}
@@ -467,13 +468,7 @@ function IdentityChip({
 function IdentityAvatar({ user }: { user: AuthenticatedUser }) {
   return (
     <PresenceAvatar pipSize="md" userId={user.id}>
-      <div
-        aria-hidden
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white"
-        style={{ background: avatarColor(user.name) }}
-      >
-        {personInitials(user.name)}
-      </div>
+      <UserAvatar name={user.name} priority userId={user.id} />
     </PresenceAvatar>
   );
 }

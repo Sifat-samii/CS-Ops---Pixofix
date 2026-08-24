@@ -65,6 +65,27 @@ describe("shift ticket handover", () => {
     ).resolves.toMatchObject({ userId: scenario.incoming.id });
   });
 
+  it("targets Monday Morning while the running Night shift still belongs to Sunday", async () => {
+    const mondayAtTwo = new Date("2026-08-23T20:00:00.000Z");
+    const scenario = await seedScenario(prisma, {
+      incomingShiftId: "shift-morning",
+    });
+
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Ready for the Monday morning shift.",
+      now: mondayAtTwo,
+    });
+
+    expect(handover).toMatchObject({
+      shiftId: "shift-morning",
+      workDate: WORK_DATE,
+      status: "PENDING",
+    });
+  });
+
   it("moves ticket ownership only when the incoming executive accepts", async () => {
     const scenario = await seedScenario(prisma);
     const handover = await createHandover(prisma, {
@@ -228,7 +249,10 @@ describe("shift ticket handover", () => {
   });
 });
 
-async function seedScenario(prisma: PrismaClient) {
+async function seedScenario(
+  prisma: PrismaClient,
+  input: { incomingShiftId?: string } = {},
+) {
   const admin = await createUser(prisma, "ADMIN", "9001");
   const outgoing = await createUser(prisma, "CS_EXECUTIVE", "9002");
   const incoming = await createUser(prisma, "CS_EXECUTIVE", "9003");
@@ -249,7 +273,7 @@ async function seedScenario(prisma: PrismaClient) {
     data: {
       rosterWeekId: week.id,
       userId: incoming.id,
-      shiftId: "shift-evening",
+      shiftId: input.incomingShiftId ?? "shift-evening",
       workDate: WORK_DATE,
     },
   });

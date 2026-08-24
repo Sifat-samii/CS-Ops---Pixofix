@@ -102,6 +102,32 @@ describe("live presence statuses", () => {
     });
   });
 
+  it("marks a signed-in executive Idle outside their assigned shift", async () => {
+    const { executive } = await seedRostered(prisma, "shift-morning");
+    await createAuthSession(prisma, executive.id, beforeMorning);
+
+    expect(await listPresenceStatuses(prisma, beforeMorning)).toEqual({
+      [executive.id]: "IDLE",
+    });
+  });
+
+  it("marks a signed-in executive Idle when they have no roster assignment", async () => {
+    const executive = await prisma.user.create({
+      data: {
+        employeeId: "1513",
+        name: "Unrostered Executive",
+        designation: "Executive",
+        role: "CS_EXECUTIVE",
+        accountStatus: "ACTIVE",
+      },
+    });
+    await createAuthSession(prisma, executive.id, beforeMorning);
+
+    expect(await listPresenceStatuses(prisma, beforeMorning)).toEqual({
+      [executive.id]: "IDLE",
+    });
+  });
+
   it("hides the icon after sign-off and for approved leave", async () => {
     const { admin, executive } = await seedRostered(prisma, "shift-morning");
     await clockIn(prisma, { actorId: executive.id, now: onTime });

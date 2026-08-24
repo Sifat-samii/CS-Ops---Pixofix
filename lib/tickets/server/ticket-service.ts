@@ -28,7 +28,6 @@ import {
   type TicketStatus,
 } from "../domain/status";
 import { formatTicketNumber } from "../domain/ticket-number";
-import { parseTicketNumberFromSubject } from "../domain/subject-ticket-match";
 import { ensureSlaPolicies } from "./sla-policies";
 import {
   assignTicket as assignTicketToExecutive,
@@ -122,28 +121,6 @@ export async function ingestInboundEmail(
         input,
         triage,
       });
-    }
-
-    const subjectTicketNumber = parseTicketNumberFromSubject(input.subject);
-    if (subjectTicketNumber) {
-      const subjectMatchedTicket = await transaction.ticket.findFirst({
-        where: {
-          mailboxId: input.mailboxId,
-          number: subjectTicketNumber,
-        },
-      });
-      if (subjectMatchedTicket) {
-        await logThreadIdMismatchAudit(transaction, {
-          ticketId: subjectMatchedTicket.id,
-          input,
-          matchedTicketNumber: subjectTicketNumber,
-        });
-        return appendInboundToExistingTicket(transaction, {
-          existingTicket: subjectMatchedTicket,
-          input,
-          triage,
-        });
-      }
     }
 
     const priority = input.priority ?? "MEDIUM";
@@ -986,6 +963,7 @@ async function appendInboundToExistingTicket(
       userId: assigneeId,
       ticketId: ticket.id,
       title: "Customer replied",
+        type: "CUSTOMER_REPLY",
       body: `${ticket.number}: ${ticket.subject}`,
       dedupeKey: inboundDedupeKey(
         ticket.id,
@@ -998,48 +976,11 @@ async function appendInboundToExistingTicket(
         userId: assigneeId,
         ticketId: ticket.id,
         title: "Ticket reopened",
+        type: "TICKET_UPDATE",
         body: `${ticket.number} reopened from ${previousStatus}`,
         dedupeKey: reopenDedupeKey(ticket.id, assigneeId, previousStatus),
       });
     }
   }
   return { ticket, created: false as const, messageCreated: true as const };
-}
-
-async function logThreadIdMismatchAudit(
-  transaction: Prisma.TransactionClient,
-  input: {
-    ticketId: string;
-    input: InboundEmailInput;
-    matchedTicketNumber: string;
-  },
-) {
-  const ticket = await transaction.ticket.findUnique({
-    where: { id: input.ticketId },
-    include: { assignment: true },
-  });
-  const actorId =
-    ticket?.assignment?.assigneeId ??
-    (
-      await transaction.user.findFirst({
-        where: { role: "ADMIN", accountStatus: "ACTIVE" },
-        select: { id: true },
-      })
-    )?.id;
-  if (!actorId) {
-    return;
-  }
-  await transaction.auditLog.create({
-    data: {
-      actorId,
-      targetId: actorId,
-      action: "THREAD_ID_MISMATCH",
-      details: {
-        ticketId: input.ticketId,
-        matchedTicketNumber: input.matchedTicketNumber,
-        gmailThreadId: input.input.gmailThreadId,
-        gmailMessageId: input.input.gmailMessageId,
-      },
-    },
-  });
 }

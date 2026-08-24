@@ -249,12 +249,16 @@ describe("team directory and account administration", () => {
       password: tempPassword,
       confirmPassword: tempPassword,
     });
+    const executiveSession = await createAuthSession(prisma, executive.id);
 
     await setTeamAccountStatus(prisma, {
       actorId: admin.id,
       employeeId: "1514",
       nextStatus: "DISABLED",
     });
+    await expect(
+      prisma.userSession.findUnique({ where: { id: executiveSession.id } }),
+    ).resolves.toMatchObject({ revokedAt: expect.any(Date) });
     await expect(
       authenticateCredentials(
         prisma,

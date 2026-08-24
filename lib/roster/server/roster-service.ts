@@ -84,6 +84,8 @@ export type RosterSlotRecord = {
   userId: string;
   shiftId: string;
   shiftName: string;
+  shiftStartTime: string;
+  shiftEndTime: string;
   workDate: string;
   user: RosterPerson;
 };
@@ -97,6 +99,13 @@ export type RosterWeekRecord = {
   status: "DRAFT" | "PUBLISHED";
   publishedAt: Date | null;
   slots: RosterSlotRecord[];
+};
+
+export type RosterHistoryRecord = RosterWeekRecord & {
+  approvedLeaveKeys: string[];
+  approvedOvertime: OvertimePersonDayHours[];
+  companyHolidays: Array<{ date: string; name: string }>;
+  weeklyHolidayWorkingDates: string[];
 };
 
 export type RosterBoard = {
@@ -164,6 +173,8 @@ function toWeek(week: Prisma.RosterWeekGetPayload<{ include: typeof weekInclude 
       userId: slot.userId,
       shiftId: slot.shiftId,
       shiftName: slot.shift.name,
+      shiftStartTime: slot.shift.startTime,
+      shiftEndTime: slot.shift.endTime,
       workDate: dateKey(slot.workDate),
       user: slot.user,
     })),
@@ -1192,19 +1203,32 @@ export async function unassignRosterSlot(
 export async function listRosterHistory(
   db: Db,
   input: { now?: Date } = {},
-): Promise<RosterWeekRecord[]> {
+): Promise<RosterHistoryRecord[]> {
   const today = calendarDateInTimeZone(input.now ?? new Date());
   const weeks = await db.rosterWeek.findMany({
-    where: {
-      status: "PUBLISHED",
-      weekEnd: { lt: today },
-    },
+    where: { status: "PUBLISHED", weekEnd: { lt: today } },
     include: weekInclude,
     orderBy: [{ isoWeekYear: "desc" }, { isoWeek: "desc" }],
   });
-  return weeks.map(toWeek);
+  return Promise.all(weeks.map(async (storedWeek) => {
+    const week = toWeek(storedWeek);
+    const start = parseDateKey(week.weekStart);
+    const end = parseDateKey(week.weekEnd);
+    const peopleIds = [...new Set(week.slots.map((slot) => slot.userId))];
+    const [approvedLeaveKeys, approvedOvertime, calendar] = await Promise.all([
+      listApprovedLeaveKeys(db, peopleIds, start, end),
+      listApprovedOvertime(db, peopleIds, start, end),
+      loadWorkingCalendar(db, start, end),
+    ]);
+    return {
+      ...week,
+      approvedLeaveKeys,
+      approvedOvertime,
+      companyHolidays: [...calendar.companyHolidays],
+      weeklyHolidayWorkingDates: [...calendar.weeklyHolidayWorkingDates],
+    };
+  }));
 }
-
 export async function getRosterWeek(
   db: Db,
   weekId: string,

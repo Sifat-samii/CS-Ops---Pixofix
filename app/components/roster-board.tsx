@@ -34,7 +34,6 @@ import {
   formatOvertimeHours,
   overtimePersonShiftKey,
 } from "../../lib/overtime/domain/hours";
-import { rosterChipShowsLivePresence } from "../../lib/presence/domain/indicator";
 import { isBaseShiftId, shiftColumnTone } from "../../lib/roster/domain/base-shifts";
 import { ROSTER_ERRORS } from "../../lib/roster/domain/errors";
 import type { RosterCsvUnmatchedReason } from "../../lib/roster/domain/roster-csv";
@@ -47,8 +46,8 @@ import type {
   RosterSlotRecord,
   RosterWeekRecord,
 } from "../../lib/roster/server/roster-service";
-import { avatarColor, personInitials } from "../../lib/team/server/presenters";
 import { PresenceAvatar } from "./presence-mark";
+import { UserAvatar } from "./user-avatar";
 import {
   assignRosterSlotAction,
   createNextWeekDraftAction,
@@ -759,7 +758,13 @@ function PublishedBoard({
         clock,
       );
       if (liveDate) {
-        liveWorkDateByShift.set(shift.id, dateKey(liveDate));
+        const liveDateKey = dateKey(liveDate);
+        if (
+          liveDateKey >= week.weekStart &&
+          liveDateKey <= week.weekEnd
+        ) {
+          liveWorkDateByShift.set(shift.id, liveDateKey);
+        }
       }
     }
   }
@@ -965,13 +970,7 @@ function PublishedBoard({
                               ),
                             )}
                             person={slot.user}
-                            showPresence={rosterChipShowsLivePresence({
-                              view,
-                              workDate: parseDateKey(day),
-                              startTime: shift.startTime,
-                              endTime: shift.endTime,
-                              now,
-                            })}
+                            showPresence={view === "current"}
                             workDate={day}
                           />
                         ))}
@@ -984,7 +983,7 @@ function PublishedBoard({
           </div>
         </div>
         {canEdit ? (
-          <aside className="sticky top-20 flex w-[17.5rem] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-elevated/40 shadow-sm">
+          <aside className="flex w-[17.5rem] shrink-0 self-start flex-col overflow-hidden rounded-xl border border-border bg-elevated/40 shadow-sm">
             <div className="border-b border-border px-4 py-3">
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-[13px] font-semibold tracking-tight">People</h2>
@@ -1139,22 +1138,10 @@ function PersonChip({
       ) : null}
       {showPresence ? (
         <PresenceAvatar pipSize="xs" userId={person.id}>
-          <span
-            aria-hidden
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-white"
-            style={{ background: avatarColor(person.name) }}
-          >
-            {personInitials(person.name)}
-          </span>
+          <UserAvatar className="h-6 w-6 rounded-full text-[9px]" name={person.name} size={24} userId={person.id} />
         </PresenceAvatar>
       ) : (
-        <span
-          aria-hidden
-          className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-white"
-          style={{ background: avatarColor(person.name) }}
-        >
-          {personInitials(person.name)}
-        </span>
+        <UserAvatar className="h-6 w-6 rounded-full text-[9px]" name={person.name} size={24} userId={person.id} />
       )}
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium leading-4">{person.name}</p>

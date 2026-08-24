@@ -1,6 +1,9 @@
 import type { AppRole } from "../../auth/authorization";
 import { hashPassword } from "../../auth/password";
-import { summarizeAuthSessions } from "../../auth/sessions";
+import {
+  revokeAllAuthSessions,
+  summarizeAuthSessions,
+} from "../../auth/sessions";
 import {
   normalizeEmployeeId,
   strongPassword,
@@ -37,6 +40,7 @@ export type TeamMemberRecord = {
   employeeId: string;
   name: string;
   designation: string;
+  avatarKey: string | null;
   role: AppRole;
   accountStatus: TeamAccountStatus;
   email: string | null;
@@ -46,6 +50,10 @@ export type TeamMemberRecord = {
   managerName: string | null;
   timeZone: string | null;
   location: string | null;
+  birthDate: Date | null;
+  nationalId: string | null;
+  emergencyContact: string | null;
+  gender: "FEMALE" | "MALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY" | null;
   joiningDate: Date | null;
   updatedAt: Date;
   hasCredential: boolean;
@@ -82,6 +90,10 @@ export type UpdateTeamProfileInput = {
   managerName?: string | null;
   timeZone?: string | null;
   location?: string | null;
+  birthDate?: string | null;
+  nationalId?: string | null;
+  emergencyContact?: string | null;
+  gender?: string | null;
 };
 
 function isUniqueViolation(error: unknown, field: string): boolean {
@@ -109,6 +121,12 @@ function requireEmployeeId(value: string): string {
   return employeeId;
 }
 
+function normalizeGender(value: string | null | undefined): "FEMALE" | "MALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY" | null {
+  const normalized = value?.trim() ?? "";
+  if (normalized === "") return null;
+  if (normalized === "FEMALE" || normalized === "MALE" || normalized === "NON_BINARY" || normalized === "PREFER_NOT_TO_SAY") return normalized;
+  throw new Error("Choose a valid gender.");
+}
 function requireRole(value: string): AppRole {
   if (value !== "ADMIN" && value !== "CS_EXECUTIVE") {
     throw new Error("Choose Admin or CS Executive.");
@@ -117,6 +135,7 @@ function requireRole(value: string): AppRole {
 }
 
 function toRecord(user: {
+  avatarKey: string | null;
   id: string;
   employeeId: string;
   name: string;
@@ -130,6 +149,10 @@ function toRecord(user: {
   managerName: string | null;
   timeZone: string | null;
   location: string | null;
+  birthDate: Date | null;
+  nationalId: string | null;
+  emergencyContact: string | null;
+  gender: "FEMALE" | "MALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY" | null;
   joiningDate: Date | null;
   updatedAt: Date;
   credential?: { id: string; updatedAt?: Date } | null;
@@ -148,6 +171,7 @@ function toRecord(user: {
     designation: user.designation,
     role: user.role,
     accountStatus: user.accountStatus,
+    avatarKey: user.avatarKey,
     email: user.email,
     phone: user.phone,
     department: user.department,
@@ -155,6 +179,10 @@ function toRecord(user: {
     managerName: user.managerName,
     timeZone: user.timeZone,
     location: user.location,
+    birthDate: user.birthDate,
+    nationalId: user.nationalId,
+    emergencyContact: user.emergencyContact,
+    gender: user.gender,
     joiningDate: user.joiningDate,
     updatedAt: user.updatedAt,
     hasCredential: Boolean(user.credential),
@@ -201,7 +229,7 @@ export async function listTeamMembers(
             ],
           },
     include: memberInclude,
-    orderBy: [{ role: "asc" }, { name: "asc" }, { employeeId: "asc" }],
+    orderBy: [{ accountStatus: "asc" }, { role: "asc" }, { name: "asc" }, { employeeId: "asc" }],
   });
   return users.map(toRecord);
 }
@@ -266,6 +294,7 @@ export async function createTeamUser(
           email,
           phone,
           joiningDate,
+          department: "Customer Support",
           accountStatus: "ACTIVE",
           mustChangePassword: true,
           credential: { create: { passwordHash } },
@@ -280,6 +309,7 @@ export async function createTeamUser(
           details: { employeeId, role },
         },
       });
+      await addActiveUserToOpenChannels(transaction, user.id);
       return toRecord(user);
     });
   } catch (error) {
@@ -312,11 +342,15 @@ export async function updateTeamProfile(
   const email = normalizeOptionalEmail(input.email);
   const phone = normalizeOptionalPhone(input.phone);
   const joiningDate = parseJoiningDateInput(input.joiningDate);
-  const department = normalizeOptionalProfileText(input.department);
+  const department = "Customer Support";
   const teamLabel = normalizeOptionalProfileText(input.teamLabel);
   const managerName = normalizeOptionalProfileText(input.managerName);
   const timeZone = normalizeOptionalProfileText(input.timeZone);
   const location = normalizeOptionalProfileText(input.location);
+  const birthDate = parseJoiningDateInput(input.birthDate);
+  const nationalId = normalizeOptionalProfileText(input.nationalId);
+  const emergencyContact = normalizeOptionalProfileText(input.emergencyContact);
+  const gender = normalizeGender(input.gender);
 
   try {
     return await prisma.$transaction(async (transaction) => {
@@ -353,11 +387,15 @@ export async function updateTeamProfile(
           email,
           phone,
           joiningDate,
-          department,
           teamLabel,
           managerName,
           timeZone,
           location,
+          birthDate,
+          nationalId,
+          emergencyContact,
+          gender,
+          department,
         },
         include: memberInclude,
       });
@@ -410,6 +448,7 @@ export async function changeTeamRole(
       include: memberInclude,
     });
     if (current.role !== nextRole) {
+      await revokeAllAuthSessions(transaction, user.id);
       await transaction.auditLog.create({
         data: {
           actorId: input.actorId,
@@ -466,6 +505,8 @@ export async function resetTeamPassword(
         details: { algorithm: "argon2id" },
       },
     });
+    await revokeAllAuthSessions(transaction, user.id);
+    await addActiveUserToOpenChannels(transaction, user.id);
     return toRecord(user);
   });
 }
@@ -499,6 +540,7 @@ export async function setTeamAccountStatus(
       include: memberInclude,
     });
     if (current.accountStatus !== input.nextStatus) {
+      await revokeAllAuthSessions(transaction, user.id);
       await transaction.auditLog.create({
         data: {
           actorId: input.actorId,

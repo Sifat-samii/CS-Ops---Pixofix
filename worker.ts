@@ -1,4 +1,5 @@
 import { registerJobHandlers, processQueuedEmailEvents } from "./lib/jobs/processors";
+import { isBullMQEnabled } from "./lib/jobs/queue";
 import { maintainGmailMailboxes } from "./lib/gmail/maintain";
 import { recordWorkerHeartbeat } from "./lib/health/worker-heartbeat";
 import { getPrismaClient } from "./lib/prisma";
@@ -9,7 +10,7 @@ registerJobHandlers({ enableWorkers: true });
 const intervalMs = Number(process.env.WORKER_POLL_MS ?? 5_000);
 const slaIntervalMs = Number(process.env.WORKER_SLA_POLL_MS ?? 5 * 60_000);
 const gmailMaintainIntervalMs = Number(
-  process.env.GMAIL_MAINTAIN_POLL_MS ?? 24 * 60 * 60_000,
+  process.env.GMAIL_MAINTAIN_POLL_MS ?? 60_000,
 );
 
 let lastSlaRunAt = 0;
@@ -17,7 +18,9 @@ let lastGmailMaintainAt = 0;
 
 async function tick() {
   try {
-    await processQueuedEmailEvents();
+    if (!isBullMQEnabled()) {
+      await processQueuedEmailEvents();
+    }
   } catch {
     process.stderr.write("worker_tick_failed\n");
   }

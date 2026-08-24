@@ -25,6 +25,7 @@ import {
   deleteMessageAction,
   editMessageAction,
   toggleReactionAction,
+  updateChannelAction,
   type MessageActionState,
 } from "../(protected)/messages/actions";
 import { MessageAttachmentChip } from "./messages-attachment-chip";
@@ -41,9 +42,10 @@ import {
   type ChannelTemplate,
 } from "./messages-channel-templates";
 import { PendingButton } from "./pending-button";
-import { avatarColor, personInitials } from "../../lib/team/server/presenters";
+import { PresenceAvatar, PresenceLabel } from "./presence-mark";
+import { UserAvatar } from "./user-avatar";
 
-export const REACTION_EMOJI = ["👍", "👎", "✅", "👀", "🎉", "❤️"] as const;
+export const REACTION_EMOJI = ["ðŸ‘", "ðŸ‘Ž", "âœ…", "ðŸ‘€", "ðŸŽ‰", "â¤ï¸"] as const;
 export const TOMBSTONE_COPY = "This message was deleted";
 export const FIELD_CLASS =
   "ui-field w-full px-3 py-2 text-sm disabled:cursor-wait disabled:opacity-55";
@@ -153,7 +155,7 @@ export function snippetOf(message: MessagesUiMessage): string {
   if (text.length === 0) {
     return message.attachments[0]?.fileName ?? "Message";
   }
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+  return text.length > 80 ? `${text.slice(0, 80)}â€¦` : text;
 }
 
 export function MessagesSkeleton({ label }: { label: string }) {
@@ -241,6 +243,7 @@ export function MessagesTimeline({
   composer,
   conversationId,
   conversationType,
+  directUserId,
   error,
   highlightMessageId,
   loading,
@@ -255,6 +258,7 @@ export function MessagesTimeline({
   onRetry,
   title,
   viewerId,
+  topic,
   viewerRole,
 }: {
   addMemberCandidates?: ChannelMember[];
@@ -265,6 +269,7 @@ export function MessagesTimeline({
   composer: ReactNode;
   conversationId: string;
   conversationType: "CHANNEL" | "DIRECT";
+  directUserId?: string;
   error?: string;
   highlightMessageId?: string;
   loading: boolean;
@@ -279,6 +284,7 @@ export function MessagesTimeline({
   onRetry: () => void;
   title: string;
   viewerId: string;
+  topic: string | null;
   viewerRole: "ADMIN" | "CS_EXECUTIVE";
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -345,9 +351,9 @@ export function MessagesTimeline({
               <Hash aria-hidden size={16} strokeWidth={2} />
             </span>
           ) : (
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/10 text-accent">
-              <MessageSquare aria-hidden size={15} strokeWidth={1.75} />
-            </span>
+            <PresenceAvatar pipSize="sm" userId={directUserId ?? ""}>
+              <UserAvatar className="h-8 w-8 rounded-full text-[10px] shadow-sm" name={title} userId={directUserId ?? ""} />
+            </PresenceAvatar>
           )}
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-bold tracking-tight text-text-primary">
@@ -355,10 +361,12 @@ export function MessagesTimeline({
             </h2>
             <p className="truncate text-[11px] text-muted">
               {readOnly
-                ? "Archived · read only"
+                ? "Archived Â· read only"
                 : isChannel && channelMembers
                   ? `${channelMembers.length} ${channelMembers.length === 1 ? "member" : "members"}`
-                  : "Direct message"}
+                  : directUserId
+                    ? <PresenceLabel fallback="Direct message" userId={directUserId} />
+                    : "Direct message"}
             </p>
           </div>
         </div>
@@ -372,6 +380,8 @@ export function MessagesTimeline({
               channelTemplates={channelTemplates ?? []}
               conversationId={conversationId}
               onArchived={onArchive}
+              title={title}
+              topic={topic}
               onChannelMembersChange={onChannelMembersChange}
               onChannelTemplatesChange={onChannelTemplatesChange}
             />
@@ -436,7 +446,7 @@ export function MessagesTimeline({
               onClick={jumpToLatest}
               type="button"
             >
-              ↓ New messages
+              â†“ New messages
             </button>
           </div>
         ) : null}
@@ -513,7 +523,7 @@ export function MessageItem({
           threadPane={threadPane}
         />
       ) : null}
-      <div className={`relative flex gap-3 ${compact ? "items-start pl-11" : ""}`}>
+      <div className={`relative flex items-start gap-3 ${compact ? "pl-11" : ""}`}>
         {compact ? (
           <time
             className="absolute left-0 top-0.5 w-10 text-right text-[10px] leading-none text-muted opacity-0 transition-opacity group-hover/message:opacity-100"
@@ -522,13 +532,9 @@ export function MessageItem({
             {dhakaTimeLabel(message.createdAt)}
           </time>
         ) : (
-          <span
-            aria-hidden
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white shadow-sm"
-            style={{ background: avatarColor(message.authorName) }}
-          >
-            {personInitials(message.authorName)}
-          </span>
+          <PresenceAvatar pipSize="sm" userId={message.authorId}>
+            <UserAvatar className="h-9 w-9 rounded-full text-[11px] shadow-sm" name={message.authorName} size={36} userId={message.authorId} />
+          </PresenceAvatar>
         )}
         <div className="min-w-0 flex-1 pb-1">
           {compact ? null : (
@@ -762,13 +768,7 @@ function ThreadReplySummary({
       type="button"
     >
       {lastReply ? (
-        <span
-          aria-hidden
-          className="grid h-5 w-5 shrink-0 place-items-center rounded text-[8px] font-semibold text-white"
-          style={{ background: avatarColor(lastReply.authorName) }}
-        >
-          {personInitials(lastReply.authorName)}
-        </span>
+        <UserAvatar className="h-5 w-5 rounded text-[8px]" name={lastReply.authorName} size={20} userId={lastReply.authorId} />
       ) : null}
       <span className="text-[13px] font-semibold text-accent">
         {count} {count === 1 ? "reply" : "replies"}
@@ -932,7 +932,7 @@ function EditMessageForm({
         onValueChange={setDraft}
       />
       <div className="flex gap-2">
-        <PendingButton disabled={draft.trim().length === 0} pendingLabel="Saving…">
+        <PendingButton disabled={draft.trim().length === 0} pendingLabel="Savingâ€¦">
           Save
         </PendingButton>
         <button className="ui-btn px-3 py-2" onClick={onClose} type="button">
@@ -952,6 +952,8 @@ function ChannelHeaderMenu({
   channelTemplates,
   conversationId,
   onArchived,
+  title,
+  topic,
   onChannelMembersChange,
   onChannelTemplatesChange,
 }: {
@@ -963,11 +965,14 @@ function ChannelHeaderMenu({
   conversationId: string;
   onArchived: () => void;
   onChannelMembersChange: (members: ChannelMember[]) => void;
+  title: string;
+  topic: string | null;
   onChannelTemplatesChange: (templates: ChannelTemplate[]) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [state, action] = useActionState(
     async (previous: MessageActionState, formData: FormData) => {
       const result = await archiveChannelAction(previous, formData);
@@ -980,6 +985,7 @@ function ChannelHeaderMenu({
     {},
   );
   const memberCount = channelMembers.length;
+  const [updateState, updateAction] = useActionState(updateChannelAction, {});
   const templateCount = channelTemplates.length;
   const canArchive = canManageChannels && !archived;
 
@@ -1008,6 +1014,18 @@ function ChannelHeaderMenu({
               className="absolute top-full right-0 z-40 mt-1 min-w-[11rem] overflow-hidden rounded-lg border border-border bg-elevated py-1 shadow-lg"
               role="menu"
             >
+              <button
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-hover-fill"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDetailsOpen(true);
+                }}
+                role="menuitem"
+                type="button"
+              >
+                <FileText aria-hidden className="h-4 w-4 text-muted" strokeWidth={1.75} />
+                <span>Channel description</span>
+              </button>
               <button
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-hover-fill"
                 onClick={() => {
@@ -1052,7 +1070,7 @@ function ChannelHeaderMenu({
                   <input name="conversationId" type="hidden" value={conversationId} />
                   <PendingButton
                     className="w-full justify-start rounded-none border-0 bg-transparent px-3 py-2 text-left text-sm text-danger hover:bg-danger/10"
-                    pendingLabel="Archiving…"
+                    pendingLabel="Archivingâ€¦"
                   >
                     Archive channel
                   </PendingButton>
@@ -1067,6 +1085,15 @@ function ChannelHeaderMenu({
           </>
         ) : null}
       </div>
+      {detailsOpen ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4" onClick={() => setDetailsOpen(false)}>
+          <div aria-modal="true" className="ui-panel w-full max-w-md p-6" onClick={(event) => event.stopPropagation()} role="dialog">
+            <h2 className="text-lg font-semibold">Channel description</h2>
+            <p className="mt-1 text-xs text-muted">{title}</p>
+            {canManageChannels ? <form action={updateAction} className="mt-5 space-y-4"><input name="conversationId" type="hidden" value={conversationId} /><label className="block text-sm font-medium">Channel name<input className={`${FIELD_CLASS} mt-2`} defaultValue={title.replace(/^#/, "")} maxLength={80} name="name" required type="text" /></label><label className="block text-sm font-medium">Channel description<textarea className={`${FIELD_CLASS} mt-2`} defaultValue={topic ?? ""} maxLength={500} name="topic" rows={4} /></label><div className="flex justify-end gap-2"><button className="ui-btn px-3 py-2" onClick={() => setDetailsOpen(false)} type="button">Cancel</button><PendingButton pendingLabel="Saving…">Save changes</PendingButton></div><FormError message={updateState.error} /></form> : <p className="mt-5 whitespace-pre-wrap text-sm">{topic || "No channel description has been added."}</p>}
+          </div>
+        </div>
+      ) : null}
       <MessagesChannelMembers
         addCandidates={addMemberCandidates}
         canManage={canManageChannels && !archived}
@@ -1089,3 +1116,4 @@ function ChannelHeaderMenu({
     </>
   );
 }
+

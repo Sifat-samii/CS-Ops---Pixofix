@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import type { NotificationType, Prisma, PrismaClient } from "../../../generated/prisma/client";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -11,6 +11,7 @@ export async function notifyUser(
     ticketId?: string | null;
     title: string;
     body: string;
+    type?: NotificationType;
     dedupeKey?: string | null;
     now?: Date;
   },
@@ -37,6 +38,7 @@ export async function notifyUser(
       ticketId: input.ticketId ?? null,
       title: input.title,
       body: input.body,
+      type: input.type ?? "SYSTEM",
       dedupeKey,
     },
   });
@@ -56,6 +58,17 @@ export async function listNotifications(
   });
 }
 
+export async function listRecentNotifications(
+  db: Db,
+  userId: string,
+  take = 6,
+) {
+  return db.notification.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take,
+  });
+}
 export async function unreadNotificationCount(db: Db, userId: string) {
   return db.notification.count({
     where: { userId, readAt: null },

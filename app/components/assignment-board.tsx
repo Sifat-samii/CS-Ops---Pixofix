@@ -1,12 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { useActionState } from "react";
+
+import {
+  assignTicketAction,
+  reassignTicketAction,
+  type TicketActionState,
+} from "../(protected)/tickets/actions";
 
 import type {
   AssignmentBoard,
   AssignmentCard,
 } from "../../lib/tickets/server/assignment-board";
-import { AssignTicketForm } from "./ticket-forms";
+import { AssignTicketForm, ReassignTicketForm } from "./ticket-forms";
 import { DeskRefresh } from "./desk-refresh";
 import { PageHeader } from "./page-header";
 
@@ -14,7 +21,11 @@ const STATUS_LABEL: Record<string, string> = {
   ONLINE: "Online",
   BUSY: "Busy",
   ON_BREAK: "On Break",
+  OFFLINE: "Offline",
+  DISABLED: "Disabled",
 };
+
+const initialState: TicketActionState = {};
 
 export function AssignmentBoardView({
   agents,
@@ -23,6 +34,21 @@ export function AssignmentBoardView({
   agents: Array<{ id: string; name: string }>;
   board: AssignmentBoard;
 }) {
+  const [assignState, assignAction] = useActionState(
+    assignTicketAction,
+    initialState,
+  );
+  const [reassignState, reassignAction] = useActionState(
+    reassignTicketAction,
+    initialState,
+  );
+  const assignableAgents = agents.filter((agent) =>
+    board.columns.some(
+      (column) =>
+        column.userId === agent.id &&
+        (column.status === "BUSY" || column.status === "ON_BREAK"),
+    ),
+  );
   return (
     <section>
       <DeskRefresh />
@@ -31,16 +57,26 @@ export function AssignmentBoardView({
         subtitle="Dispatch queued work to present CS executives"
         title="Assignment"
       />
+      {assignState.error || reassignState.error ? (
+        <p className="mb-3 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+          {assignState.error ?? reassignState.error}
+        </p>
+      ) : null}
       <div className="flex gap-4 overflow-x-auto pb-2">
-        <QueueColumn agents={agents} tickets={board.queue} />
+        <QueueColumn agents={assignableAgents} tickets={board.queue} />
         {board.columns.map((column) => (
           <ExecutiveColumn
+            active={column.active}
+            agents={agents}
+            assignAction={assignAction}
             assignedCount={column.assignedCount}
             employeeId={column.employeeId}
             key={column.userId}
             name={column.name}
             status={column.status}
             tickets={column.tickets}
+            reassignAction={reassignAction}
+            userId={column.userId}
           />
         ))}
       </div>
@@ -69,7 +105,15 @@ function QueueColumn({
       ) : (
         <ul className="space-y-3">
           {tickets.map((ticket) => (
-            <li className="rounded-xl bg-white/[0.03] p-3" key={ticket.id}>
+            <li
+              className="cursor-grab rounded-xl bg-white/[0.03] p-3 active:cursor-grabbing"
+              draggable
+              key={ticket.id}
+              onDragStart={(event) => {
+                event.dataTransfer.setData("text/ticket-id", ticket.id);
+                event.dataTransfer.setData("text/ticket-assigned", "false");
+              }}
+            >
               <TicketCard ticket={ticket} />
               <AssignTicketForm agents={agents} ticketId={ticket.id} />
             </li>
@@ -81,17 +125,27 @@ function QueueColumn({
 }
 
 function ExecutiveColumn({
+  active,
+  agents,
+  assignAction,
   assignedCount,
   employeeId,
   name,
   status,
   tickets,
+  reassignAction,
+  userId,
 }: {
+  active: boolean;
+  agents: Array<{ id: string; name: string }>;
+  assignAction: (formData: FormData) => void;
   assignedCount: number;
   employeeId: string;
   name: string;
   status: string;
   tickets: AssignmentCard[];
+  reassignAction: (formData: FormData) => void;
+  userId: string;
 }) {
   const droppable = status === "BUSY" || status === "ON_BREAK";
 
@@ -100,9 +154,20 @@ function ExecutiveColumn({
       aria-label={name}
       className="ui-panel min-w-[18rem] shrink-0 p-4"
       onDragOver={(event) => {
-        if (droppable) {
-          event.preventDefault();
+        event.preventDefault();
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        const ticketId = event.dataTransfer.getData("text/ticket-id");
+        const assigned =
+          event.dataTransfer.getData("text/ticket-assigned") === "true";
+        if (!ticketId || !active || (!assigned && !droppable)) {
+          return;
         }
+        const formData = new FormData();
+        formData.set("ticketId", ticketId);
+        formData.set("assigneeId", userId);
+        (assigned ? reassignAction : assignAction)(formData);
       }}
     >
       <header className="mb-4">
@@ -122,8 +187,17 @@ function ExecutiveColumn({
       ) : (
         <ul className="space-y-3">
           {tickets.map((ticket) => (
-            <li className="rounded-xl bg-white/[0.03] p-3" key={ticket.id}>
+            <li
+              className="cursor-grab rounded-xl bg-white/[0.03] p-3 active:cursor-grabbing"
+              draggable
+              key={ticket.id}
+              onDragStart={(event) => {
+                event.dataTransfer.setData("text/ticket-id", ticket.id);
+                event.dataTransfer.setData("text/ticket-assigned", "true");
+              }}
+            >
               <TicketCard ticket={ticket} />
+              <ReassignTicketForm agents={agents} ticketId={ticket.id} />
             </li>
           ))}
         </ul>

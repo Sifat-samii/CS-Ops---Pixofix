@@ -165,7 +165,7 @@ export async function listMyLeaveRequests(
   userId: string,
 ): Promise<LeaveRequestRecord[]> {
   const rows = await db.leaveRequest.findMany({
-    where: { userId, status: { in: ["PENDING", "APPROVED"] } },
+    where: { userId, status: { in: ["PENDING", "APPROVED", "REJECTED"] } },
     include: leaveInclude,
     orderBy: { startDate: "asc" },
   });

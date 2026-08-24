@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { actionErrorMessage } from "../../../lib/actions/errors";
 
 import { requireRole } from "../../../lib/auth/guards";
 import type { ClientContactKind } from "../../../generated/prisma/client";
@@ -18,10 +19,7 @@ export type ClientActionState = {
 
 function fail(error: unknown): ClientActionState {
   return {
-    error:
-      error instanceof Error
-        ? error.message
-        : "The request could not be completed.",
+    error: actionErrorMessage(error),
   };
 }
 

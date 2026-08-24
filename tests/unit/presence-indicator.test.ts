@@ -58,6 +58,18 @@ describe("resolvePresenceIndicator", () => {
     ).toBe("ABSENT");
   });
 
+  it("shows a signed-in executive as blue Idle while off shift", () => {
+    expect(
+      resolvePresenceIndicator({
+        openAvailability: null,
+        assignedShiftRunning: false,
+        onApprovedLeave: false,
+        signedOff: false,
+        hasActiveSession: true,
+      }),
+    ).toBe("IDLE");
+  });
+
   it("hides the icon off shift, after sign-off, and on approved leave", () => {
     expect(
       resolvePresenceIndicator({
@@ -102,6 +114,7 @@ describe("resolvePresenceIndicator", () => {
     expect(PRESENCE_LABELS.BUSY).toBe("Busy");
     expect(PRESENCE_LABELS.ON_BREAK).toBe("On Break");
     expect(PRESENCE_LABELS.ABSENT).toBe("Absent");
+    expect(PRESENCE_LABELS.IDLE).toBe("Idle");
   });
 
   it("maps Online to green, Busy to yellow, On Break to grey, Absent to red", () => {
@@ -109,6 +122,7 @@ describe("resolvePresenceIndicator", () => {
     expect(PRESENCE_TONE.BUSY).toBe("bg-warning");
     expect(PRESENCE_TONE.ON_BREAK).toBe("bg-muted");
     expect(PRESENCE_TONE.ABSENT).toBe("bg-danger");
+    expect(PRESENCE_TONE.IDLE).toBe("bg-accent");
   });
 });
 

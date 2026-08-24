@@ -76,7 +76,11 @@ body {
   min-height: 100vh;
   margin: 0;
   background:
-    radial-gradient(900px 420px at 12% -8%, rgb(59 130 246 / 0.06), transparent 52%),
+    radial-gradient(
+      900px 420px at 12% -8%,
+      rgb(59 130 246 / 0.06),
+      transparent 52%
+    ),
     var(--background);
   color: var(--text-primary);
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -89,7 +93,11 @@ body {
 
 html[data-theme="light"] body {
   background:
-    radial-gradient(900px 420px at 12% -8%, rgb(37 99 235 / 0.08), transparent 52%),
+    radial-gradient(
+      900px 420px at 12% -8%,
+      rgb(37 99 235 / 0.08),
+      transparent 52%
+    ),
     var(--background);
 }
 
@@ -143,27 +151,45 @@ h3 {
 }
 
 .presence-glow-online {
-  box-shadow: 0 0 0 1px rgb(52 211 153 / 0.35), 0 0 8px rgb(52 211 153 / 0.55);
+  box-shadow:
+    0 0 0 1px rgb(52 211 153 / 0.35),
+    0 0 8px rgb(52 211 153 / 0.55);
+}
+
+.presence-glow-idle {
+  box-shadow:
+    0 0 0 1px rgb(59 130 246 / 0.4),
+    0 0 8px rgb(59 130 246 / 0.6);
 }
 
 .presence-glow-busy {
-  box-shadow: 0 0 0 1px rgb(251 191 36 / 0.35), 0 0 8px rgb(251 191 36 / 0.45);
+  box-shadow:
+    0 0 0 1px rgb(251 191 36 / 0.35),
+    0 0 8px rgb(251 191 36 / 0.45);
 }
 
 .presence-glow-absent {
-  box-shadow: 0 0 0 1px rgb(248 113 113 / 0.4), 0 0 8px rgb(248 113 113 / 0.5);
+  box-shadow:
+    0 0 0 1px rgb(248 113 113 / 0.4),
+    0 0 8px rgb(248 113 113 / 0.5);
 }
 
 .presence-glow-online-subtle {
-  box-shadow: 0 0 0 1px rgb(52 211 153 / 0.45), 0 0 5px rgb(52 211 153 / 0.28);
+  box-shadow:
+    0 0 0 1px rgb(52 211 153 / 0.45),
+    0 0 5px rgb(52 211 153 / 0.28);
 }
 
 .presence-glow-busy-subtle {
-  box-shadow: 0 0 0 1px rgb(251 191 36 / 0.45), 0 0 5px rgb(251 191 36 / 0.22);
+  box-shadow:
+    0 0 0 1px rgb(251 191 36 / 0.45),
+    0 0 5px rgb(251 191 36 / 0.22);
 }
 
 .presence-glow-absent-subtle {
-  box-shadow: 0 0 0 1px rgb(248 113 113 / 0.5), 0 0 5px rgb(248 113 113 / 0.28);
+  box-shadow:
+    0 0 0 1px rgb(248 113 113 / 0.5),
+    0 0 5px rgb(248 113 113 / 0.28);
 }
 
 .presence-pip-break {
@@ -202,6 +228,15 @@ html[data-theme="light"] .presence-avatar-ring {
     0 0 0 1.5px var(--surface),
     0 0 0 2.5px rgb(255 255 255 / 0.16),
     0 0 7px rgb(52 211 153 / 0.72),
+    inset 0 1px 0 rgb(255 255 255 / 0.55);
+}
+
+.presence-pip-shiny-idle {
+  background: linear-gradient(145deg, #bfdbfe 0%, #3b82f6 48%, #1d4ed8 100%);
+  box-shadow:
+    0 0 0 1.5px var(--surface),
+    0 0 0 2.5px rgb(255 255 255 / 0.16),
+    0 0 7px rgb(59 130 246 / 0.72),
     inset 0 1px 0 rgb(255 255 255 / 0.55);
 }
 

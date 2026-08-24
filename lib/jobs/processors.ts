@@ -23,15 +23,35 @@ export async function processGmailSyncJob(payload: {
         providerEventId: payload.providerEventId,
       },
     },
+    include: {
+      mailbox: { select: { id: true, address: true } },
+    },
   });
   if (event?.status === "PROCESSED") {
+    return;
+  }
+  const claimed = await prisma.emailEvent.updateMany({
+    where: {
+      mailboxId: payload.mailboxId,
+      providerEventId: payload.providerEventId,
+      status: "QUEUED",
+    },
+    data: { status: "PROCESSING", nextAttemptAt: null },
+  });
+  if (claimed.count !== 1) {
     return;
   }
 
   try {
     const result = await syncMailbox(
       prisma,
-      getGmailAdapter(payload.mailboxId),
+      getGmailAdapter(
+        event?.mailbox ??
+          (await prisma.emailMailbox.findUniqueOrThrow({
+            where: { id: payload.mailboxId },
+            select: { id: true, address: true },
+          })),
+      ),
       payload.mailboxId,
     );
     await prisma.emailEvent.updateMany({
@@ -39,18 +59,32 @@ export async function processGmailSyncJob(payload: {
         mailboxId: payload.mailboxId,
         providerEventId: payload.providerEventId,
       },
-      data: { status: result.fullSyncRequired ? "NEEDS_FULL_SYNC" : "PROCESSED" },
+      data: {
+        status: result.fullSyncRequired ? "NEEDS_FULL_SYNC" : "PROCESSED",
+        lastError: null,
+        nextAttemptAt: null,
+      },
     });
     for (const ticketId of result.ticketIds) {
       await getAiInsightQueue().enqueue({ ticketId });
     }
   } catch (error) {
+    const attemptCount = (event?.attemptCount ?? 0) + 1;
+    const exhausted = attemptCount >= 5;
+    const retryDelayMs = Math.min(15 * 60_000, 5_000 * 2 ** (attemptCount - 1));
     await prisma.emailEvent.updateMany({
       where: {
         mailboxId: payload.mailboxId,
         providerEventId: payload.providerEventId,
       },
-      data: { status: "FAILED" },
+      data: {
+        status: exhausted ? "FAILED" : "QUEUED",
+        attemptCount,
+        lastError: error instanceof Error ? error.name : "UnknownError",
+        nextAttemptAt: exhausted
+          ? null
+          : new Date(Date.now() + retryDelayMs),
+      },
     });
     throw error;
   }
@@ -105,7 +139,12 @@ export async function replayFailedEmailEvents() {
   for (const event of failed) {
     await prisma.emailEvent.update({
       where: { id: event.id },
-      data: { status: "QUEUED" },
+      data: {
+        status: "QUEUED",
+        attemptCount: 0,
+        lastError: null,
+        nextAttemptAt: null,
+      },
     });
     await getGmailSyncQueue().enqueue({
       mailboxId: event.mailboxId,
@@ -119,7 +158,10 @@ export async function replayFailedEmailEvents() {
 export async function processQueuedEmailEvents() {
   const prisma = getPrismaClient();
   const queued = await prisma.emailEvent.findMany({
-    where: { status: "QUEUED" },
+    where: {
+      status: "QUEUED",
+      OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
+    },
     take: 25,
     orderBy: { createdAt: "asc" },
   });

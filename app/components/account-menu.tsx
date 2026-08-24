@@ -1,11 +1,10 @@
 "use client";
 
-import { BookOpen, ChevronUp, LogOut, Moon, Sun } from "lucide-react";
+import { BookOpen, ChevronUp, LogOut, Moon, Sun, User } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 
-import { avatarColor, personInitials } from "../../lib/team/server/presenters";
 import {
   applyAppearance,
   readStoredAppearance,
@@ -13,6 +12,8 @@ import {
   type Appearance,
 } from "../../lib/theme/appearance";
 import { logoutAction } from "../(protected)/actions";
+import { UserAvatar } from "./user-avatar";
+import { PresenceAvatar, PresenceLabel } from "./presence-mark";
 
 const itemClass =
   "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-text-primary/90 transition hover:bg-[var(--hover-fill)]";
@@ -21,15 +22,22 @@ export function AccountMenu({
   onNavigate,
   pathname,
   userName,
+  userDesignation,
+  userEmployeeId,
+  userId,
 }: {
   onNavigate?: () => void;
   pathname: string;
   userName: string;
+  userId: string;
+  userDesignation: string;
+  userEmployeeId: string;
 }) {
   const [open, setOpen] = useState(false);
   const [appearance, setAppearance] = useState<Appearance>("dark");
   const rootRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const profileActive = pathname === "/profile";
   const sopActive = pathname === "/sop";
 
   useEffect(() => {
@@ -73,9 +81,27 @@ export function AccountMenu({
           role="menu"
         >
           <Link
+            aria-current={profileActive ? "page" : undefined}
+            className={`${itemClass} ${profileActive ? "bg-accent/15 font-medium text-accent hover:bg-accent/15" : ""}`}
+            href="/profile"
+            onClick={() => {
+              setOpen(false);
+              onNavigate?.();
+            }}
+            role="menuitem"
+          >
+            <MenuGlyph>
+              <User aria-hidden size={13} strokeWidth={1.75} />
+            </MenuGlyph>
+            Profile
+          </Link>
+          <div aria-hidden className="mx-2 my-1 h-px bg-border" />
+          <Link
             aria-current={sopActive ? "page" : undefined}
             className={`${itemClass} ${
-              sopActive ? "bg-accent/15 font-medium text-accent hover:bg-accent/15" : ""
+              sopActive
+                ? "bg-accent/15 font-medium text-accent hover:bg-accent/15"
+                : ""
             }`}
             href="/sop"
             onClick={() => {
@@ -102,7 +128,9 @@ export function AccountMenu({
                 <Sun aria-hidden size={13} strokeWidth={1.75} />
               )}
             </MenuGlyph>
-            <span className="flex-1">{appearance === "dark" ? "Dark mode" : "Light mode"}</span>
+            <span className="flex-1">
+              {appearance === "dark" ? "Dark mode" : "Light mode"}
+            </span>
             <span
               aria-hidden
               className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${
@@ -141,15 +169,22 @@ export function AccountMenu({
         }}
         type="button"
       >
-        <span
-          aria-hidden
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white"
-          style={{ background: avatarColor(userName) }}
-        >
-          {personInitials(userName)}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold tracking-tight">
-          {userName}
+        <PresenceAvatar pipSize="md" userId={userId}>
+          <UserAvatar name={userName} userId={userId} />
+        </PresenceAvatar>
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold tracking-tight">
+            <span className="truncate">{userName}</span>
+            <PresenceLabel
+              className="shrink-0 text-[11px] font-medium"
+              userId={userId}
+            />
+          </span>
+          <span className="block truncate text-[11px] leading-4 text-muted">
+            {userDesignation}
+            <span className="text-muted/50">{" \u00b7 "}</span>
+            {userEmployeeId}
+          </span>
         </span>
         <ChevronUp
           aria-hidden

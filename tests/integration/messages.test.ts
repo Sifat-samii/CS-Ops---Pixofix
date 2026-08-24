@@ -10,7 +10,6 @@ import {
 } from "../../lib/messages/server/attachments";
 import {
   archiveChannel,
-  addChannelMembers,
   createChannel,
   createChannelTemplate,
   deleteChannelTemplate,
@@ -22,14 +21,15 @@ import {
   listRail,
   markRead,
   openDirectMessage,
-  removeChannelMember,
   searchMessages,
   sendMessage,
+  setConversationStarred,
   syncConversation,
   toggleReaction,
   unreadCount,
 } from "../../lib/messages/server/message-service";
 import { toSyncView } from "../../lib/messages/server/presenters";
+import { listNotifications } from "../../lib/notifications/server/notification-service";
 import { MemoryObjectStore } from "../../lib/storage/memory";
 import { setTeamAccountStatus } from "../../lib/team/server/team-service";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
@@ -96,104 +96,12 @@ describe("messages channels, DMs, and activation membership", () => {
     });
   });
 
-  it("creates a selective channel with chosen members only", async () => {
-    const people = await seedPeople(prisma);
-    const channel = await createChannel(prisma, {
-      actor: asActor(people.admin),
-      name: "exec-only",
-      addAllMembers: false,
-      memberIds: [people.e1.id],
-    });
-
-    const members = await prisma.conversationMember.findMany({
-      where: { conversationId: channel.id },
-      select: { userId: true },
-    });
-    expect(members.map((row) => row.userId).sort()).toEqual(
-      [people.admin.id, people.e1.id].sort(),
-    );
-    expect(members.map((row) => row.userId)).not.toContain(people.e2.id);
-    await expect(
-      prisma.conversation.findUnique({
-        where: { id: channel.id },
-        select: { autoAddMembers: true },
-      }),
-    ).resolves.toMatchObject({ autoAddMembers: false });
-  });
-
-  it("lets an admin add and remove channel members", async () => {
-    const people = await seedPeople(prisma);
-    const admin = asActor(people.admin);
-    const channel = await createChannel(prisma, {
-      actor: admin,
-      name: "ops",
-      addAllMembers: false,
-      memberIds: [people.e1.id],
-    });
-
-    const added = await addChannelMembers(prisma, {
-      actor: admin,
-      conversationId: channel.id,
-      userIds: [people.e2.id],
-    });
-    expect(added.map((person) => person.id).sort()).toEqual(
-      [people.admin.id, people.e1.id, people.e2.id].sort(),
-    );
-
-    const afterRemove = await removeChannelMember(prisma, {
-      actor: admin,
-      conversationId: channel.id,
-      userId: people.e1.id,
-    });
-    expect(afterRemove.map((person) => person.id).sort()).toEqual(
-      [people.admin.id, people.e2.id].sort(),
-    );
-
-    const solo = await createChannel(prisma, {
-      actor: admin,
-      name: "solo",
-      addAllMembers: false,
-      memberIds: [],
-    });
-    await expect(
-      removeChannelMember(prisma, {
-        actor: admin,
-        conversationId: solo.id,
-        userId: people.admin.id,
-      }),
-    ).rejects.toThrow(MESSAGES_ERRORS.CANNOT_REMOVE_LAST);
-  });
-
-  it("does not auto-add activated users to selective channels", async () => {
-    const people = await seedPeople(prisma);
-    const admin = asActor(people.admin);
-    const selective = await createChannel(prisma, {
-      actor: admin,
-      name: "private-handoff",
-      addAllMembers: false,
-      memberIds: [people.e1.id],
-    });
-    const open = await createChannel(prisma, { actor: admin, name: "general" });
-
-    await activateAllUsersWithSharedPassword(prisma, sharedPassword);
-
-    const pendingMemberships = await prisma.conversationMember.findMany({
-      where: { userId: people.p1.id },
-      select: { conversationId: true },
-    });
-    const ids = pendingMemberships.map((row) => row.conversationId);
-    expect(ids).toContain(open.id);
-    expect(ids).not.toContain(selective.id);
-  });
-
   it("returns conversation members in sync payloads", async () => {
     const people = await seedPeople(prisma);
     const admin = asActor(people.admin);
     const channel = await createChannel(prisma, {
       actor: admin,
       name: "sync-members",
-      addAllMembers: false,
-      memberIds: [people.e1.id],
     });
 
     const payload = await syncConversation(prisma, {
@@ -203,7 +111,7 @@ describe("messages channels, DMs, and activation membership", () => {
       afterId: "",
     });
     expect(payload.members.map((member) => member.id).sort()).toEqual(
-      [people.admin.id, people.e1.id].sort(),
+      [people.admin.id, people.e1.id, people.e2.id].sort(),
     );
     await expect(
       listConversationMembers(prisma, {
@@ -219,8 +127,6 @@ describe("messages channels, DMs, and activation membership", () => {
     const channel = await createChannel(prisma, {
       actor: admin,
       name: "template-channel",
-      addAllMembers: false,
-      memberIds: [people.e1.id],
     });
 
     const created = await createChannelTemplate(prisma, {
@@ -341,6 +247,79 @@ describe("messages channels, DMs, and activation membership", () => {
     expect(members.map((row) => row.userId).sort()).toEqual(
       [people.e1.id, people.e2.id].sort(),
     );
+  });
+
+  it("applies Admin channel stars as defaults and keeps personal overrides", async () => {
+    const people = await seedPeople(prisma);
+    const admin = asActor(people.admin);
+    const channel = await createChannel(prisma, {
+      actor: admin,
+      name: "priority-updates",
+    });
+
+    await setConversationStarred(prisma, {
+      actor: admin,
+      conversationId: channel.id,
+      starred: true,
+    });
+
+    const inherited = await listRail(prisma, { actor: asActor(people.e1) });
+    expect(inherited.find((item) => item.id === channel.id)).toMatchObject({
+      starred: true,
+      defaultStarred: true,
+      otherUserId: null,
+    });
+
+    await setConversationStarred(prisma, {
+      actor: asActor(people.e1),
+      conversationId: channel.id,
+      starred: false,
+    });
+    const e1Rail = await listRail(prisma, { actor: asActor(people.e1) });
+    const e2Rail = await listRail(prisma, { actor: asActor(people.e2) });
+    expect(e1Rail.find((item) => item.id === channel.id)).toMatchObject({
+      starred: false,
+      defaultStarred: true,
+    });
+    expect(e2Rail.find((item) => item.id === channel.id)).toMatchObject({
+      starred: true,
+      defaultStarred: true,
+    });
+
+    await expect(
+      prisma.auditLog.findFirst({
+        where: { action: "MESSAGES_CHANNEL_STAR_DEFAULT_CHANGED" },
+      }),
+    ).resolves.toMatchObject({
+      actorId: people.admin.id,
+      details: { conversationId: channel.id, defaultStarred: true },
+    });
+  });
+
+  it("keeps direct-message stars personal and exposes the other user", async () => {
+    const people = await seedPeople(prisma);
+    const dm = await openDirectMessage(prisma, {
+      actor: asActor(people.e1),
+      otherUserId: people.e2.id,
+    });
+    await setConversationStarred(prisma, {
+      actor: asActor(people.e1),
+      conversationId: dm.id,
+      starred: true,
+    });
+
+    const e1Rail = await listRail(prisma, { actor: asActor(people.e1) });
+    const e2Rail = await listRail(prisma, { actor: asActor(people.e2) });
+    expect(e1Rail.find((item) => item.id === dm.id)).toMatchObject({
+      starred: true,
+      defaultStarred: false,
+      otherUserId: people.e2.id,
+    });
+    expect(e2Rail.find((item) => item.id === dm.id)).toMatchObject({
+      starred: false,
+      defaultStarred: false,
+      otherUserId: people.e1.id,
+    });
   });
 
   it("rejects a DM with yourself", async () => {
@@ -599,6 +578,19 @@ describe("messages channels, DMs, and activation membership", () => {
     });
     expect(e1Member?.mentionedAt).toBeInstanceOf(Date);
     expect(authorMember?.mentionedAt).toBeNull();
+    const [e1Notifications, e2Notifications, authorNotifications] =
+      await Promise.all([
+        listNotifications(prisma, people.e1.id),
+        listNotifications(prisma, people.e2.id),
+        listNotifications(prisma, people.admin.id),
+      ]);
+    expect(e1Notifications).toEqual([
+      expect.objectContaining({ title: "You were mentioned in #general" }),
+    ]);
+    expect(e2Notifications).toEqual([
+      expect.objectContaining({ title: "You were mentioned in #general" }),
+    ]);
+    expect(authorNotifications).toEqual([]);
   });
 
   it("notifies a member mentioned by employeeId @2002", async () => {
@@ -630,8 +622,14 @@ describe("messages channels, DMs, and activation membership", () => {
       },
     });
     expect(e2Member?.mentionedAt).toBeInstanceOf(Date);
+    await expect(listNotifications(prisma, people.e2.id)).resolves.toEqual([
+      expect.objectContaining({
+        title: "You were mentioned in #general",
+        body: expect.stringContaining("please check @2002"),
+      }),
+    ]);
+    await expect(listNotifications(prisma, people.e1.id)).resolves.toEqual([]);
   });
-
   it("creates no ALL mentions for @all in a thread reply", async () => {
     const people = await seedPeople(prisma);
     const channel = await createChannel(prisma, {

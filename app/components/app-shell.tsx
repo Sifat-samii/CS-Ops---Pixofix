@@ -14,10 +14,8 @@ import {
   LayoutDashboard,
   ListChecks,
   Menu,
-  Megaphone,
   MessageSquare,
   Palmtree,
-  Search,
   Shield,
   Ticket,
   Timer,
@@ -43,6 +41,7 @@ import type { ClientTimeZoneSource } from "../../lib/clients/domain/time-zones";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
 import { ClientTimeZones } from "./client-time-zones";
+import { GlobalSearch } from "./global-search";
 import { MessagesUnreadBadge } from "./messages-unread-badge";
 import { NotificationsBell } from "./notifications-bell";
 
@@ -64,7 +63,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/attendance/history": CalendarClock,
   "/analytics": BarChart3,
   "/clients": Building2,
-  "/notice": Megaphone,
+  "/payroll": Wallet,
   "/notifications": Bell,
   "/profile": Users,
 };
@@ -95,11 +94,14 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background text-text-primary">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-border bg-surface lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17rem] border-r border-border bg-surface/95 shadow-[1px_0_0_rgb(255_255_255_/_0.03)] lg:block">
         <SidebarContent
           messagesUnreadCount={messagesUnreadCount}
           navigation={navigation}
           pathname={pathname}
+          userDesignation={user.designation}
+          userEmployeeId={user.employeeId}
+          userId={user.id}
           userName={user.name}
         />
       </aside>
@@ -126,14 +128,17 @@ export function AppShell({
               navigation={navigation}
               onNavigate={() => setMenuOpen(false)}
               pathname={pathname}
+              userDesignation={user.designation}
+              userEmployeeId={user.employeeId}
+              userId={user.id}
               userName={user.name}
             />
           </aside>
         </div>
       ) : null}
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 overflow-visible border-b border-border bg-background/80 px-4 backdrop-blur-xl sm:px-6">
+      <div className="lg:pl-[17rem]">
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-2 overflow-visible border-b border-border bg-background/90 px-5 shadow-[0_1px_0_rgb(255_255_255_/_0.04)] backdrop-blur-xl sm:px-8">
           <button
             aria-expanded={menuOpen}
             aria-label="Open navigation"
@@ -143,27 +148,29 @@ export function AppShell({
           >
             <Menu aria-hidden size={16} />
           </button>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] text-muted">
+          <div className="min-w-0 flex-1 px-1 py-1">
+            <p className="truncate text-[13px] font-medium text-muted">
               {trail.parent}
-              <span className="mx-1.5 text-muted/50">/</span>
-              <span className="text-text-primary/90">{trail.current}</span>
+              <span className="mx-1.5 text-muted/45">/</span>
+              <span className="font-semibold text-text-primary/90">{trail.current}</span>
             </p>
           </div>
-          <button aria-label="Search" className="ui-icon-btn" type="button">
-            <Search aria-hidden size={15} />
-          </button>
-          <NotificationsBell count={notificationsUnreadCount} />
-          <ClientTimeZones clients={timeZones} error={timeZonesError} />
-          <div className="relative shrink-0 overflow-visible">
-            <HeaderIdentity
-              availabilityStatus={availabilityStatus}
-              clockMenu={clockMenu}
-              user={user}
-            />
+          <div className="flex shrink-0 items-center gap-2">
+            <GlobalSearch />
+            <NotificationsBell count={notificationsUnreadCount} />
+            <ClientTimeZones clients={timeZones} error={timeZonesError} />
+            <div className="relative shrink-0 overflow-visible">
+              <HeaderIdentity
+                availabilityStatus={availabilityStatus}
+                clockMenu={clockMenu}
+                user={user}
+              />
+            </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[96rem] p-4 sm:p-5">{children}</main>
+        <main className="mx-auto w-full max-w-[96rem] p-4 sm:p-5">
+          {children}
+        </main>
       </div>
     </div>
   );
@@ -174,33 +181,49 @@ function SidebarContent({
   navigation,
   onNavigate,
   pathname,
+  userDesignation,
+  userEmployeeId,
+  userId,
   userName,
 }: {
   messagesUnreadCount: number;
   navigation: ReturnType<typeof navigationForRole>;
   onNavigate?: () => void;
   pathname: string;
+  userDesignation: string;
+  userEmployeeId: string;
+  userId: string;
   userName: string;
 }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center gap-2.5 border-b border-border px-4">
+      <div className="border-b border-border bg-gradient-to-br from-accent/[0.10] via-transparent to-transparent px-4 py-3">
         <Link
-          className="flex min-w-0 items-center gap-2.5"
+          aria-label="TUUO Customer Support Operations"
+          className="group relative flex min-w-0 items-center gap-3 rounded-xl px-1.5 py-1.5 transition hover:bg-accent/[0.06]"
           href="/workspace/support-desk"
         >
-          <BrandLogo size="md" />
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold tracking-tight">TUUO</p>
-            <p className="text-[11px] text-muted">CS Ops</p>
+          <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full border border-blue-200/70 bg-gradient-to-br from-white via-slate-50 to-blue-100 shadow-[0_0_0_4px_rgb(59_130_246_/_0.08),0_6px_18px_rgb(0_0_0_/_0.15)] transition group-hover:border-blue-100 group-hover:shadow-[0_0_0_5px_rgb(59_130_246_/_0.12),0_7px_20px_rgb(59_130_246_/_0.2)]">
+            <BrandLogo size="sm" />
+          </span>
+          <div className="min-w-0 leading-tight">
+            <p className="text-[13px] font-semibold tracking-[-0.02em] text-text-primary">
+              Customer Support
+            </p>
+            <p className="mt-0.5 text-[10px] font-semibold tracking-[0.14em] text-accent uppercase">
+              Operations
+            </p>
           </div>
         </Link>
       </div>
 
-      <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto px-2.5 py-3">
+      <nav
+        aria-label="Primary navigation"
+        className="flex-1 overflow-y-auto px-3 py-4"
+      >
         {navigation.map((group) => (
-          <div className="mb-4" key={group.label}>
-            <p className="mb-1 px-2.5 text-[11px] font-semibold tracking-[0.12em] text-muted/70 uppercase">
+          <div className="mb-5" key={group.label}>
+            <p className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.14em] text-muted/70 uppercase">
               {group.label}
             </p>
             <ul className="space-y-0.5">
@@ -234,8 +257,15 @@ function SidebarContent({
         ))}
       </nav>
 
-      <div className="border-t border-border p-2">
-        <AccountMenu onNavigate={onNavigate} pathname={pathname} userName={userName} />
+      <div className="border-t border-border bg-elevated/25 p-3">
+        <AccountMenu
+          onNavigate={onNavigate}
+          pathname={pathname}
+          userDesignation={userDesignation}
+          userEmployeeId={userEmployeeId}
+          userId={userId}
+          userName={userName}
+        />
       </div>
     </div>
   );
@@ -271,7 +301,7 @@ function NestedNavigation({
     <li>
       <button
         aria-expanded={open}
-        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition ${
           childActive
             ? "text-text-primary"
             : "text-muted hover:bg-hover-fill hover:text-text-primary"
@@ -289,7 +319,7 @@ function NestedNavigation({
         />
       </button>
       {open ? (
-        <ul className="mt-0.5 space-y-0.5 pl-3">
+        <ul className="mt-1 space-y-0.5 border-l border-border/80 pl-3">
           {item.children?.map((child) => (
             <NavigationLink
               active={pathMatches(pathname, child.href)}
@@ -321,16 +351,16 @@ function NavigationLink({
     <li>
       <Link
         aria-current={active ? "page" : undefined}
-        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition ${
           active
-            ? "bg-accent/15 font-medium text-accent shadow-[inset_0_0_0_1px_rgb(59_130_246_/_0.22)]"
+            ? "relative bg-accent/12 font-semibold text-accent shadow-[inset_0_0_0_1px_rgb(59_130_246_/_0.20)] before:absolute before:top-1/2 before:left-1 before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-accent"
             : "text-muted hover:bg-hover-fill hover:text-text-primary"
         }`}
         href={item.href}
         onClick={onNavigate}
       >
         <Icon aria-hidden size={16} strokeWidth={1.75} />
-        <span>{item.label}</span>
+        <span className="flex-1">{item.label}</span>
         {trailing}
       </Link>
     </li>
@@ -352,7 +382,7 @@ function headerTrail(pathname: string): { parent: string; current: string } {
     history: pathname.startsWith("/leave")
       ? "Leave History"
       : pathname.startsWith("/attendance")
-        ? "Attendance History"
+        ? "Attendance Record"
         : "Roster History",
     leave: "Leave",
     requests: "Requests",
@@ -363,7 +393,7 @@ function headerTrail(pathname: string): { parent: string; current: string } {
     attendance: "Attendance",
     analytics: "Analytics",
     clients: "Clients",
-    notice: "Notice",
+    payroll: "Payroll",
     sop: "SOP",
     notifications: "Notifications",
   };

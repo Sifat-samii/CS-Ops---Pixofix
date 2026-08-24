@@ -19,30 +19,27 @@ export default async function ProtectedLayout({
 }) {
   const user = await requireUser();
   const prisma = getPrismaClient();
-  const [clockMenu, openAvailability, initialPresence] = await Promise.all([
+  const [
+    clockMenu,
+    openAvailability,
+    initialPresence,
+    timeZoneResult,
+    messagesUnreadCount,
+    notificationsUnreadCount,
+  ] = await Promise.all([
     getClockMenuState(prisma, { userId: user.id }),
     getOpenAvailability(prisma, user.id),
     listPresenceStatuses(prisma),
+    listClientTimeZones(prisma).then(
+      (timeZones) => ({ timeZones, error: undefined }),
+      () => ({
+        timeZones: [] as ClientTimeZoneSource[],
+        error: "Could not load client time zones.",
+      }),
+    ),
+    unreadCount(prisma, { actor: user }).catch(() => 0),
+    unreadNotificationCount(prisma, user.id).catch(() => 0),
   ]);
-  let timeZones: ClientTimeZoneSource[] = [];
-  let timeZonesError: string | undefined;
-  try {
-    timeZones = await listClientTimeZones(prisma);
-  } catch {
-    timeZonesError = "Could not load client time zones.";
-  }
-  let messagesUnreadCount = 0;
-  try {
-    messagesUnreadCount = await unreadCount(prisma, { actor: user });
-  } catch {
-    messagesUnreadCount = 0;
-  }
-  let notificationsUnreadCount = 0;
-  try {
-    notificationsUnreadCount = await unreadNotificationCount(prisma, user.id);
-  } catch {
-    notificationsUnreadCount = 0;
-  }
   return (
     <PresenceProvider initialStatuses={initialPresence}>
       <AppShell
@@ -50,8 +47,8 @@ export default async function ProtectedLayout({
         clockMenu={clockMenu}
         messagesUnreadCount={messagesUnreadCount}
         notificationsUnreadCount={notificationsUnreadCount}
-        timeZones={timeZones}
-        timeZonesError={timeZonesError}
+        timeZones={timeZoneResult.timeZones}
+        timeZonesError={timeZoneResult.error}
         user={user}
       >
         {children}

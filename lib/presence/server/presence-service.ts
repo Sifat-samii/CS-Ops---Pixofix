@@ -35,7 +35,7 @@ export async function listPresenceStatuses(
   const statuses: Record<string, PresenceIndicator> = {};
 
   if (userIds.length > 0) {
-    const [openRows, slots, leaves, attendanceRows, calendar] = await Promise.all([
+    const [openRows, slots, leaves, attendanceRows, calendar, activeSessions] = await Promise.all([
       db.availabilityInterval.findMany({
         where: { endedAt: null, userId: { in: userIds } },
         select: { userId: true, status: true, startedAt: true },
@@ -68,6 +68,14 @@ export async function listPresenceStatuses(
         select: { userId: true, workDate: true, clockInAt: true, signOffAt: true },
       }),
       loadWorkingCalendar(db, yesterday, today),
+      db.userSession.findMany({
+        where: {
+          userId: { in: userIds },
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        select: { userId: true },
+      }),
     ]);
 
     const openByUser = new Map<string, (typeof openRows)[number]["status"]>();
@@ -101,6 +109,7 @@ export async function listPresenceStatuses(
         .filter((row) => row.clockInAt && !row.signOffAt)
         .map((row) => row.userId),
     );
+    const onlineExecutives = new Set(activeSessions.map((row) => row.userId));
 
     for (const userId of userIds) {
       const mapped = (slotsByUser.get(userId) ?? []).map((slot) => ({
@@ -124,6 +133,7 @@ export async function listPresenceStatuses(
         signedOff: runningSlot
           ? signedOffKeys.has(`${userId}:${dateKey(runningSlot.workDate)}`)
           : false,
+        hasActiveSession: onlineExecutives.has(userId),
         clockedIn: clockedInUsers.has(userId),
       });
       if (status) {

@@ -14,6 +14,8 @@ import {
   updateTicketTriage,
 } from "../../lib/tickets/server/ticket-service";
 import { listReplyTemplates } from "../../lib/tickets/server/reply-templates";
+import { sendTicketReply } from "../../lib/tickets/server/send-ticket-reply";
+import { FakeGmailAdapter } from "../../lib/gmail/fake";
 
 describe("ticket persistence and authorization", () => {
   let bridge: PGliteBridge;
@@ -55,6 +57,24 @@ describe("ticket persistence and authorization", () => {
     expect(second.ticket.number).toBe("PXC-000002");
     await expect(prisma.ticket.count()).resolves.toBe(2);
     await expect(prisma.ticketMessage.count()).resolves.toBe(2);
+  });
+
+  it("creates a new ticket for every new Gmail thread even when its subject names an existing ticket", async () => {
+    const mailbox = await createMailbox(prisma);
+    const first = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "original-thread", "original-message"),
+    );
+    const second = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "new-thread", "new-message", {
+        subject: `Re: [#${first.ticket.number}] Printer issue`,
+      }),
+    );
+
+    expect(second.ticket.id).not.toBe(first.ticket.id);
+    expect(second.ticket.gmailThreadId).toBe("new-thread");
+    await expect(prisma.ticket.count()).resolves.toBe(2);
   });
 
   it("reopens a resolved ticket and writes status audit when the customer replies", async () => {
@@ -164,6 +184,39 @@ describe("ticket persistence and authorization", () => {
     expect(updated.firstRespondedAt?.toISOString()).toBe(
       "2026-08-16T00:10:00.000Z",
     );
+  });
+
+  it("does not call Gmail when an executive submits another person's ticket id", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-protected-reply", "message-in"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const owner = await createUser(prisma, "CS_EXECUTIVE");
+    const intruder = await createUser(prisma, "CS_EXECUTIVE", "1349");
+    await markExecutiveBusy(prisma, owner.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: owner.id,
+      actor: admin,
+    });
+    const gmail = new FakeGmailAdapter();
+    let adapterCalls = 0;
+
+    await expect(
+      sendTicketReply(prisma, {
+        ticketId: ticket.id,
+        actor: intruder,
+        textBody: "Unauthorized reply",
+        getAdapter: () => {
+          adapterCalls += 1;
+          return gmail;
+        },
+      }),
+    ).rejects.toThrow("Ticket is not assigned to this CS Executive");
+    expect(adapterCalls).toBe(0);
+    expect(gmail.sent).toHaveLength(0);
   });
 
   it("classifies a Dropbox share as a new external-link order with a file link", async () => {

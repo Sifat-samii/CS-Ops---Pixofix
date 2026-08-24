@@ -14,7 +14,7 @@ Use this checklist for the initial TUUO CS Ops launch and every production cutov
 
 ## Human-only Client email
 
-- [ ] Confirm outbound Client email exists only in `replyToTicketAction` after a signed-in human presses **Send reply** and passes `assertHumanInitiatedClientReply`.
+- [ ] Confirm outbound Client email exists only in `sendTicketReply`, reached from `replyToTicketAction` after a signed-in human presses **Send reply**; ticket authorization must complete before Gmail is called.
 - [ ] Retain passing evidence for `tests/unit/outbound-policy.test.ts` and `tests/integration/human-only-outbound.test.ts` from `pnpm release:check`.
 - [ ] Confirm workers, ingest, AI, SLA, handover, SOP, analytics, notices, and health checks do not call Gmail send APIs.
 - [ ] Confirm first-response AI and templates insert draft text only. There is no auto-ack or automated Client response.
@@ -30,7 +30,7 @@ Use this checklist for the initial TUUO CS Ops launch and every production cutov
 
 ## Gmail and worker
 
-- [ ] Configure the Client mailbox and Portal mailbox OAuth credentials separately, including both refresh tokens and the Pub/Sub topic and audience.
+- [ ] Configure the Client mailbox and Portal mailbox OAuth credentials separately, including both refresh tokens, the Pub/Sub topic/audience, and the exact `GMAIL_PUSH_SERVICE_ACCOUNT_EMAIL` selected on the push subscription.
 - [ ] Verify both mailboxes appear in `/api/health` with current watch expiry data.
 - [ ] Send one inbound test message to each mailbox and verify each creates or updates the correct ticket without producing outbound Gmail.
 - [ ] Confirm failed Gmail events are visible and replayable at `/admin/email-events`.

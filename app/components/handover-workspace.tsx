@@ -14,6 +14,7 @@ import {
 import { FormError } from "./form-error";
 import { PageHeader } from "./page-header";
 import { PendingButton } from "./pending-button";
+import { PersonName, PresenceLabel } from "./presence-mark";
 
 type TicketRow = {
   id: string;
@@ -166,6 +167,7 @@ function CreateHandoverForm({
   });
   const hasSummary = Object.values(summary).some((value) => value.trim().length > 0);
   const unavailable = tickets.length === 0 || recipients.length === 0;
+  const selectedRecipient = recipients.find((person) => person.id === recipient);
 
   return (
     <form action={action} className="ui-panel space-y-5 p-5">
@@ -225,6 +227,20 @@ function CreateHandoverForm({
             </option>
           ))}
         </select>
+        {selectedRecipient ? (
+          <span className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-elevated/40 px-3 py-2 text-xs">
+            <PersonName
+              className="font-medium text-text-primary"
+              name={selectedRecipient.name}
+              userId={selectedRecipient.id}
+            />
+            <PresenceLabel
+              className="shrink-0 text-muted"
+              fallback={selectedRecipient.present ? "Present" : "Not present"}
+              userId={selectedRecipient.id}
+            />
+          </span>
+        ) : null}
         {recipients.length === 0 ? (
           <span className="mt-2 block text-sm text-warning">
             No executive is rostered on the next shift. Ask Admin.
@@ -384,25 +400,41 @@ function AdminHandovers({ handovers }: { handovers: HandoverRow[] }) {
       ) : (
         <div className="space-y-3">
           {handovers.map((row) => (
-            <article className="ui-panel p-4" key={row.id}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-semibold">{row.fromUser.name} → {row.toUser.name}</p>
-                  <p className="mt-1 text-sm text-muted">
-                    {row.shiftName} · {formatWorkDate(row.workDate)} · {formatDateTime(row.createdAt)}
-                  </p>
-                </div>
-                <StatusBadge status={row.status} />
-              </div>
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-                {row.tickets.map((ticket) => <TicketLink key={ticket.id} ticket={ticket} />)}
-              </div>
-              {row.declineReason ? <p className="mt-3 text-sm text-danger">Declined: {row.declineReason}</p> : null}
-            </article>
+            <AdminHandover key={row.id} row={row} />
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function AdminHandover({ row }: { row: HandoverRow }) {
+  const [state, action] = useActionState(cancelHandoverAction, emptyState);
+  return (
+    <article className="ui-panel p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-semibold">{row.fromUser.name} → {row.toUser.name}</p>
+          <p className="mt-1 text-sm text-muted">
+            {row.shiftName} · {formatWorkDate(row.workDate)} · {formatDateTime(row.createdAt)}
+          </p>
+        </div>
+        <StatusBadge status={row.status} />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+        {row.tickets.map((ticket) => <TicketLink key={ticket.id} ticket={ticket} />)}
+      </div>
+      {row.declineReason ? <p className="mt-3 text-sm text-danger">Declined: {row.declineReason}</p> : null}
+      {row.status === "PENDING" ? (
+        <form action={action} className="mt-4">
+          <input name="handoverId" type="hidden" value={row.id} />
+          <PendingButton className="ui-btn px-3 py-1.5 text-xs" pendingLabel="Cancelling…">
+            Cancel stuck handover
+          </PendingButton>
+          <ActionFeedback state={state} />
+        </form>
+      ) : null}
+    </article>
   );
 }
 

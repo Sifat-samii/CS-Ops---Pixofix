@@ -9,6 +9,7 @@ export type AuthenticatedUser = {
   designation: string;
   role: AppRole;
   mustChangePassword: boolean;
+  sessionId?: string;
 };
 
 export type AuthorizationFailure =
@@ -44,7 +45,7 @@ export function evaluateUserAccess(
 
 export async function requireUser(
   options: { allowPasswordChange?: boolean } = {},
-): Promise<AuthenticatedUser> {
+): Promise<AuthenticatedUser & { sessionId: string }> {
   const { auth } = await import("../../auth");
   const session = await auth();
   const user = session?.user;
@@ -54,6 +55,8 @@ export async function requireUser(
     !user.employeeId ||
     !user.name ||
     !user.designation ||
+    !user.sessionId ||
+    !user.sessionValid ||
     (user.role !== "ADMIN" && user.role !== "CS_EXECUTIVE")
   ) {
     redirect("/login");
@@ -63,12 +66,12 @@ export async function requireUser(
     redirect("/change-password");
   }
 
-  return user as AuthenticatedUser;
+  return user as AuthenticatedUser & { sessionId: string };
 }
 
 export async function requireRole(
   roles: readonly AppRole[],
-): Promise<AuthenticatedUser> {
+): Promise<AuthenticatedUser & { sessionId: string }> {
   const user = await requireUser();
   if (!roles.includes(user.role)) {
     redirect("/workspace/support-desk?notice=forbidden");

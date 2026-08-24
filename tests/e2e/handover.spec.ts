@@ -35,11 +35,11 @@ test("handover blocks sign-off until the incoming executive accepts", async ({
   await signIn(incoming, E2E_HANDOVER_INCOMING_EMPLOYEE_ID);
   await incoming.goto("/workspace/handover");
   await incoming.getByRole("button", { name: /Incoming \(1\)/ }).click();
-  await expect(incoming.getByText("Handover acceptance test")).toBeVisible();
+  await expect(incoming.getByText("Handover acceptance test").first()).toBeVisible();
   await incoming.getByRole("button", { name: "Accept handover" }).click();
   await expect(incoming.getByText("No handovers are waiting")).toBeVisible();
   await incoming.goto("/workspace/support-desk");
-  await expect(incoming.getByText("Handover acceptance test")).toBeVisible();
+  await expect(incoming.getByText("Handover acceptance test").first()).toBeVisible();
 
   await outgoing.goto("/workspace/support-desk");
   await outgoing

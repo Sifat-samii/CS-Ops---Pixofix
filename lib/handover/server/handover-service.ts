@@ -12,7 +12,10 @@ import {
   handoverDeclinedKey,
   handoverReceivedKey,
 } from "../../notifications/domain/dedupe-keys";
-import { isShiftRunningAt } from "../../roster/domain/shift-clock";
+import {
+  isShiftRunningAt,
+  liveShiftWorkDate,
+} from "../../roster/domain/shift-clock";
 import { isOpenAssignedWork } from "../domain/open-work";
 import { HANDOVER_ERRORS } from "../domain/errors";
 import { incomingShiftId } from "../domain/incoming-shift";
@@ -223,6 +226,7 @@ export async function createHandover(
       userId: input.toUserId,
       ticketId: ticketIds[0],
       title: "Handover waiting for acknowledgment",
+        type: "HANDOVER",
       body: `${ticketIds.length} ticket${ticketIds.length === 1 ? "" : "s"} need your review.`,
       dedupeKey: handoverReceivedKey(handover.id),
     });
@@ -234,9 +238,6 @@ export async function acceptHandover(
   prisma: PrismaClient,
   input: { actor: HandoverActor; handoverId: string },
 ): Promise<void> {
-  if (input.actor.role !== "CS_EXECUTIVE") {
-    throw new AuthorizationError("FORBIDDEN");
-  }
   await prisma.$transaction(async (transaction) => {
     const handover = await transaction.ticketHandover.findUniqueOrThrow({
       where: { id: input.handoverId },
@@ -287,6 +288,7 @@ export async function acceptHandover(
       userId: handover.fromUserId,
       ticketId: handover.items[0]?.ticketId,
       title: "Handover accepted",
+        type: "HANDOVER",
       body: `${handover.items.length} ticket${handover.items.length === 1 ? "" : "s"} moved to the incoming shift.`,
       dedupeKey: handoverAcceptedKey(handover.id),
     });
@@ -335,6 +337,7 @@ export async function declineHandover(
       userId: handover.fromUserId,
       ticketId: handover.items[0]?.ticketId,
       title: "Handover declined",
+        type: "HANDOVER",
       body: reason,
       dedupeKey: handoverDeclinedKey(handover.id),
     });
@@ -352,7 +355,10 @@ export async function cancelHandover(
     const handover = await transaction.ticketHandover.findUniqueOrThrow({
       where: { id: input.handoverId },
     });
-    if (handover.fromUserId !== input.actor.id) {
+    if (
+      input.actor.role !== "ADMIN" &&
+      handover.fromUserId !== input.actor.id
+    ) {
       throw new Error(HANDOVER_ERRORS.NOT_SENDER);
     }
     if (handover.status !== "PENDING") {
@@ -391,12 +397,18 @@ async function incomingShiftContext(
   if (!current || !incoming) return null;
 
   const today = calendarDateInTimeZone(now);
-  const afterMidnightDuringOvernight =
-    current.startTime > current.endTime && clock < current.endTime;
-  const wrapsToTomorrow =
-    !afterMidnightDuringOvernight && incoming.startTime < current.startTime;
+  const currentWorkDate = liveShiftWorkDate(
+    today,
+    current.startTime,
+    current.endTime,
+    clock,
+  );
+  if (!currentWorkDate) return null;
+  const wrapsToNextWorkDate = incoming.startTime < current.startTime;
   return {
     shiftId,
-    workDate: wrapsToTomorrow ? addUtcDays(today, 1) : today,
+    workDate: wrapsToNextWorkDate
+      ? addUtcDays(currentWorkDate, 1)
+      : currentWorkDate,
   };
 }

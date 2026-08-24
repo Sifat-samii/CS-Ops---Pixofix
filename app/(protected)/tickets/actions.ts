@@ -1,21 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { actionErrorMessage } from "../../../lib/actions/errors";
 
 import { requireRole, requireUser } from "../../../lib/auth/guards";
 import { signedDownloadUrl } from "../../../lib/attachments/pipeline";
-import { getGmailAdapter } from "../../../lib/gmail/adapter-factory";
 import { getPrismaClient } from "../../../lib/prisma";
 import { getObjectStore } from "../../../lib/storage/factory";
 import type { IntakeChannel, TicketCategory } from "../../../lib/tickets/domain/category";
-import { assertHumanInitiatedClientReply } from "../../../lib/tickets/domain/outbound-policy";
 import type { TicketStatus } from "../../../lib/tickets/domain/status";
 import {
   applyAiTriage,
   assignTicket,
   addInternalNote,
   changeTicketStatus,
-  recordAgentReply,
   takeTicket,
   updateTicketTriage,
 } from "../../../lib/tickets/server/ticket-service";
@@ -24,6 +22,8 @@ import {
   deleteReplyTemplate,
   updateReplyTemplate,
 } from "../../../lib/tickets/server/reply-templates";
+import { sendTicketReply } from "../../../lib/tickets/server/send-ticket-reply";
+import { reassignTicket } from "../../../lib/tickets/server/assignment-service";
 import { canTransition } from "../../../lib/tickets/domain/status";
 
 export type TicketActionState = {
@@ -33,10 +33,7 @@ export type TicketActionState = {
 
 function fail(error: unknown): TicketActionState {
   return {
-    error:
-      error instanceof Error
-        ? error.message
-        : "The request could not be completed.",
+    error: actionErrorMessage(error),
   };
 }
 
@@ -55,6 +52,27 @@ export async function assignTicketAction(
     revalidatePath("/workspace/support-desk");
     revalidatePath("/workspace/tickets");
     revalidatePath("/workspace/assigned-task");
+    return {};
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function reassignTicketAction(
+  _previous: TicketActionState,
+  formData: FormData,
+): Promise<TicketActionState> {
+  try {
+    const actor = await requireRole(["ADMIN"]);
+    const ticketId = String(formData.get("ticketId") ?? "");
+    await reassignTicket(getPrismaClient(), {
+      ticketId,
+      assigneeId: String(formData.get("assigneeId") ?? ""),
+      actor,
+    });
+    revalidateTicketPaths(ticketId);
+    revalidatePath("/workspace/assignment");
+    revalidatePath("/workspace/handover");
     return {};
   } catch (error) {
     return fail(error);
@@ -199,43 +217,11 @@ export async function replyToTicketAction(
     if (!textBody) {
       return { error: "Reply cannot be empty" };
     }
-    assertHumanInitiatedClientReply({ actorId: actor.id, ticketId });
     const prisma = getPrismaClient();
-    const ticket = await prisma.ticket.findUniqueOrThrow({
-      where: { id: ticketId },
-      include: { mailbox: true, messages: { orderBy: { sentAt: "asc" } } },
-    });
-    const lastInbound = [...ticket.messages]
-      .reverse()
-      .find((message) => message.direction === "INBOUND");
-    const gmail = getGmailAdapter({
-      id: ticket.mailbox.id,
-      address: ticket.mailbox.address,
-    });
-    const sent = await gmail.sendReply({
-      threadId: ticket.gmailThreadId,
-      subject: ticket.subject.startsWith("Re:")
-        ? ticket.subject
-        : `Re: ${ticket.subject}`,
-      to: [ticket.customerEmail],
-      textBody,
-      inReplyTo: lastInbound?.gmailMessageId,
-      references: lastInbound?.referencesHeader ?? lastInbound?.gmailMessageId,
-    });
-    await recordAgentReply(prisma, {
+    await sendTicketReply(prisma, {
       ticketId,
       actor,
-      gmailMessageId: sent.messageId,
-      fromAddress: ticket.mailbox.address,
-      toAddresses: [ticket.customerEmail],
-      subject: ticket.subject.startsWith("Re:")
-        ? ticket.subject
-        : `Re: ${ticket.subject}`,
       textBody,
-      inReplyTo: lastInbound?.gmailMessageId,
-      referencesHeader:
-        lastInbound?.referencesHeader ?? lastInbound?.gmailMessageId,
-      sentAt: new Date(),
     });
     revalidatePath(`/workspace/tickets/${ticketId}`);
     revalidatePath("/workspace/support-desk");

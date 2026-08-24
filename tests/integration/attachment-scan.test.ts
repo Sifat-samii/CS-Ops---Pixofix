@@ -129,8 +129,8 @@ describe("ingest resilience", () => {
     await bridge.close();
   });
 
-  it("attaches inbound mail to an existing ticket by subject number when thread ids differ", async () => {
-    const admin = await prisma.user.create({
+  it("creates a new ticket when a subject names an existing ticket but the Gmail thread differs", async () => {
+    await prisma.user.create({
       data: {
         employeeId: "1001",
         name: "Admin",
@@ -167,16 +167,13 @@ describe("ingest resilience", () => {
       sentAt: new Date("2026-08-23T11:00:00.000Z"),
     });
 
-    expect(followUp.ticket?.id).toBe(first.ticket?.id);
+    expect(followUp.ticket?.id).not.toBe(first.ticket?.id);
+    expect(followUp.ticket?.gmailThreadId).toBe("thread-mismatch");
     expect(followUp.messageCreated).toBe(true);
     const audit = await prisma.auditLog.findFirst({
       where: { action: "THREAD_ID_MISMATCH" },
     });
-    expect(audit?.details).toMatchObject({
-      matchedTicketNumber: "PXC-000001",
-      gmailThreadId: "thread-mismatch",
-    });
-    expect(audit?.actorId).toBe(admin.id);
+    expect(audit).toBeNull();
   });
 
   it("skips ticket creation for excluded senders", async () => {

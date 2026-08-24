@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { RefreshCw } from "lucide-react";
 import Link from "next/link";
@@ -10,14 +10,11 @@ import {
   ATTENDANCE_STATUS_LABELS,
   formatCalendarDay,
 } from "../../lib/hr/presenters";
-import {
-  avatarColor,
-  personInitials,
-} from "../../lib/team/server/presenters";
 import { PageHeader } from "./page-header";
 import { PresenceAvatar } from "./presence-mark";
+import { UserAvatar } from "./user-avatar";
 
-const unavailable = "—";
+const unavailable = "â€”";
 
 const STATUS_PILL: Record<AttendanceStatus, string> = {
   PRESENT: "border-success/30 bg-success/10 text-success",
@@ -30,14 +27,14 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
   const dayLabel =
     board.from === board.to
       ? formatCalendarDay(board.from)
-      : `${formatCalendarDay(board.from)} – ${formatCalendarDay(board.to)}`;
+      : `${formatCalendarDay(board.from)} â€“ ${formatCalendarDay(board.to)}`;
 
   return (
     <section>
       <PageHeader
         actions={<RefreshButton />}
         kicker="Attendance"
-        subtitle={`${viewingToday ? `Today · ${dayLabel}` : dayLabel}. Monitor who is rostered, present, absent, or on leave. Idle and overtime are not captured yet.`}
+        subtitle={`${viewingToday ? `Today Â· ${dayLabel}` : dayLabel}. Monitor who is rostered, present, absent, or on leave. Idle and overtime are not captured yet.`}
         title="Attendance"
       />
       {viewingToday ? null : (
@@ -138,7 +135,7 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
                 <th className="px-4 py-3">Idle</th>
                 <th className="px-4 py-3">Break</th>
                 <th className="px-4 py-3">Busy</th>
-                <th className="px-4 py-3">Working</th>
+                <th className="px-4 py-3">Worked Hours</th>
                 <th className="px-4 py-3">Tags</th>
               </tr>
             </thead>
@@ -154,12 +151,7 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
                         pipSize="md"
                         userId={viewingToday ? row.userId : ""}
                       >
-                        <span
-                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white"
-                          style={{ background: avatarColor(row.name) }}
-                        >
-                          {personInitials(row.name)}
-                        </span>
+                        <UserAvatar className="h-9 w-9 rounded-full text-xs" name={row.name} size={36} userId={row.userId} />
                       </PresenceAvatar>
                       <div>
                         <p className="font-semibold">{row.name}</p>
@@ -256,3 +248,4 @@ function RefreshButton() {
     </button>
   );
 }
+

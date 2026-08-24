@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { actionErrorMessage } from "../../../lib/actions/errors";
 
 import { requireRole } from "../../../lib/auth/guards";
 import { parseAiImport } from "../../../lib/sop/domain/ai-import-parser";
@@ -24,10 +25,7 @@ export type SopActionState = {
 
 function fail(error: unknown): SopActionState {
   return {
-    error:
-      error instanceof Error
-        ? error.message
-        : "The SOP request could not be completed.",
+    error: actionErrorMessage(error, "The SOP request could not be completed."),
   };
 }
 

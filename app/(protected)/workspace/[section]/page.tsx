@@ -71,10 +71,9 @@ export default async function WorkspaceSectionPage({
     const board = await listAssignmentBoard(prisma);
     return (
       <AssignmentBoardView
-        agents={board.columns.map((column) => ({
-          id: column.userId,
-          name: column.name,
-        }))}
+        agents={board.columns
+          .filter((column) => column.active)
+          .map((column) => ({ id: column.userId, name: column.name }))}
         board={board}
       />
     );
@@ -111,9 +110,34 @@ export default async function WorkspaceSectionPage({
   }
 
   if (section === "tickets") {
+    const mailboxFacet: DeskMailboxFacet =
+      query.mailbox === "client" || query.mailbox === "portal"
+        ? query.mailbox
+        : "all";
+    const status =
+      query.status && STATUSES.has(query.status as TicketStatus)
+        ? (query.status as TicketStatus)
+        : undefined;
+    const mailboxes = await prisma.emailMailbox.findMany({
+      select: { id: true, address: true },
+    });
+    const mailboxId =
+      mailboxFacet === "all"
+        ? undefined
+        : mailboxes.find(
+            (mailbox) =>
+              mailboxPurpose(mailbox.address) ===
+              (mailboxFacet === "portal" ? "PORTAL" : "CLIENT"),
+          )?.id;
     const listed = await listTicketsForUser(prisma, user, {
       view: user.role === "CS_EXECUTIVE" ? "mine" : "all",
+      search: query.q?.trim() || undefined,
+      status,
+      mailboxId,
+      actionable:
+        query.work === "1" ? true : query.work === "0" ? false : undefined,
       take: 50,
+      cursor: query.cursor,
     });
     const cursors = await listReadCursorsForTickets(prisma, {
       userId: user.id,
@@ -122,10 +146,28 @@ export default async function WorkspaceSectionPage({
     const rows = listed.rows.map((ticket) =>
       toTicketRow(ticket, { lastReadAt: cursors.get(ticket.id) ?? null }),
     );
+    const nextParams = new URLSearchParams();
+    if (query.q?.trim()) nextParams.set("q", query.q.trim());
+    if (status) nextParams.set("status", status);
+    if (mailboxFacet !== "all") nextParams.set("mailbox", mailboxFacet);
+    if (query.work === "0" || query.work === "1") {
+      nextParams.set("work", query.work);
+    }
+    if (listed.nextCursor) nextParams.set("cursor", listed.nextCursor);
     return (
       <TicketManagementView
         emptyMessage="No tickets match your access."
-        nextCursor={listed.nextCursor}
+        filters={{
+          mailbox: mailboxFacet,
+          q: query.q ?? "",
+          status: status ?? "",
+          work: query.work === "0" || query.work === "1" ? query.work : "all",
+        }}
+        nextHref={
+          listed.nextCursor
+            ? `/workspace/tickets?${nextParams.toString()}`
+            : null
+        }
         rows={rows}
       />
     );

@@ -20,12 +20,13 @@ export function CreateHolidayButton() {
   return (
     <>
       <button
-        className="ui-btn ui-btn-primary px-3 py-2"
+        aria-haspopup="dialog"
+        className="ui-btn group border border-accent/35 bg-accent px-3.5 py-2 text-white shadow-sm shadow-accent/20 transition-[background-color,border-color,box-shadow,transform] hover:border-accent/60 hover:bg-accent/85 hover:shadow-md hover:shadow-accent/20 active:translate-y-px focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         onClick={() => setOpen(true)}
         type="button"
       >
-        <Plus size={16} />
-        Create holiday
+        <Plus className="transition-transform group-hover:rotate-90" size={16} />
+        <span>Create holiday</span>
       </button>
       {open ? <CreateHolidayModal onClose={() => setOpen(false)} /> : null}
     </>

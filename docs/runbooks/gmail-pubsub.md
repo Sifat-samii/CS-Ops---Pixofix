@@ -10,8 +10,8 @@ Live ingest uses Gmail `users.watch` → Pub/Sub push → `POST /api/webhooks/gm
 2. Create an OAuth **Desktop** client. Scopes: `gmail.readonly` and `gmail.send`.
 3. Consent screen: Portal mail is a consumer Gmail address (`orderdatadesh@gmail.com`). Add both mailbox owners as test users if the app is in Testing.
 4. Create one Pub/Sub topic (example name `gmail-cs-ops`). Grant `roles/pubsub.publisher` to `gmail-api-push@system.gserviceaccount.com`.
-5. Create a **push** subscription to `https://<public-host>/api/webhooks/gmail` with OIDC authentication. Audience must be that exact HTTPS URL.
-6. Set `GMAIL_PUSH_AUDIENCE` to the same URL. Issuer stays `https://accounts.google.com`.
+5. Create a dedicated service account for Pub/Sub push authentication, grant Pub/Sub permission to mint its OIDC token, and select that service account on the **push** subscription to `https://<public-host>/api/webhooks/gmail`. Audience must be that exact HTTPS URL.
+6. Set `GMAIL_PUSH_AUDIENCE` to the same URL and `GMAIL_PUSH_SERVICE_ACCOUNT_EMAIL` to the selected service account email. Issuer stays `https://accounts.google.com`. Production rejects requests unless the Google signature, audience, issuer, verified email, and exact service-account email all match.
 7. Set `GMAIL_PUBSUB_TOPIC` to `projects/<project>/topics/<topic>`.
 
 Cloudflare Tunnel is the public host on the office server. Do not expose Postgres.
@@ -31,7 +31,7 @@ If a refresh token is already in `.env`, the command skips consent and only rene
 
 ## Watch
 
-The worker renews `users.watch` when `EmailSyncCursor.watchExpiry` is missing or within 24 hours (`maintainGmailMailboxes` on a daily tick). Renewing does not advance `historyId`. Google watches expire after at most 7 days; daily renewal is required.
+The worker renews `users.watch` when `EmailSyncCursor.watchExpiry` is missing or within 24 hours. `maintainGmailMailboxes` runs every 60 seconds so it can also perform the dropped-push fallback; watch renewal itself remains throttled by the expiry check. Renewing does not advance `historyId`.
 
 `/api/health` exposes each mailbox’s `watchExpiry` and remaining `watchAgeHours` under `checks.gmail`.
 

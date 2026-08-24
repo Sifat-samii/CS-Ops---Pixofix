@@ -1,4 +1,4 @@
-# TUUO CS Ops
+﻿# TUUO CS Ops
 
 Last updated: 2026-08-24
 
@@ -7,7 +7,7 @@ Customer-support operations for TUUO. Roles are `ADMIN` and `CS_EXECUTIVE`.
 ## Language
 
 **Clock-in**:
-The moment a CS executive presses **Present**. It sets attendance status to Present and is the start of Working time. Only a rostered CS executive who is not on approved leave and has not signed off may clock in. Admins do not clock in.
+The moment a CS executive presses **Present**. It sets attendance status to Present and is the start of Worked Hours. Only a rostered CS executive who is not on approved leave and has not signed off may clock in. Admins do not clock in.
 _Avoid_: Login, sign-in, auto-present
 
 **Login** (attendance):
@@ -15,7 +15,7 @@ The first sign-in during that shift. Later sign-ins in the same shift do not cha
 _Avoid_: Clock-in, last active, session touch
 
 **Sign-off**:
-The moment a CS executive presses **Sign off**. It is clock-out and the end of Working time. One Present and one Sign off per shift; the day is then closed.
+The moment a CS executive presses **Sign off**. It is clock-out and the end of Worked Hours. One Present and one Sign off per shift; the day is then closed.
 
 **Late**:
 A flag after clock-in when Present is more than 15 minutes after shift start. The Late column stores the clock-in time. The tag includes duration (for example `Late 22m`). Until they clock in they stay Absent, not Late.
@@ -24,14 +24,18 @@ _Avoid_: Late as a status, marking Late before clock-in
 **Absent**:
 The default for a rostered CS executive who has not clocked in. Not auto-Present from the roster.
 
+**Shift work date**:
+The Asia/Dhaka calendar date on which a shift starts. An overnight Night shift from Sunday 23:00 to Monday 07:00 belongs to Sunday everywhere: roster live state, attendance, presence, leave/holiday checks, overtime, and handover timing.
+_Avoid_: Re-keying an overnight shift to the after-midnight calendar date
+
 **Left early**:
 A flag after sign-off when Sign off is more than 15 minutes before shift end. The Left early column stores the sign-off time. The tag includes duration (for example `Left early 20m`).
 _Avoid_: Early leave as a status, Left early before sign-off
 
-**Working**:
+**Worked Hours**:
 Elapsed time from clock-in to sign-off. Blank until they sign off.
 
-**Idle**:
+**Attendance idle time**:
 Not tracked yet. The Idle column stays blank.
 
 **Client**:
@@ -82,9 +86,17 @@ _Avoid_: Chat as the product name, treating this as email
 A named company-wide Messages room. Admin creates and archives it. Every ACTIVE user is a member.
 _Avoid_: Private Slack-style channels, ticket queues
 
+**Default-starred channel**:
+A Messages channel that an Admin has placed in everyoneâ€™s Starred section by default. Each member may still override that choice for their own rail. Direct-message stars are always personal.
+_Avoid_: Browser-only stars, treating an Adminâ€™s DM star as global
+
 **Direct message**:
 A 1:1 Messages conversation between two people. Not a group DM.
 _Avoid_: Group DM, Slack Connect
+
+**Presence status**:
+The shared current operational state for a person: **Online**, **Busy**, **On Break**, **Absent** when rostered but not present, or **Idle** in blue when an executive is signed in outside their running assigned shift. Messages, handover, assignment, roster, attendance, and team surfaces all read this same state; modules do not keep separate chat/workspace statuses. Idle presence never creates attendance or makes the executive eligible for ticket assignment.
+_Avoid_: A Messages-only online flag, deriving Busy from message activity
 
 **Thread**:
 Nested replies under one channel message. The channel timeline stays a list of root messages.
@@ -124,3 +136,4 @@ Closed leave records at `/leave/history`. Admin sees all executives; a CS execut
 **Human-only client reply**:
 Outbound Client email is allowed only after a signed-in human presses **Send reply** on ticket detail. Workers, ingest, AI, SLA, handover, SOP, analytics, and notices never send Client email.
 _Avoid_: Auto-ack, auto-response, background Gmail send
+

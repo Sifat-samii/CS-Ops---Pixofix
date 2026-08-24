@@ -16,6 +16,7 @@ import {
   matchesLeaveReviewFilter,
   type LeaveReviewFilter,
 } from "../../lib/leave/domain/display";
+import type { LeaveType } from "../../lib/leave/domain/errors";
 import type { LeaveRequestRecord } from "../../lib/leave/server/leave-service";
 import {
   cancelLeaveRequestAction,
@@ -30,60 +31,47 @@ import { PersonName } from "./presence-mark";
 import { PendingButton } from "./pending-button";
 
 const emptyState: LeaveActionState = {};
-const REVIEW_TABS: Array<{ id: LeaveReviewFilter; label: string }> = [
-  { id: "all", label: "All" },
+const STATUS_OPTIONS: Array<{ id: LeaveReviewFilter; label: string }> = [
+  { id: "all", label: "All decisions" },
   { id: "pending", label: "Pending" },
-  { id: "approved", label: "Approved" },
+  { id: "approved", label: "Accepted" },
   { id: "rejected", label: "Rejected" },
 ];
 
 export function LeaveRequests({
   companyHolidayDates,
+  dateFrom,
+  dateTo,
   workingWeeklyHolidayDates,
   filter,
   isAdmin,
   inbox,
   mine,
+  leaveType,
 }: {
   companyHolidayDates: string[];
+  dateFrom: string;
+  dateTo: string;
   workingWeeklyHolidayDates: string[];
   filter: LeaveReviewFilter;
   isAdmin: boolean;
   inbox: LeaveRequestRecord[];
   mine: LeaveRequestRecord[];
+  leaveType: LeaveType | "all";
 }) {
-  const rows = isAdmin
-    ? inbox.filter((row) => matchesLeaveReviewFilter(row.status, filter))
-    : mine;
+  const rows = (isAdmin ? inbox : mine).filter(
+    (row) =>
+      matchesLeaveReviewFilter(row.status, filter) &&
+      (leaveType === "all" || row.leaveType === leaveType) &&
+      (dateFrom === "" || row.endDate >= dateFrom) &&
+      (dateTo === "" || row.startDate <= dateTo),
+  );
   const skipDates = new Set(companyHolidayDates);
   const workingWeeklyDates = new Set(workingWeeklyHolidayDates);
 
   return (
     <section>
       <PageHeader
-        actions={
-          isAdmin ? (
-            <div className="flex flex-wrap gap-1 rounded-xl border border-border bg-background/60 p-1">
-              {REVIEW_TABS.map((tab) => (
-                <Link
-                  className={`rounded-lg px-3 py-1.5 text-sm ${
-                    filter === tab.id
-                      ? "bg-accent/15 font-medium text-accent"
-                      : "text-muted hover:bg-white/5 hover:text-text-primary"
-                  }`}
-                  href={
-                    tab.id === "all"
-                      ? "/leave/requests"
-                      : `/leave/requests?status=${tab.id}`
-                  }
-                  key={tab.id}
-                >
-                  {tab.label}
-                </Link>
-              ))}
-            </div>
-          ) : null
-        }
         kicker="Leave"
         subtitle={
           isAdmin
@@ -94,6 +82,13 @@ export function LeaveRequests({
       />
 
       {isAdmin ? null : <LeaveRequestForm />}
+
+      <LeaveRequestFilters
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        filter={filter}
+        leaveType={leaveType}
+      />
 
       {rows.length === 0 ? (
         <div className="ui-panel-dashed">
@@ -176,6 +171,19 @@ export function LeaveRequests({
         </div>
       )}
     </section>
+  );
+}
+
+function LeaveRequestFilters({ dateFrom, dateTo, filter, leaveType }: { dateFrom: string; dateTo: string; filter: LeaveReviewFilter; leaveType: LeaveType | "all" }) {
+  return (
+    <form className="ui-panel mb-6 flex flex-wrap items-end gap-3 p-4" method="get">
+      <label className="grid gap-1 text-sm font-medium">Leave type<select className="ui-field px-3 py-2 text-sm" defaultValue={leaveType} name="type"><option value="all">All types</option>{LEAVE_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+      <label className="grid gap-1 text-sm font-medium">Decision<select className="ui-field px-3 py-2 text-sm" defaultValue={filter} name="status">{STATUS_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+      <label className="grid gap-1 text-sm font-medium">From<input className="ui-field px-3 py-2 text-sm" defaultValue={dateFrom} name="from" type="date" /></label>
+      <label className="grid gap-1 text-sm font-medium">To<input className="ui-field px-3 py-2 text-sm" defaultValue={dateTo} name="to" type="date" /></label>
+      <button className="ui-btn px-3 py-2 text-sm" type="submit">Apply filters</button>
+      <Link className="ui-btn px-3 py-2 text-sm text-muted" href="/leave/requests">Clear</Link>
+    </form>
   );
 }
 

@@ -15,7 +15,9 @@ export function getAntivirusScanner(): AntivirusScanner {
           ? "INFECTED"
           : process.env.ANTIVIRUS_FORCE_RESULT === "FAILED"
             ? "FAILED"
-            : "CLEAN",
+            : process.env.NODE_ENV === "production"
+              ? "FAILED"
+              : "CLEAN",
       );
     }
   }

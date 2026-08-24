@@ -1,3 +1,4 @@
+import { addUtcDays } from "../../hr/calendar";
 import { ROSTER_ERRORS } from "./errors";
 
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
@@ -37,6 +38,9 @@ export function liveShiftWorkDate(
 ): Date | null {
   if (!isShiftRunningAt(startTime, endTime, clock)) {
     return null;
+  }
+  if (startTime > endTime && clock < endTime) {
+    return addUtcDays(today, -1);
   }
   return today;
 }

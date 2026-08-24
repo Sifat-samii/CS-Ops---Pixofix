@@ -5,8 +5,8 @@ import { authenticateCredentials } from "./lib/auth/credentials";
 import { getPrismaClient } from "./lib/prisma";
 import {
   createAuthSession,
+  refreshAuthSession,
   revokeAuthSession,
-  touchAuthSession,
 } from "./lib/auth/sessions";
 import { snapshotFirstAttendanceLogin } from "./lib/attendance/server/attendance-service";
 
@@ -68,21 +68,32 @@ export const {
         token.mustChangePassword = user.mustChangePassword;
         const created = await createAuthSession(getPrismaClient(), user.id);
         token.sessionId = created.id;
+        token.sessionValid = true;
         await snapshotFirstAttendanceLogin(getPrismaClient(), {
           userId: user.id,
           at: new Date(),
         });
       } else if (token.sessionId) {
-        const stillActive = await touchAuthSession(
+        const identity = await refreshAuthSession(
           getPrismaClient(),
           token.sessionId,
         );
-        if (!stillActive) {
+        if (!identity) {
+          token.sessionValid = false;
           token.sessionId = undefined;
+        } else {
+          token.id = identity.id;
+          token.employeeId = identity.employeeId;
+          token.name = identity.name;
+          token.designation = identity.designation;
+          token.role = identity.role;
+          token.mustChangePassword = identity.mustChangePassword;
+          token.sessionValid = true;
         }
       }
       if (
         trigger === "update" &&
+        token.sessionValid &&
         session?.user?.mustChangePassword === false
       ) {
         token.mustChangePassword = false;
@@ -96,6 +107,8 @@ export const {
       session.user.designation = token.designation;
       session.user.role = token.role;
       session.user.mustChangePassword = token.mustChangePassword;
+      session.user.sessionId = token.sessionId ?? "";
+      session.user.sessionValid = token.sessionValid === true;
       return session;
     },
   },

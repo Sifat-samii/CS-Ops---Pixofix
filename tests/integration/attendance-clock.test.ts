@@ -1,4 +1,4 @@
-import argon2 from "argon2";
+﻿import argon2 from "argon2";
 import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -8,10 +8,15 @@ import {
   clockIn,
   getAttendanceBoard,
   getClockMenuState,
+  getMonthlyAttendanceRecord,
   signOff,
   snapshotFirstAttendanceLogin,
 } from "../../lib/attendance/server/attendance-service";
-import { assignRosterSlot as assignRosterSlotAt, startCurrentWeek } from "../../lib/roster/server/roster-service";
+import {
+  assignRosterSlot as assignRosterSlotAt,
+  setWeeklyHolidayEnabled,
+  startCurrentWeek,
+} from "../../lib/roster/server/roster-service";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 
 const tempPassword = "TempPassw0rd12";
@@ -143,6 +148,50 @@ describe("attendance clock-in and sign-off", () => {
     });
   });
 
+  it("keeps a Monday after-midnight clock-in on the Sunday Night work date", async () => {
+    const { executive } = await seedRosteredShift(prisma, {
+      shiftId: "shift-night",
+      workDate: "2026-08-23",
+      openSunday: true,
+    });
+    const mondayAtTwo = new Date("2026-08-23T20:00:00.000Z");
+
+    await snapshotFirstAttendanceLogin(prisma, {
+      userId: executive.id,
+      at: mondayAtTwo,
+    });
+    const present = await clockIn(prisma, {
+      actorId: executive.id,
+      now: mondayAtTwo,
+    });
+
+    expect(present).toMatchObject({
+      workDate: "2026-08-23",
+      status: "PRESENT",
+      firstLoginAt: mondayAtTwo,
+      clockInAt: mondayAtTwo,
+    });
+    const sundayBoard = await getAttendanceBoard(prisma, {
+      workDate: "2026-08-23",
+      now: mondayAtTwo,
+    });
+    expect(
+      sundayBoard.rows.find((item) => item.userId === executive.id),
+    ).toMatchObject({
+      workDate: "2026-08-23",
+      shiftName: "Night",
+      loginAt: "02:00",
+      status: "PRESENT",
+    });
+    const mondayBoard = await getAttendanceBoard(prisma, {
+      workDate: "2026-08-24",
+      now: mondayAtTwo,
+    });
+    expect(
+      mondayBoard.rows.some((item) => item.userId === executive.id),
+    ).toBe(false);
+  });
+
   it("blocks sign-off until assigned actionable tickets are closed", async () => {
     const { executive } = await seedRosteredMorning(prisma);
     await clockIn(prisma, { actorId: executive.id, now: onTime });
@@ -202,6 +251,59 @@ describe("attendance clock-in and sign-off", () => {
       signOff(prisma, { actorId: executive.id, now: leftEarly }),
     ).resolves.toMatchObject({ signOffAt: leftEarly });
   });
+  it("builds monthly shift, exception, break, working, and overtime details", async () => {
+    const { admin, executive } = await seedRosteredMorning(prisma);
+    await clockIn(prisma, { actorId: executive.id, now: late });
+    await signOff(prisma, { actorId: executive.id, now: leftEarly });
+    await prisma.availabilityInterval.create({
+      data: {
+        userId: executive.id,
+        workDate: new Date("2026-08-17T00:00:00.000Z"),
+        status: "ON_BREAK",
+        startedAt: new Date("2026-08-17T05:00:00.000Z"),
+        endedAt: new Date("2026-08-17T05:30:00.000Z"),
+      },
+    });
+    await prisma.overtimeEntry.create({
+      data: {
+        userId: executive.id,
+        workDate: new Date("2026-08-17T00:00:00.000Z"),
+        shiftId: "shift-morning",
+        extraMinutes: 120,
+        source: "ASSIGNED",
+        status: "APPROVED",
+        createdById: admin.id,
+      },
+    });
+
+    const monthly = await getMonthlyAttendanceRecord(prisma, {
+      month: "2026-08",
+      now: leftEarly,
+    });
+    const person = monthly.people.find((item) => item.userId === executive.id);
+
+    expect(person).toMatchObject({
+      lateDays: 1,
+      earlyLeaveDays: 1,
+      breakDays: 1,
+      breakMinutes: 30,
+      workingMinutes: 398,
+      overtimeDays: 1,
+      overtimeMinutes: 120,
+    });
+    expect(person?.dayDetails["2026-08-17"]).toMatchObject({
+      status: "PRESENT",
+      shiftId: "shift-morning",
+      shiftName: "Morning",
+      shiftStartTime: "07:00",
+      shiftEndTime: "15:00",
+      lateMinutes: 22,
+      leftEarlyMinutes: 30,
+      breakMinutes: 30,
+      workingMinutes: 398,
+      overtimeMinutes: 120,
+    });
+  });
 });
 
 async function createAssignedTicket(prisma: PrismaClient, assigneeId: string) {
@@ -230,6 +332,17 @@ async function createAssignedTicket(prisma: PrismaClient, assigneeId: string) {
 }
 
 async function seedRosteredMorning(prisma: PrismaClient) {
+  return seedRosteredShift(prisma);
+}
+
+async function seedRosteredShift(
+  prisma: PrismaClient,
+  assignment: {
+    shiftId?: string;
+    workDate?: string;
+    openSunday?: boolean;
+  } = {},
+) {
   const passwordHash = await argon2.hash(tempPassword, {
     type: argon2.argon2id,
     memoryCost: 65_536,
@@ -257,12 +370,21 @@ async function seedRosteredMorning(prisma: PrismaClient) {
     },
   });
   const week = await startCurrentWeek(prisma, { actorId: admin.id, now: onTime });
+  if (assignment.openSunday) {
+    await setWeeklyHolidayEnabled(prisma, {
+      actorId: admin.id,
+      date: assignment.workDate ?? "2026-08-23",
+      enabled: false,
+      now: onTime,
+    });
+  }
   await assignRosterSlot(prisma, {
     actorId: admin.id,
     weekId: week.id,
     userId: executive.id,
-    shiftId: "shift-morning",
-    workDate: "2026-08-17",
+    shiftId: assignment.shiftId ?? "shift-morning",
+    workDate: assignment.workDate ?? "2026-08-17",
   });
   return { admin, executive };
 }
+

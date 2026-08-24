@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { actionErrorMessage } from "../../../lib/actions/errors";
 
 import { requireRole } from "../../../lib/auth/guards";
 import { markNotificationRead } from "../../../lib/notifications/server/notification-service";
@@ -24,10 +25,10 @@ export async function markNotificationReadAction(
     return {};
   } catch (error) {
     return {
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not mark the notification as read.",
+      error: actionErrorMessage(
+        error,
+        "Could not mark the notification as read.",
+      ),
     };
   }
 }

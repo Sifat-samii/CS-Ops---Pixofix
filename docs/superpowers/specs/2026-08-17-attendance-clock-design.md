@@ -1,4 +1,4 @@
-# TUUO CS Ops Attendance Clock-in / Clock-out
+﻿# TUUO CS Ops Attendance Clock-in / Clock-out
 
 Date: 2026-08-17  
 Last updated: 2026-08-22  
@@ -10,7 +10,7 @@ This spec adds daily clock-in and sign-off for CS executives. Admins still only 
 
 ## Goal
 
-A rostered CS executive clocks in with **Present** and clocks out with **Sign off** from the header identity chip. The Admin board records login, clock-in, sign-off, late, left early, working time, and tags. Rostered people start **Absent**, not auto-Present.
+A rostered CS executive clocks in with **Present** and clocks out with **Sign off** from the header identity chip. The Admin board records login, clock-in, sign-off, late, left early, worked hours, and tags. Rostered people start **Absent**, not auto-Present.
 
 ## Roles and access
 
@@ -22,40 +22,40 @@ A rostered CS executive clocks in with **Present** and clocks out with **Sign of
 
 Keep one `AttendanceDay` per `(userId, workDate)`. Additive nullable timestamps only:
 
-- `firstLoginAt DateTime?` — first sign-in during that shift
-- `clockInAt DateTime?` — Present press
-- `signOffAt DateTime?` — Sign off press
+- `firstLoginAt DateTime?` â€” first sign-in during that shift
+- `clockInAt DateTime?` â€” Present press
+- `signOffAt DateTime?` â€” Sign off press
 
 Do not store late, left-early, working, or tags. Derive them from the three timestamps plus the roster shift window in `Asia/Dhaka`.
 
-Overnight Night (`23:00`–`07:00`) starts on `workDate` and ends the next calendar day. Grace is 15 minutes.
+Overnight Night (`23:00`â€“`07:00`) starts on `workDate` and ends the next calendar day. Grace is 15 minutes.
 
 Backfill: existing `PRESENT` rows with null `clockInAt` become `ABSENT` (they were auto-marked).
 
 ## Status
 
-Row create (board open or first clock action): approved leave → `LEAVE`; rostered → `ABSENT`. Never auto-`PRESENT`. Unassigned people with no leave are not listed.
+Row create (board open or first clock action): approved leave â†’ `LEAVE`; rostered â†’ `ABSENT`. Never auto-`PRESENT`. Unassigned people with no leave are not listed.
 
-- Present: `ABSENT` → `PRESENT`, set `clockInAt`. Reject if already clocked in, already signed off, on leave, not rostered, outside the Present window, Admin, company holiday, or weekly holiday.
+- Present: `ABSENT` â†’ `PRESENT`, set `clockInAt`. Reject if already clocked in, already signed off, on leave, not rostered, outside the Present window, Admin, company holiday, or weekly holiday.
 - Sign off: set `signOffAt`, leave status `PRESENT`. Reject if not clocked in or already signed off.
 - One Present and one Sign off per shift (`workDate`). The day is then closed.
 
 Present window: from 15 minutes before shift start through shift end. After shift end, Present is not allowed. Sign off remains allowed after shift end until they press it.
 
-If any unsigned-off clock-in exists for the person, the chip shows **Sign off** only (close that shift before a later day’s Present).
+If any unsigned-off clock-in exists for the person, the chip shows **Sign off** only (close that shift before a later dayâ€™s Present).
 
 ## Login vs clock-in
 
 - **Login** (`firstLoginAt`): on a new `UserSession`, if the person is a CS executive, `firstLoginAt` is empty, and the sign-in instant falls in the shift window (15 minutes before start through end), snapshot `UserSession.createdAt`. Later sign-ins do not change it. An already-open session does not backfill.
-- **Clock-in** (`clockInAt`): Present press. Late and Working use this, not login.
+- **Clock-in** (`clockInAt`): Present press. Late and Worked Hours use this, not login.
 
-## Late, left early, working, tags
+## Late, left early, worked hours, tags
 
 Late only after clock-in: `clockInAt` is strictly after shift start + 15 minutes. Late column = clock-in time (`HH:mm` Asia/Dhaka). Tag `Late {duration from shift start}` (example `Late 22m`). Until they clock in they stay Absent with no Late tag.
 
-Left early only after sign-off: `signOffAt` is strictly before shift end − 15 minutes. Left early column = sign-off time. Tag `Left early {duration before shift end}`. At exactly end − 15 minutes is not left early.
+Left early only after sign-off: `signOffAt` is strictly before shift end âˆ’ 15 minutes. Left early column = sign-off time. Tag `Left early {duration before shift end}`. At exactly end âˆ’ 15 minutes is not left early.
 
-Working = elapsed clock-in to sign-off minus Break after sign-off ([assignment-availability](./2026-08-21-assignment-availability-design.md)). Blank until sign-off. Idle stays `—`. On leave tag unchanged. Tags may combine.
+Worked Hours = elapsed clock-in to sign-off minus Break after sign-off ([assignment-availability](./2026-08-21-assignment-availability-design.md)). Blank until sign-off. Idle stays `â€”`. On leave tag unchanged. Tags may combine.
 
 Duration copy: `22m`, `1h 5m`, `8h`.
 
@@ -72,7 +72,7 @@ Disabled while submitting. Errors stay on the menu. Admin chip stays non-clickab
 
 ## Admin board
 
-Same table. Status Absent until clock-in, Present after, On leave when approved leave applies. Login / Sign-off / Late / Left early show `HH:mm` or `—`. Break and Busy come from availability intervals. Working shows duration after sign-off minus Break. Idle `—`. Late and Early leave pills count people with those flags. OT stays 0. History uses the same columns.
+Same table. Status Absent until clock-in, Present after, On leave when approved leave applies. Login / Sign-off / Late / Left early show `HH:mm` or `â€”`. Break and Busy come from availability intervals. Worked Hours shows duration after sign-off minus Break. Idle `â€”`. Late and Early leave pills count people with those flags. OT stays 0. History uses the same columns.
 
 ## Mutations
 
@@ -98,3 +98,4 @@ Safe errors:
 ## Out of scope
 
 Idle tracking, auto overtime from clock-in, Admin editing times, multiple punches per shift, CS Executive `/profile`, profile photos.
+

@@ -30,6 +30,8 @@ export class BullMQJobQueue<T extends Record<string, unknown>> {
 
   async enqueue(payload: T) {
     await this.getQueue().add("job", payload, {
+      attempts: 5,
+      backoff: { type: "exponential", delay: 5_000 },
       removeOnComplete: 100,
       removeOnFail: 500,
     });

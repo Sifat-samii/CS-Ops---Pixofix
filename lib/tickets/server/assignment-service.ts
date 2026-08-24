@@ -105,6 +105,7 @@ export async function createTicketAssignment(
     userId: assignee.id,
     ticketId: ticket.id,
     title: "Ticket assigned to you",
+        type: "ASSIGNMENT",
     body: `${ticket.number}: ${ticket.subject}`,
     dedupeKey: assignDedupeKey(ticket.id, assignee.id),
   });
@@ -206,6 +207,7 @@ export async function reassignTicket(
       userId: assignee.id,
       ticketId: input.ticketId,
       title: "Ticket assigned to you",
+        type: "ASSIGNMENT",
       body: `${assignment.ticket.number}: ${assignment.ticket.subject}`,
       dedupeKey: assignDedupeKey(input.ticketId, assignee.id),
     });

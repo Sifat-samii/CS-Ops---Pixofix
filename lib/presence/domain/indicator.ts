@@ -1,13 +1,14 @@
 import { shiftWindow } from "../../attendance/domain/clock";
 import type { AvailabilityStatus } from "../../availability/domain/status";
 
-export type PresenceIndicator = AvailabilityStatus | "ABSENT";
+export type PresenceIndicator = AvailabilityStatus | "ABSENT" | "IDLE";
 
 export const PRESENCE_LABELS: Record<PresenceIndicator, string> = {
   ONLINE: "Online",
   BUSY: "Busy",
   ON_BREAK: "On Break",
   ABSENT: "Absent",
+  IDLE: "Idle",
 };
 
 export const PRESENCE_TONE: Record<PresenceIndicator, string> = {
@@ -15,6 +16,7 @@ export const PRESENCE_TONE: Record<PresenceIndicator, string> = {
   BUSY: "bg-warning",
   ON_BREAK: "bg-muted",
   ABSENT: "bg-danger",
+  IDLE: "bg-accent",
 };
 
 export function resolvePresenceIndicator(input: {
@@ -23,7 +25,13 @@ export function resolvePresenceIndicator(input: {
   onApprovedLeave: boolean;
   signedOff: boolean;
   clockedIn?: boolean;
+  hasActiveSession?: boolean;
 }): PresenceIndicator | null {
+  // An executive may use general areas while off shift, but remains unavailable
+  // for attendance and support work. Keep that distinct from working presence.
+  if (!input.assignedShiftRunning && input.hasActiveSession) {
+    return "IDLE";
+  }
   if (input.openAvailability) {
     return input.openAvailability;
   }

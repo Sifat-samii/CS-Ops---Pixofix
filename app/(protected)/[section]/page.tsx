@@ -4,7 +4,6 @@ import { requireRole } from "../../../lib/auth/guards";
 
 const TITLES: Record<string, string> = {
   analytics: "Analytics",
-  notice: "Notice",
   sop: "SOP",
 };
 

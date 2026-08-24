@@ -1,7 +1,7 @@
 "use client";
 
-import { avatarColor, personInitials } from "../../lib/team/server/presenters";
 import type { MentionOption } from "../../lib/messages/domain";
+import { UserAvatar } from "./user-avatar";
 
 export function MessagesMentionTypeahead({
   activeIndex,
@@ -56,13 +56,7 @@ export function MessagesMentionTypeahead({
                 @
               </span>
             ) : (
-              <span
-                aria-hidden
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-[10px] font-semibold text-white"
-                style={{ background: avatarColor(option.name) }}
-              >
-                {personInitials(option.name)}
-              </span>
+              <UserAvatar className="h-8 w-8 rounded-md text-[10px]" name={option.name} userId={option.id} />
             )}
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-text-primary">

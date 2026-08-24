@@ -19,6 +19,8 @@ declare module "next-auth" {
       designation: string;
       role: AppRole;
       mustChangePassword: boolean;
+      sessionId: string;
+      sessionValid: boolean;
     } & DefaultSession["user"];
   }
 }
@@ -31,5 +33,6 @@ declare module "next-auth/jwt" {
     role: AppRole;
     mustChangePassword: boolean;
     sessionId?: string;
+    sessionValid?: boolean;
   }
 }

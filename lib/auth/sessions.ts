@@ -69,6 +69,62 @@ export async function touchAuthSession(
   return result.count === 1;
 }
 
+export type ActiveAuthIdentity = {
+  id: string;
+  employeeId: string;
+  name: string;
+  designation: string;
+  role: "ADMIN" | "CS_EXECUTIVE";
+  mustChangePassword: boolean;
+};
+
+/** Refreshes activity and returns the current account identity atomically. */
+export async function refreshAuthSession(
+  db: PrismaClient,
+  sessionId: string,
+  now: Date = new Date(),
+): Promise<ActiveAuthIdentity | null> {
+  return db.$transaction(async (transaction) => {
+    const session = await transaction.userSession.findFirst({
+      where: {
+        id: sessionId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        user: { accountStatus: "ACTIVE" },
+      },
+      select: {
+        user: {
+          select: {
+            id: true,
+            employeeId: true,
+            name: true,
+            designation: true,
+            role: true,
+            mustChangePassword: true,
+          },
+        },
+      },
+    });
+    if (!session) {
+      return null;
+    }
+    const touched = await transaction.userSession.updateMany({
+      where: {
+        id: sessionId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: {
+        lastActiveAt: now,
+        expiresAt: new Date(
+          now.getTime() + AUTH_SESSION_MAX_AGE_SECONDS * 1000,
+        ),
+      },
+    });
+    return touched.count === 1 ? session.user : null;
+  });
+}
+
 export async function revokeAuthSession(
   db: Db,
   sessionId: string,
@@ -87,6 +143,22 @@ export async function revokeAllAuthSessions(
 ): Promise<void> {
   await db.userSession.updateMany({
     where: { userId, revokedAt: null },
+    data: { revokedAt: now },
+  });
+}
+
+export async function revokeOtherAuthSessions(
+  db: Db,
+  userId: string,
+  currentSessionId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  await db.userSession.updateMany({
+    where: {
+      userId,
+      id: { not: currentSessionId },
+      revokedAt: null,
+    },
     data: { revokedAt: now },
   });
 }

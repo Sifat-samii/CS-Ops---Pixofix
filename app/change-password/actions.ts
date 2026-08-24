@@ -15,11 +15,16 @@ export async function changePasswordAction(
   formData: FormData,
 ): Promise<PasswordChangeResult> {
   const user = await requireUser({ allowPasswordChange: true });
-  const result = await changePassword(getPrismaClient(), user.id, {
-    currentPassword: String(formData.get("currentPassword") ?? ""),
-    newPassword: String(formData.get("newPassword") ?? ""),
-    confirmPassword: String(formData.get("confirmPassword") ?? ""),
-  });
+  const result = await changePassword(
+    getPrismaClient(),
+    user.id,
+    {
+      currentPassword: String(formData.get("currentPassword") ?? ""),
+      newPassword: String(formData.get("newPassword") ?? ""),
+      confirmPassword: String(formData.get("confirmPassword") ?? ""),
+    },
+    user.sessionId,
+  );
   if (!result.ok) {
     return result;
   }
