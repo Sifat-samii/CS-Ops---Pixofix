@@ -163,6 +163,22 @@ function cityLabel(iana: string): string {
   return city.replaceAll("_", " ");
 }
 
+export function clientOfficeStatus(
+  now: Date,
+  iana: string,
+): ClientTimeZoneStatus {
+  return zoneStatus(now, iana);
+}
+
+export function isClientOfficeClosing(now: Date, iana: string): boolean {
+  if (clientOfficeStatus(now, iana) !== "open") {
+    return false;
+  }
+  const parts = localParts(now, iana);
+  const minutes = parts.hour * 60 + parts.minute;
+  return minutes >= OPEN_END_MINUTES - 2 * 60 && minutes < OPEN_END_MINUTES;
+}
+
 function zoneStatus(now: Date, iana: string): ClientTimeZoneStatus {
   const parts = localParts(now, iana);
   if (WEEKEND_DAYS.has(parts.weekday)) {
