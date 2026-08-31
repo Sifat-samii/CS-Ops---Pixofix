@@ -1,10 +1,12 @@
 ﻿# TUUO CS Ops Assignment, Ticket Management, and availability
 
 Date: 2026-08-21  
-Last updated: 2026-08-22  
+Last updated: 2026-09-01  
 Status: Shipped
 
-Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-17-attendance-clock-design.md](./2026-08-17-attendance-clock-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
+Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-17-attendance-clock-design.md](./2026-08-17-attendance-clock-design.md), [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md), [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md), [2026-08-31-assignment-workspace-chrome-design.md](./2026-08-31-assignment-workspace-chrome-design.md), [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (Support Desk page contract; not yet implemented). Product language: [CONTEXT.md](../../../CONTEXT.md).
+
+Ticket Management Views data, query, and roles are specified in [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md). Layout is specified in [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md). Where those disagree with this file, they win for `/workspace/tickets`.
 
 This spec restores Assignment and Ticket Management as real pages, adds Present-gated **Online / Busy / On Break**, and auto-assigns queued Work tickets to Online executives. Support Desk stays the email inbox (reply, notes, Mine). This supersedes the Support Desk rules â€œnever auto-assignâ€ and â€œAdmin assigns inline on Unassignedâ€.
 
@@ -21,7 +23,7 @@ Admin dispatches from a queue board. Online executives receive Work tickets auto
 ## Roles and access
 
 - `/workspace/assignment` stays `ADMIN` only. `requireRole(["ADMIN"])`. Hiding the nav item is not authorization. Executives hitting the URL still go to `/workspace/support-desk?notice=forbidden`.
-- `/workspace/tickets` is both roles. Admin sees every ticket. Executive queries stay `view=mine` on the server (`listTicketsForUser` / `assertTicketAccess` unchanged).
+- `/workspace/tickets` is both roles. Listing, counts, and executive assignment scoping follow the Views spec (`v` slug, `listTicketsForView`); `assertTicketAccess` still gates detail.
 - `/workspace/assigned-task` stays redirected to Support Desk Mine and stays out of nav.
 - Only `CS_EXECUTIVE` may set availability. Server actions call `requireRole(["CS_EXECUTIVE"])`. Admins have no status dropdown and are never in the auto-assign pool.
 - Status exists only after Present and before Sign off.
@@ -34,9 +36,9 @@ Executive Workspace: Support Desk, Ticket Management, Upload/Download, Clients.
 
 | Path | Who | Screen |
 |------|-----|--------|
-| `/workspace/support-desk` | both | Email inbox. Unassigned is a queue peek with a link to Assignment. No inline assign. |
+| `/workspace/support-desk` | both | Running UI: grouped dashboard ([2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md)). Page contract: [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (approved, not yet implemented). Unassigned is a queue peek; assign-other stays on Assignment. |
 | `/workspace/assignment` | ADMIN | Kanban dispatcher |
-| `/workspace/tickets` | both | Ops table. Row click opens `/workspace/tickets/[ticketId]` |
+| `/workspace/tickets` | both | Views workspace (see [ticket-views spec](./2026-08-29-ticket-views-design.md); chrome in [ticket-views workspace chrome](./2026-08-31-ticket-views-workspace-chrome-design.md)). Row click opens `/workspace/tickets/[ticketId]` when `canOpen` |
 | `/workspace/tickets/[ticketId]` | both | Unchanged detail (reply, notes, triage) |
 | `/workspace/assigned-task` | CS_EXECUTIVE | Redirect to Support Desk Mine |
 
@@ -59,9 +61,11 @@ Drain when: a new actionable unassigned ticket is ingested; Present (default Onl
 
 Pick among Present Online executives: fewest actionable non-closed assigned tickets; tie = longest current Online interval; then name. Full drain. If nobody is Online, tickets stay in Queue. Noise is never auto-assigned.
 
-Manual `assignTicket` remains Admin-only. Ticket must be in Queue. Assignee must be Present with Busy or On Break. Reject Online, Absent, signed-off, inactive, Admin, already assigned. No unassign. No person-to-person drag.
+Manual `assignTicket` remains Admin-only. Ticket must be in Queue. Assignee must be Present with Busy or On Break. Reject Online, Absent, signed-off, inactive, Admin, already assigned. No person-to-person drag.
 
-`TicketAssignment.source` is `AUTO` or `ADMIN`. Auto audit `TICKET_ASSIGNED` uses the assignee as actor and `details.source: "AUTO"`. Availability audit `AVAILABILITY_CHANGED` stores status only (no secrets).
+`TicketAssignment.source` has since grown `SELF` (Take, both roles — see [2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md)) and `HANDOVER` (incoming **Accept** — see [2026-08-23-shift-ticket-handover-design.md](./2026-08-23-shift-ticket-handover-design.md)). Auto audit `TICKET_ASSIGNED` uses the assignee as actor and `details.source: "AUTO"`. Availability audit `AVAILABILITY_CHANGED` stores status only (no secrets).
+
+"No unassign" no longer holds: `releaseTicket` returns an assigned ticket to the Queue for its current owner or any Admin, cancels that ticket's `PENDING` handovers, audits `TICKET_RELEASED`, and notifies the previous owner when an Admin released it. Support Desk and Views expose Release on the bulk bar; ticket detail Admin Release is Unassigned on the assignee dropdown ([2026-08-31-zendesk-ticket-workspace-design.md](./2026-08-31-zendesk-ticket-workspace-design.md)). This kanban exposes no Release control.
 
 ## Data model
 
@@ -75,6 +79,8 @@ enum AvailabilityStatus {
 enum TicketAssignmentSource {
   AUTO
   ADMIN
+  SELF     // added with Take
+  HANDOVER // added with shift handover Accept
 }
 
 model AvailabilityInterval {
@@ -95,11 +101,11 @@ Open row (`endedAt` null) is current status. `TicketAssignment.source` is additi
 
 ## Assignment kanban
 
-Horizontal board: sticky **Queue**, then one column per Present CS executive (name, status pill, assigned count). Cards: number, subject, mailbox, Auto/Manual badge. Native HTML5 drag from Queue only. Drop only onto Busy / On Break. Online columns are not droppable (â€œAssigned automaticallyâ€). Empty queue / empty column copy. Pending drop disabled. Recoverable error. Poll â‰¤ 5s.
+Horizontal board: sticky **Queue**, then one column per matching CS executive. Shift chips and flush chrome: [2026-08-31-assignment-workspace-chrome-design.md](./2026-08-31-assignment-workspace-chrome-design.md).
 
 ## Ticket Management
 
-Reuse `TicketTable` plus search, status, mailbox facet, Work/Noise. No assign controls. Loading / empty / error match Support Desk.
+The ops-table UI in this spec was replaced by Views. See [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md).
 
 ## Attendance
 
@@ -119,5 +125,5 @@ Day board and history add **Break** and **Busy** duration columns between Idle a
 
 ## Out of scope
 
-Ticket presence banners, round-robin, unassign/reassign between people, Admin availability, capacity caps, Idle tracking, Assigned Task page.
+Ticket presence banners, round-robin, Admin availability, capacity caps, Idle tracking, Assigned Task page. Unassign and reassign were out of scope here and shipped later as `releaseTicket` and `reassignTicket`; presence banners and Idle also shipped separately.
 

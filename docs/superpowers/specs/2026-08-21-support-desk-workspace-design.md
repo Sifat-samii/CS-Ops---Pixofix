@@ -1,10 +1,12 @@
 # TUUO CS Ops Support Desk Workspace Design
 
 Date: 2026-08-21  
-Last updated: 2026-08-22  
+Last updated: 2026-09-01  
 Status: Approved, largely shipped
 
-Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-foundation-workspace-design.md), [2026-08-17-clients-module-design.md](./2026-08-17-clients-module-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md). Inbox evidence: `support@pixofix.com` audit (file-delivery links, Frame.io / monday.com, client due dates, shared-address replies). That audit is domain evidence only; it does not replace this app’s stack.
+The page contract for `/workspace/support-desk` is [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (approved, not yet implemented). Until that rebuild ships, the running UI is the grouped dashboard in [2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md). This file remains authoritative for ingest, mailboxes, and ticket identity. Ticket Management Views data is specified in [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md); layout is specified in [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md). Ticket detail layout, Closed-is-final ingest, and follow-up tickets are specified in [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md); that spec wins for `/workspace/tickets/[ticketId]` and for Closed customer-reply behavior.
+
+Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-foundation-workspace-design.md), [2026-08-17-clients-module-design.md](./2026-08-17-clients-module-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md), [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (page contract; not yet implemented). Product language: [CONTEXT.md](../../../CONTEXT.md). Inbox evidence: `support@pixofix.com` audit (file-delivery links, Frame.io / monday.com, client due dates, shared-address replies). That audit is domain evidence only; it does not replace this app’s stack.
 
 ## Implementation status (2026-08-22)
 
@@ -14,13 +16,14 @@ Not shipped: fetching Dropbox/Drive files. Unrelated leave UI is not part of thi
 
 ## Goal
 
-Support Desk is the **only email workspace**. Every Gmail thread on either CS mailbox is one **ticket**. Executives work mail as tickets: triage, assign, reply from that mailbox, internal notes, SLA, client due dates, and extracted file links. Upload/Download stays a separate local file tool, not email.
+Support Desk is the **only email workspace**. Every Gmail thread on either CS mailbox is a **ticket**. At most one **non-Closed** ticket exists per thread; a Closed ticket plus follow-ups may share the thread (see the ticket-detail spec). Executives work mail as tickets: triage, assign, reply from that mailbox, internal notes, SLA, client due dates, and extracted file links. Upload/Download stays a separate local file tool, not email.
 
 ## Roles and access
 
 - Both `ADMIN` and `CS_EXECUTIVE` load `/workspace/support-desk` and `/workspace/tickets/[ticketId]` for tickets they may access.
 - `ADMIN` assigns on Assignment (Queue → Busy / On Break only). Manual `assignTicket` / `assignTicketAction` still `requireRole(["ADMIN"])`. Online executives receive queued Work via least-loaded auto-assign (not round-robin). Support Desk Unassigned is a peek; no inline assign.
-- `CS_EXECUTIVE` sees only tickets assigned to them (`assertTicketAccess`). Unassigned queries stay Admin-only on the server. Hiding Unassigned is not authorization.
+- Both roles may **Take** a queued ticket for themselves (`takeTicket`, assignment source `SELF`). An Admin can therefore hold and work a ticket. Assigning *another* person is still Admin-only, and auto-assign never targets an Admin. See [2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md).
+- `CS_EXECUTIVE` opens only tickets assigned to them (`assertTicketAccess` is unchanged and still gates ticket detail, reply, notes, triage, status and priority). Since the desk dashboard shipped, an executive may also run `view=unassigned` as a queue peek so they can **Take** work; `buildTicketListWhere` narrows every other executive view to `assignment.assigneeId = actor.id`. Hiding a view is not authorization — the detail guard is.
 - Executives hitting `/workspace/assignment` still redirect to `/workspace/support-desk?notice=forbidden`.
 - Admins hitting `/workspace/assigned-task` still forbidden.
 
@@ -35,10 +38,10 @@ Tests keep `support@pixofix.test` and add a second address such as `orderdata@pi
 
 ## Ticket identity
 
-A ticket is one Gmail thread: unique `(mailboxId, gmailThreadId)` unchanged.
+At most one **non-Closed** ticket per Gmail thread `(mailboxId, gmailThreadId)`. Follow-up tickets after Closed reuse that thread and link via `followUpOfId`. See [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md).
 
-- Same-thread replies stay on that ticket.
-- A **new** Gmail thread with the same project ref is a **new** ticket. Desk/detail show **Related tickets** by `projectReference`. Never auto-merge threads (wrong `sendReply` threadId).
+- Same-thread replies stay on the **current non-Closed** ticket. An actionable reply on Closed creates a follow-up instead of reopening Closed.
+- A **new** Gmail thread with the same project ref is a **new** ticket. Desk/detail show **Related tickets** by `projectReference`. Never auto-merge two different Gmail threads (wrong `sendReply` threadId).
 - There is no Order entity. Order-ness is `category` + `intakeChannel` on the ticket.
 
 ## Daily process
@@ -48,13 +51,13 @@ A ticket is one Gmail thread: unique `(mailboxId, gmailThreadId)` unchanged.
 3. Otherwise classify, extract assets/ref/due, persist the inbound message.
 4. Noise (`actionable=false`) auto-`CLOSED` with reason `Auto-closed: not actionable`. Open counts exclude it.
 5. Online executives receive queued Work automatically. Admin assigns remaining Queue tickets on Assignment onto Busy or On Break. Support Desk Unassigned is a peek. Executive works **Mine**: send reply, add internal note, edit triage, change status.
-6. Resolved/closed + **actionable** customer reply reopens to `OPEN`. Noise follow-ups do not reopen.
+6. Solved (`RESOLVED`) + **actionable** customer reply reopens to `OPEN`. Closed + actionable customer reply creates a **follow-up ticket** (Closed stays Closed). Noise follow-ups do not reopen and do not create a follow-up.
 
 **Share/delivery mail is work**, not noise (overrides the inbox audit’s “Dropbox notifications = noise” bullet). Frame.io **review comments** and monday.com **item/assignment** mail are work. Only OOO, bounces, and narrow empty receipt / “viewed your file” / marketing-noreply-with-no-payload patterns are noise.
 
 ## Data model (additive)
 
-Do not change `TicketStatus` meanings, `assertTicketAccess`, or [`DEFAULT_SLA_POLICIES`](../../../lib/tickets/domain/priority.ts) minutes (MEDIUM first response stays 4 hours). A 30-minute org first-response target is a later `SlaPolicy` change.
+Do not change `TicketStatus` meanings except Closed-is-final (no Closed → Open) as specified in [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md). Do not change `assertTicketAccess` or [`DEFAULT_SLA_POLICIES`](../../../lib/tickets/domain/priority.ts) minutes (MEDIUM first response stays 4 hours). A 30-minute org first-response target is a later `SlaPolicy` change.
 
 ### Ticket fields
 
@@ -123,24 +126,26 @@ Redirects:
 
 - `/workspace/assigned-task` → `/workspace/support-desk?view=mine` (executive)
 - `/workspace/assignment` is the live Admin kanban (no Support Desk redirect)
-- `/workspace/tickets` is Ticket Management (ops list, not a redirect)
+- `/workspace/tickets` is Ticket Management Views (not a redirect; see [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md))
 - Detail stays `/workspace/tickets/[ticketId]`
 
 ### Support Desk
 
+The layout below is the original inbox screen. The running page is the grouped desk dashboard in [2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md) (shift-operations strip, Open / Pending / Solved counters, attention chips, status-grouped table with bulk editing, updates rail). Until Shift Play ships, that dashboard still renders; [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) then replaces it. Facets, Work vs Noise, search, paging and the empty/loading rules below still hold for the current dashboard.
+
 Facets: All mailboxes | Client mail | Portal mail.
 
-Views: All (Admin) | Unassigned (Admin) | Mine (executive default). Work (default) | Noise.
+Views: All (Admin) | Unassigned (Admin, plus an executive peek) | Mine (executive default). Work (default) | Noise.
 
 Existing status filter and search remain. `listTicketsForUser` must page (page size 50). No unbounded lists.
 
-Counts (facet + role + Work unless Noise): Open, In Progress, Resolved, SLA breached, Client due soon (due within 2 hours or past, still open/actionable).
+Counts (facet + role + Work unless Noise): Open / Pending / Solved (dashboard spec), SLA breached, Client due soon (due within 2 hours or past, still open/actionable). There is no In progress status.
 
 Columns: number, mailbox short label, from (`customerEmail`), subject, category, project ref, status, priority, assignee, org SLA, client due.
 
 Empty: mailbox-specific (“No Client mail tickets yet” / “No Portal mail tickets yet”) and Work vs Noise. Loading preserves table footprint. Recoverable error + retry.
 
-Unassigned is an Admin peek of the Queue with a link to Assignment. No inline assign on the desk.
+Unassigned is a peek of the Queue with a link to Assignment (Admin, and an executive peek since the desk dashboard). No inline single-ticket assign on the desk; the dashboard bulk bar exposes Admin assign behind `requireRole(["ADMIN"])`.
 
 ### Ticket detail
 
