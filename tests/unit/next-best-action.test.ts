@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PlayRankInput } from "../../lib/tickets/domain/desk-play";
 import {
   claimAllowed,
+  isNextBestActionKind,
   pagePrimaryKind,
   ticketNextBestAction,
 } from "../../lib/tickets/domain/next-best-action";
@@ -105,6 +106,13 @@ describe("claimAllowed", () => {
 
   it("is true when on shift after Present", () => {
     expect(claimAllowed("signOff")).toBe(true);
+  });
+});
+
+describe("isNextBestActionKind", () => {
+  it("accepts a ticket step and rejects unsafe query junk", () => {
+    expect(isNextBestActionKind("SEND_FIRST_RESPONSE")).toBe(true);
+    expect(isNextBestActionKind("javascript:alert(1)")).toBe(false);
   });
 });
 

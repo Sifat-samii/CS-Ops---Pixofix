@@ -24,6 +24,25 @@ export type NextBestAction = {
   reason: string;
 };
 
+const NEXT_BEST_ACTION_KINDS: readonly NextBestActionKind[] = [
+  "PRESENT",
+  "ACCEPT_HANDOVER",
+  "BLOCKED_SIGNOFF",
+  "CLAIM_UNASSIGNED",
+  "SEND_FIRST_RESPONSE",
+  "SET_CLIENT_DUE",
+  "REVIEW_FILES",
+  "WARN_OR_CHASE",
+  "SEND_DELIVERY_REPLY",
+  "OPEN_TICKET",
+];
+
+export function isNextBestActionKind(
+  value: string,
+): value is NextBestActionKind {
+  return (NEXT_BEST_ACTION_KINDS as readonly string[]).includes(value);
+}
+
 type PagePrimaryInput = {
   clockAction: string;
   incomingHandovers: number;
