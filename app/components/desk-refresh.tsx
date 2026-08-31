@@ -3,15 +3,18 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-export function DeskRefresh() {
+export function DeskRefresh({ paused = false }: { paused?: boolean }) {
   const router = useRouter();
 
   useEffect(() => {
+    if (paused) {
+      return;
+    }
     const timer = window.setInterval(() => {
       router.refresh();
-    }, 5000);
+    }, 10_000);
     return () => window.clearInterval(timer);
-  }, [router]);
+  }, [paused, router]);
 
   return null;
 }
