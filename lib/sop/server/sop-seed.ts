@@ -37,7 +37,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
         name: "On ticket arrival",
         steps: [
           {
-            title: "Open Support Desk → Mine / Unassigned",
+            title: "Open Support Desk → My Tickets / Unassigned",
             description:
               "Open Support Desk. Read the newest unassigned or assigned thread in full. Do not skim.",
             appPath: "/workspace/support-desk",
@@ -48,9 +48,9 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
               "Check customer email, subject, category, mailbox (Client vs Portal). If the client directory match is missing, leave it and continue — do not invent a client.",
           },
           {
-            title: "Take or confirm assignment",
+            title: "Claim or confirm assignment",
             description:
-              "If unassigned and you will work it, use Take. If Admin assigned it, it is already on Mine.",
+              "If unassigned and you will work it, use Claim. If Admin assigned it, it is already on My Tickets.",
             appPath: "/workspace/support-desk",
           },
         ],
@@ -93,7 +93,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
           {
             title: "Move work forward",
             description:
-              "Set status In progress when you are working it. Keep it assigned to you until CLOSED or handed off with acknowledgment.",
+              "Keep status Open while you are working it. Keep it assigned to you until CLOSED or handed off with acknowledgment.",
           },
         ],
       },
@@ -113,7 +113,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
         name: "Before the deadline",
         steps: [
           {
-            title: "Filter Mine by due / SLA",
+            title: "Filter My Tickets by due / SLA",
             description:
               "On Support Desk and ticket detail, watch SLA chips and client due. Check at shift start and one hour before a confirmed due.",
             appPath: "/workspace/support-desk",
@@ -142,13 +142,13 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
           {
             title: "Send delivery reply immediately",
             description:
-              "Send reply with links or attachments. Do not leave processed work sitting on Mine.",
+              "Send reply with links or attachments. Do not leave processed work sitting on My Tickets.",
             priority: "CRITICAL",
           },
           {
             title: "Set RESOLVED only after delivery",
             description:
-              "Resolve only after the client has the delivery. If the client asks for revision, keep or reopen the same thread.",
+              "Resolve only after the client has the delivery. If the client asks for revision on a Solved ticket, keep or reopen the same ticket. If the ticket is already Closed, work the follow-up ticket on that thread.",
           },
         ],
       },
@@ -162,7 +162,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
           {
             title: "Revision is still this ticket",
             description:
-              "Inbound revision on the same Gmail thread stays on this ticket. Log the new ask in an internal note if needed.",
+              "Inbound revision on the same Gmail thread stays on this ticket while it is not Closed. A Closed ticket gets a follow-up instead. Log the new ask in an internal note if needed.",
           },
         ],
       },
@@ -192,7 +192,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
               "If files are missing or named incorrectly, add an internal note and reply to the client only when CS must ask them, using human Send reply.",
           },
           {
-            title: "Status In progress",
+            title: "Keep status Open",
             description:
               "When production work has started, keep the ticket assigned.",
           },
@@ -236,7 +236,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
         name: "Before leaving (outgoing)",
         steps: [
           {
-            title: "Review Support Desk → Mine",
+            title: "Review Support Desk → My Tickets",
             description:
               "Every actionable non-closed ticket must be finished or selected for handover.",
             appPath: "/workspace/support-desk",
@@ -250,7 +250,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
           {
             title: "Submit and wait",
             description:
-              "Waiting for acknowledgment means tickets stay on your Mine until Accept.",
+              "Waiting for acknowledgment means tickets stay on My Tickets until Accept.",
             appPath: "/workspace/handover",
             priority: "CRITICAL",
           },
