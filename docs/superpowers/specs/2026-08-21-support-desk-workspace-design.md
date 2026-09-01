@@ -22,8 +22,8 @@ Support Desk is the **only email workspace**. Every Gmail thread on either CS ma
 
 - Both `ADMIN` and `CS_EXECUTIVE` load `/workspace/support-desk` and `/workspace/tickets/[ticketId]` for tickets they may access.
 - `ADMIN` assigns on Assignment (Queue → Busy / On Break only). Manual `assignTicket` / `assignTicketAction` still `requireRole(["ADMIN"])`. Online executives receive queued Work via least-loaded auto-assign (not round-robin). Support Desk Unassigned is a peek; no inline assign.
-- Both roles may **Take** a queued ticket for themselves (`takeTicket`, assignment source `SELF`). An Admin can therefore hold and work a ticket. Assigning *another* person is still Admin-only, and auto-assign never targets an Admin. See [2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md).
-- `CS_EXECUTIVE` opens only tickets assigned to them (`assertTicketAccess` is unchanged and still gates ticket detail, reply, notes, triage, status and priority). Since the desk dashboard shipped, an executive may also run `view=unassigned` as a queue peek so they can **Take** work; `buildTicketListWhere` narrows every other executive view to `assignment.assigneeId = actor.id`. Hiding a view is not authorization — the detail guard is.
+- Both roles may **Claim** a queued ticket for themselves (`takeTicket`, assignment source `SELF`). An Admin can therefore hold and work a ticket. Assigning *another* person is still Admin-only, and auto-assign never targets an Admin. The running Support Desk page is Shift Play ([2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md)); the 08-26 grouped dashboard is shipped history.
+- `CS_EXECUTIVE` opens only tickets assigned to them (`assertTicketAccess` is unchanged and still gates ticket detail, reply, notes, triage, status and priority). Executives may also run `view=unassigned` as a Claim-first queue peek so they can **Claim** work; number and subject are not links. `buildTicketListWhere` narrows every other executive list to `assignment.assigneeId = actor.id`. Hiding a peek is not authorization — the detail guard is.
 - Executives hitting `/workspace/assignment` still redirect to `/workspace/support-desk?notice=forbidden`.
 - Admins hitting `/workspace/assigned-task` still forbidden.
 
@@ -145,7 +145,7 @@ Columns: number, mailbox short label, from (`customerEmail`), subject, category,
 
 Empty: mailbox-specific (“No Client mail tickets yet” / “No Portal mail tickets yet”) and Work vs Noise. Loading preserves table footprint. Recoverable error + retry.
 
-Unassigned is a peek of the Queue with a link to Assignment (Admin, and an executive peek since the desk dashboard). No inline single-ticket assign on the desk; the dashboard bulk bar exposes Admin assign behind `requireRole(["ADMIN"])`.
+Unassigned is a Claim-first queue peek (executives: no row links until Claim). Assign-other stays on Assignment. Shift Play has no bulk bar.
 
 ### Ticket detail
 

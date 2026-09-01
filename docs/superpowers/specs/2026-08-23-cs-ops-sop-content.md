@@ -1,6 +1,7 @@
 # CS Ops SOP content (system-native)
 
 Date: 2026-08-23  
+Last updated: 2026-09-01  
 Status: Approved content for seed — **not** a copy of `team_sops.html`  
 Prerequisite: Shift ticket handover shipped (`/workspace/handover`)
 
@@ -21,12 +22,12 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
 
 ### Scenario: On ticket arrival
 
-1. **Open Support Desk → Mine / Unassigned**  
+1. **Open Support Desk → My Tickets / Unassigned**  
    Open `/workspace/support-desk`. Read the newest unassigned or assigned thread in full. Do not skim.
 2. **Confirm ticket identity**  
    Check customer email, subject, category, mailbox (Client vs Portal). If the client directory match is missing, leave it and continue — do not invent a client.
-3. **Take or confirm assignment**  
-   If unassigned and you will work it, use **Take**. If Admin assigned it, it is already on Mine.
+3. **Claim or confirm assignment**  
+   If unassigned and you will work it, use **Claim**. If Admin assigned it, it is already on My Tickets. Code still uses `takeTicket`.
 
 ### Scenario: First response
 
@@ -44,7 +45,7 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
 8. **Internal note if blocked**  
    If you need production/ops input, add an **internal note** on the ticket and/or message the colleague in `/workspace/messages`. Do not use WhatsApp as the system of record.
 9. **Move work forward**  
-   Set status **In progress** when you are working it. Keep it assigned to you until CLOSED or handed off with acknowledgment.
+   Keep status **Open** while you are working it. Keep it assigned to you until CLOSED or handed off with acknowledgment.
 
 ---
 
@@ -53,13 +54,13 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
 **Code:** `SOP-CS-02`  
 **Role tag:** CS Executive  
 **Category tags:** `NEW_ORDER`, `REVISION`  
-**Guidance:** Show when ticket is actionable, assigned, status is `IN_PROGRESS` or `OPEN`, and/or `clientDueAt` is set.  
+**Guidance:** Show when ticket is actionable, assigned, status is `OPEN`, and/or `clientDueAt` is set.  
 **Rule:** The job is done only when the client has received files or an answer **via Send reply** and the ticket is **CLOSED** (or handed off and Accepted). RESOLVED is not sign-off-complete.
 
 ### Scenario: Before the deadline
 
-1. **Filter Mine by due / SLA**  
-   On Support Desk and ticket detail, watch SLA chips and client due. Check at shift start and one hour before a confirmed due.
+1. **Filter My Tickets by due / SLA**  
+   On Support Desk Shift Play, watch ticket clocks and client due. On ticket detail, watch SLA and client due. Check at shift start and one hour before a confirmed due.
 2. **Chase blockers internally**  
    If work is stuck, internal note + Messages. Do not wait for the deadline to pass.
 3. **Warn the client before the deadline**  
@@ -70,7 +71,7 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
 4. **Verify files on the ticket**  
    Attachments (CLEAN) and file links match what the client sent or requested.
 5. **Send delivery reply immediately**  
-   **Send reply** with links/attachments. Do not leave processed work sitting on Mine.
+   **Send reply** with links/attachments. Do not leave processed work sitting on My Tickets.
 6. **Set RESOLVED only after the client has the delivery**  
    Then close when no further action is needed. If the client asks for revision, keep or reopen the same thread — do not start a shadow job in a spreadsheet.
 
@@ -97,7 +98,7 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
    On ticket detail, review attachments and file links. Confirm scan status CLEAN before download.
 2. **Record gaps**  
    If files are missing or unnamed wrongly, internal note + reply to client only if CS must ask the client (human Send reply).
-3. **Status In progress**  
+3. **Keep status Open**  
    When production work has started, keep the ticket assigned.
 
 ### Scenario: After processing
@@ -121,12 +122,12 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
 
 ### Scenario: Before leaving (outgoing)
 
-1. **Review Support Desk → Mine**  
+1. **Review Support Desk → My Tickets**  
    Every actionable non-closed ticket must be finished or selected for handover.
 2. **Open Handover**  
    Go to `/workspace/handover`. Select incoming-shift colleague (rostered next shift). Fill: completed / needs action / urgent / client commitments.
 3. **Submit and wait**  
-   Status shows **Waiting for acknowledgment**. Tickets stay on your Mine until Accept.
+   Status shows **Waiting for acknowledgment**. Tickets stay on your My Tickets until Accept.
 4. **Do not sign off yet**  
    Header Sign off stays blocked until Accept (or you CLOSED everything). If declined, fix and resubmit or close tickets.
 5. **Cancel only if you will finish the work yourself**  
@@ -139,7 +140,7 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
 7. **Accept or Decline**  
    Accept takes assignment. Decline with a reason returns the batch to the sender.
 8. **Work handed-off tickets first**  
-   Oldest open / soonest client due first. Then Unassigned Take if capacity allows.
+   Oldest open / soonest client due first. Then **Claim** unassigned work if capacity allows.
 
 ---
 

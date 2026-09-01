@@ -72,11 +72,15 @@ _Avoid_: Auto-closing Dropbox share mail
 
 **Workstream**:
 Which desk a ticket belongs to. **Client support** is the `support@` client conversation and the only workstream on Support Desk Shift Play and Ticket Views. **Order desk** is the internal `cs.datadesh` production stream and has no producer yet. Stored as `Ticket.workstream`; it is not a status, a category, or a mailbox.
-_Avoid_: Using mailbox or category to mean workstream, showing order-desk tickets on the client dashboard or Views
+_Avoid_: Using mailbox or category to mean workstream, showing order-desk tickets on Shift Play or Views
 
 **View**:
 A named, saved filter and sort of tickets on Ticket Management (`/workspace/tickets`). Prebuilt views live in code; Admins create shared custom views. Rail counts describe the saved view; the table total includes extra URL filters. Executives only see assignment-scoped views.
 _Avoid_: Calling Support Desk My Tickets or Claim queue a View, treating `view=mine` as a saved View
+
+**Shift Play**:
+The Support Desk home (`/workspace/support-desk`): shift blockers, then Recommended and Up next from live **My Tickets**, then **Claim** Unassigned only when My Tickets has no live New/Open. Admin also sees a floor strip and queue peek. Not Ticket Views and not the retired grouped dashboard.
+_Avoid_: Dashboard, Views, grouped table, Live queue
 
 **My Tickets**:
 Live and waiting work assigned to the signed-in person, shown on Support Desk Shift Play. Not a saved View. Query `view=mine` is a deep link into Play.
@@ -97,6 +101,10 @@ _Avoid_: Calling this Type, treating mailbox as Topic
 **Claim**:
 A person assigns an unassigned ticket to themselves. Both an Admin and a CS executive may Claim. Assigning *another* person stays Admin-only, and automatic assignment never targets an Admin. Claiming a New ticket moves it to Open. Code still uses `takeTicket` / `view=mine`.
 _Avoid_: Take as the button label, calling Admin assignment a Claim, self-assigning on someone else's behalf
+
+**Claim-first**:
+Executives may see Unassigned rows in order to Claim them; number and subject are not links. `assertTicketAccess` still denies an unclaimed ticket at detail.
+_Avoid_: Take-first, linking unclaimed rows, treating Claim-first as a change to `assertTicketAccess`
 
 **Release**:
 Returning an assigned ticket to the unassigned queue. The current owner or any Admin may Release. It cancels that ticket's pending handover and tells the previous owner when an Admin did it. It never emails the Client. On ticket detail, Admin Release is **Unassigned** in the assignee dropdown; executives Release from a Support Desk Play card or from Views bulk actions.
@@ -183,7 +191,7 @@ _Avoid_: Quote, Gmail forward
 _Avoid_: @channel, @here, @everyone as UI labels
 
 **Handover**:
-A batch of actionable assigned tickets offered by the outgoing executive to an executive rostered on the next shift. Ownership changes only when the incoming executive presses **Accept**. A pending sent handover blocks Sign-off.
+A batch of actionable assigned tickets offered by the outgoing executive to an executive rostered on a next live shift window (base Morning / Evening / Night or an extra published type in that window). Ownership changes only when the incoming executive presses **Accept**. A pending sent handover blocks Sign-off.
 _Avoid_: Transfer on send, auto-accept, emailing the Client
 
 **SOP**:

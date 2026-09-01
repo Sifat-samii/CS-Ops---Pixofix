@@ -8,6 +8,8 @@ Related: [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-des
 
 ## Goal
 
+This file is **shipped history**. The running `/workspace/support-desk` page is Shift Play ([2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md)).
+
 Rebuild `/workspace/support-desk` as the Zendesk-style **desk dashboard**: one screen that answers "what needs me right now", for both roles, without hiding the ticket list behind a second click. `/workspace/tickets` stays the exhaustive filterable Views workspace; the dashboard is the triage surface.
 
 This page is delivered first. The `cs.datadesh` order intake hub is a separate workstream and must not leak into this page.
