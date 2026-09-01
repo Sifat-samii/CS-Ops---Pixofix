@@ -2,7 +2,7 @@
 
 Date: 2026-08-26
 Last updated: 2026-09-01
-Status: Approved, shipped (grouped dashboard). **Superseded for `/workspace/support-desk` page contract** by [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md). Keep this file as history of the grouped table, counters, chips, and bulk bar until Shift Play replaces that UI.
+Status: Approved, shipped (grouped dashboard). **Superseded for `/workspace/support-desk`** by [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md). Keep this file as history of the grouped table, counters, chips, and bulk bar.
 
 Related: [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md), [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md), [2026-08-23-human-only-client-email-policy.md](./2026-08-23-human-only-client-email-policy.md), [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
 

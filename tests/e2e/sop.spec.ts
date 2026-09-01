@@ -43,13 +43,14 @@ test("Executive completes the SOP-CS-01 checklist wizard", async ({ page }) => {
 
 test("revision ticket shows delivery guidance but not shift handover", async ({ page }) => {
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
-  await page
-    .getByRole("row")
-    .filter({ hasText: "Invoice copy" })
-    .getByRole("link")
-    .click();
+  await page.goto("/workspace/tickets");
+  const filters = page.getByRole("form", { name: "Filter this view" });
+  await filters.getByRole("textbox", { name: "Search tickets in this view" }).fill("Invoice copy");
+  await filters.getByRole("button", { name: "Apply" }).click();
+  await page.getByRole("table").getByRole("link", { name: "Invoice copy" }).click();
 
-  await expect(page.getByRole("heading", { name: "Suggested SOPs" })).toBeVisible();
+  await page.getByRole("button", { name: "Knowledge base", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Knowledge base" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Delivery and close/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Shift handover in CS Ops/ })).toHaveCount(0);
 });

@@ -59,7 +59,7 @@ export function DeskPlayView({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-4 pb-6">
-      <DeskRefresh />
+      <DeskRefresh paused={process.env.PLAYWRIGHT === "1"} />
       <PageHeader
         actions={
           <div className="flex items-center gap-3">
@@ -146,7 +146,7 @@ export function DeskPlayView({
       ) : null}
 
       {showClaimQueue ? (
-        <section aria-label="Claim queue" className="space-y-2">
+        <section aria-label={isAdmin ? "Queue peek" : "Claim queue"} className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="ui-kicker">
               {isAdmin ? "Queue peek" : "Claim"}

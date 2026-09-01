@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import {
   E2E_ADMIN_EMPLOYEE_ID,
-  E2E_BUSY_EMPLOYEE_ID,
   E2E_EXECUTIVE_EMPLOYEE_ID,
   E2E_FORCE_CHANGE_EMPLOYEE_ID,
   E2E_PASSWORD,
@@ -23,8 +22,15 @@ test("Admin can open Assignment while Executive is denied", async ({ page }) => 
     page.getByRole("banner").getByText("Administrator", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("banner").getByText("9001", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Assignment" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ticket Management" })).toBeVisible();
+  const nav = page.getByLabel("Primary navigation");
+  await expect(nav.getByRole("link", { name: "Assignment" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Ticket Management" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Notice" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Email Ingest" })).toHaveCount(0);
+  await page.goto("/notice");
+  await expect(page).toHaveURL(/\/workspace\/support-desk\?notice=forbidden$/);
+  await page.goto("/admin/email-events");
+  await expect(page).toHaveURL(/\/admin\/email-events$/);
   await page.goto("/workspace/assignment");
   await expect(page).toHaveURL(/\/workspace\/assignment$/);
   await expect(page.getByRole("heading", { name: "Assignment" })).toBeVisible();
@@ -52,18 +58,14 @@ test("Executive Support Desk has no Assignment navigation", async ({ page }) => 
   await expect(page.getByRole("link", { name: "Assignment" })).toHaveCount(0);
 });
 
-test("Present executive can set Online, Busy, or On Break; Admin cannot", async ({
+test("Out-of-shift executive is Idle and Admin has no availability control", async ({
   page,
 }) => {
-  await signIn(page, E2E_BUSY_EMPLOYEE_ID);
-  await page
-    .getByRole("button", { name: /E2E Busy Executive, CS Executive, 9004/ })
-    .click();
-  await expect(page.getByRole("menuitemradio", { name: "Busy" })).toBeVisible();
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
   await expect(
-    page.getByRole("banner").getByRole("img", { name: "Busy" }),
+    page.getByRole("banner").getByRole("img", { name: "Idle" }),
   ).toBeVisible();
-  await logout(page);
+  await page.context().clearCookies();
 
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await expect(

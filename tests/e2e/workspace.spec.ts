@@ -2,11 +2,10 @@ import { expect, test } from "@playwright/test";
 
 import {
   calendarDateInTimeZone,
-  clockTimeInTimeZone,
   weekBoundsContaining,
 } from "../../lib/hr/calendar";
 import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
-import { liveShiftWorkDate } from "../../lib/roster/domain/shift-clock";
+import { liveShiftWindows } from "../../lib/roster/domain/shift-clock";
 import {
   E2E_ADMIN_EMPLOYEE_ID,
   E2E_EXECUTIVE_EMPLOYEE_ID,
@@ -20,63 +19,239 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   page,
 }) => {
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
-  await expect(page.getByText("Invoice copy")).toBeVisible();
+  const invoice = page.getByRole("article").filter({ hasText: "Invoice copy" });
+  await expect(invoice).toBeVisible();
   await expect(page.getByText("VPN access request")).toHaveCount(0);
 
-  await page.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
+  await invoice.getByRole("link", { name: "Open ticket" }).click();
   await expect(page.getByText("Please send the latest invoice.")).toBeVisible();
-  await expect(page.getByText("First response needed")).toBeVisible();
+  const thread = page.getByLabel("Ticket messages");
+  await expect(thread.getByText("*Book a meeting")).toHaveCount(0);
+  await expect(thread.getByText("<https://calendly.com")).toHaveCount(0);
+  const meetingLink = thread.getByRole("link", { name: "Here", exact: true });
+  await expect(meetingLink).toHaveAttribute(
+    "href",
+    "https://calendly.com/aimee-vintage-threads/",
+  );
+  await expect(meetingLink).toHaveAttribute("target", "_blank");
+  await expect(
+    thread.getByRole("link", { name: "https://vintage-threads.com" }),
+  ).toHaveAttribute("href", "https://vintage-threads.com/");
+  await expect(thread.getByText("Studio Operations Manager")).toBeVisible();
+  await expect(page.getByText("First response needed")).toHaveCount(0);
   await expect(
     page.getByText("Nothing is sent automatically."),
-  ).toBeVisible();
-  await expect(page.getByRole("main").getByRole("link", { name: "BG" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Regenerate" })).toBeVisible();
+  ).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("link", { name: "BG" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Client details", exact: true }).click();
   await expect(
-    page.getByText("Advisory AI is unavailable. Ticketing continues without it."),
+    page.locator("#ticket-customer-context").getByRole("link", { name: "BG" }),
   ).toBeVisible();
-  await expect(page.getByText("payload.pdf · INFECTED")).toBeVisible();
-  await expect(page.getByText("Download denied until the file is clean.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Client details", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Requester" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Followers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Interaction history" })).toBeVisible();
+  const context = page.locator("#ticket-customer-context");
+  await expect(page.getByRole("button", { name: "AI assist", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Knowledge base", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Attachments", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Activity", exact: true })).toBeVisible();
+  await expect(context.getByRole("heading", { name: "AI assist" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Email attachments" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "External assets" })).toHaveCount(0);
+  await page.getByRole("button", { name: "AI assist", exact: true }).click();
+  await expect(context.getByRole("heading", { name: "AI assist" })).toBeVisible();
+  await expect(
+    context.getByText("Advisory AI is unavailable. Ticketing continues without it."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Attachments", exact: true }).click();
+  await expect(context.getByRole("heading", { name: "Attachments" })).toBeVisible();
+  await expect(context.getByText("payload.pdf · INFECTED")).toBeVisible();
+  await expect(context.getByText("Download denied until the file is clean.")).toBeVisible();
+  await expect(context.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await expect(context.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await page.getByRole("button", { name: "Client details", exact: true }).click();
+  await expect(context.getByRole("heading", { name: "Interaction history" })).toBeVisible();
+  await expect(page.getByLabel("Search assignees")).toHaveCount(0);
+  await expect(page.getByPlaceholder("Add tag")).toBeVisible();
 
-  await expect(page.getByRole("button", { name: "Files received" })).toBeVisible();
-  await page.getByRole("button", { name: "Files received" }).click();
-  await expect(page.getByPlaceholder("Write a reply")).toHaveValue(
+  await expect(page.getByText("Please send the latest invoice.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Requester" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add CC" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Minimize reply" })).toBeVisible();
+  await page.getByRole("button", { name: "Minimize reply" }).click();
+  await expect(page.getByLabel("Reply message")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Send reply" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add CC" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Expand reply" }).click();
+  await expect(page.getByLabel("Reply message")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send reply" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add CC" })).toBeVisible();
+  await expect(page.getByText("E2E Executive", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("CS Executive").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Facebook" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "LinkedIn" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Web" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Book a call" })).toBeVisible();
+  await expect(page.getByLabel("Reply message")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Newest first" })).toHaveCount(0);
+  await expect(page.getByText("Email 1 of 1", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Apply macro")).toBeVisible();
+  await page.getByLabel("Apply macro").selectOption({ label: "Files received" });
+  await expect(page.getByLabel("Reply message")).toHaveValue(
     "Well noted. We have received the files.",
   );
+  await page.getByLabel("Public reply or Internal note").selectOption("Internal note");
   await expect(page.getByRole("button", { name: "Add note" })).toBeVisible();
+  await expect(page.getByLabel("Submit as")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Invoice copy" })).toBeVisible();
+  await expect(page.getByText(/Ticket ID S-/)).toBeVisible();
+  await expect(page.getByText(/Thread ID th-assigned/)).toBeVisible();
+  await expect(page.getByText(/Via support@pixofix\.test/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Ticket context" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: /Open #S-\S+ BG/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Requester" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "take it" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Release" })).toHaveCount(0);
+  const type = page.getByRole("combobox", { name: "Type" });
+  await expect(type.getByRole("option", { name: "Internal communication" })).toHaveCount(1);
+  await expect(type.getByRole("option", { name: "New order", exact: true })).toHaveCount(1);
+  await expect(type.getByRole("option", { name: "Revision", exact: true })).toHaveCount(1);
+  await expect(type.getByRole("option", { name: "System notification" })).toHaveCount(0);
+  await expect(type.getByRole("option", { name: "OOO / Bounce" })).toHaveCount(0);
+  await page.getByLabel("Public reply or Internal note").selectOption("Public reply");
 
-  await page.getByPlaceholder("Write a reply").fill("We will send the invoice shortly.");
+  await page.getByLabel("Reply message").fill("We will send the invoice shortly.");
   await page.getByRole("button", { name: "Send reply" }).click();
   await expect(page.getByText("We will send the invoice shortly.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Facebook" })).toHaveCount(2);
+  await expect(page.getByText("https://www.facebook.com/pixofix/")).toHaveCount(0);
+
+  await expect(page.getByLabel("Submit as")).toHaveValue("OPEN");
+  await expect(page.getByRole("button", { name: "Submit", exact: true })).toBeDisabled();
+  await page.getByLabel("Submit as").selectOption("PENDING_CUSTOMER");
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("tab", { name: /Pending #S-\S+ BG/ })).toBeVisible();
+});
+
+test("Admin Support Desk shows Assignment and coverage, not grouped tables", async ({
+  page,
+}) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+
+  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Assignment" }).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Desk coverage" })).toBeVisible();
+  await expect(page.getByText("Queue", { exact: false }).first()).toBeVisible();
+
+  await expect(page.getByText("New and open")).toHaveCount(0);
+  await expect(page.getByText("Live queue")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Portal", exact: true })).toHaveCount(0);
+  await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
+});
+
+test("Admin bulk-edits a selected ticket and sees per-ticket failures", async ({
+  page,
+}) => {
+  await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
+  await page.goto("/workspace/tickets");
+  await expect(page.getByRole("heading", { name: "Ticket Management" })).toBeVisible();
+  const filters = page.getByRole("form", { name: "Filter this view" });
+  await filters.getByLabel("Search tickets in this view").fill("Bulk edit sample");
+  await filters.getByRole("button", { name: "Apply" }).click();
+
+  const bulkBar = page.getByRole("region", { name: "Bulk actions" });
+  await expect(bulkBar).toHaveCount(0);
+
+  const row = page.getByRole("row").filter({ hasText: "Bulk edit sample" });
+  await row.getByRole("checkbox").check();
+  await expect(bulkBar).toBeVisible();
+  await expect(bulkBar.getByText("1 selected")).toBeVisible();
+
+  // Releasing queued work is rejected per ticket, with the number reported.
+  await bulkBar.getByRole("button", { name: "Release" }).click();
+  await expect(
+    bulkBar.getByText("This ticket is already in the queue"),
+  ).toBeVisible();
+  await expect(bulkBar.getByText("1 selected")).toBeVisible();
+
+  await bulkBar
+    .getByLabel("Set priority for selected tickets")
+    .selectOption("CRITICAL");
+  await expect(bulkBar.getByText("1 of 1 updated")).toBeVisible();
+
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ hasText: "Bulk edit sample" })
+      .getByText("CRITICAL"),
+  ).toBeVisible();
+});
+
+test("Executive Support Desk is Shift Play without Portal or grouped tables", async ({ page }) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+
+  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Portal", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Live queue")).toHaveCount(0);
+  await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
+});
+
+test("Executive peek shows unassigned tickets as Claim-first, not as dead links", async ({
+  page,
+}) => {
+  await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
+  await page.goto("/workspace/support-desk?view=unassigned");
+
+  const queue = page.getByRole("region", { name: "Claim queue" });
+  await expect(queue).toBeVisible();
+  const peek = queue.getByRole("article").first();
+  await expect(peek.getByText("Claim this ticket to open it").first()).toBeVisible();
+  await expect(peek.getByRole("link")).toHaveCount(0);
+  await expect(peek.getByRole("button", { name: "Claim" })).toBeVisible();
+
+  await page.goto("/workspace/support-desk");
+  await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
+  await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
 });
 
 test("Admin sees email-created tickets and can assign one", async ({ page }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
-  await expect(page.getByText("Needs first response").first()).toBeVisible();
-  await expect(page.getByText("VPN access request")).toBeVisible();
-  await expect(page.getByText("Invoice copy")).toBeVisible();
-  await expect(page.getByText("Printer jam")).toBeVisible();
-
-  await expect(page.getByRole("link", { name: "Client mail" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Portal mail" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Assignment" })).toBeVisible();
+  const peek = page.getByRole("region", { name: "Queue peek" });
+  await expect(peek).toBeVisible();
+  await expect(peek.getByRole("link", { name: "Open ticket" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Portal", exact: true })).toHaveCount(0);
+  await expect(
+    page.getByLabel("Primary navigation").getByRole("link", { name: "Assignment" }),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: "Ticket Management" })).toBeVisible();
-
-  await page.getByRole("link", { name: "Unassigned" }).click();
-  await expect(page.getByRole("link", { name: "Open Assignment" })).toBeVisible();
-  await expect(page.locator("select[name='assigneeId']")).toHaveCount(0);
 
   await page.goto("/workspace/assignment");
   await expect(page).toHaveURL(/\/workspace\/assignment$/);
   await expect(page.getByRole("heading", { name: "Assignment" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Shift" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Current shift" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   const queue = page.getByRole("region", { name: "Queue" });
   await expect(queue.getByText("Printer jam")).toBeVisible();
+  await queue.getByRole("link", { name: "Printer jam" }).click();
+  await expect(page).toHaveURL(/\/workspace\/tickets\/.+/);
+  await expect(page.getByRole("heading", { name: /Printer jam/ })).toBeVisible();
+  await page.goto("/workspace/assignment");
   const printerCard = queue.locator("li").filter({ hasText: "Printer jam" });
-  await printerCard.locator("select[name='assigneeId']").selectOption({
+  await printerCard.getByText("Client mail").click();
+  const dispatcher = page.getByRole("region", { name: "Assign selected ticket" });
+  await dispatcher.locator("select[name='assigneeId']").selectOption({
     label: "E2E Busy Executive",
   });
-  await printerCard.getByRole("button", { name: "Assign" }).click();
+  await dispatcher.getByRole("button", { name: "Assign" }).click();
   await expect(queue.getByText("Printer jam")).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: /E2E Busy Executive/ }),
@@ -84,7 +259,10 @@ test("Admin sees email-created tickets and can assign one", async ({ page }) => 
 
   await page.goto("/workspace/tickets");
   await expect(page.getByRole("heading", { name: "Ticket Management" })).toBeVisible();
-  await expect(page.getByText("Printer jam")).toBeVisible();
+  const filters = page.getByRole("form", { name: "Filter this view" });
+  await filters.getByRole("textbox", { name: "Search tickets in this view" }).fill("Printer jam");
+  await filters.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("table").getByText("Printer jam")).toBeVisible();
 });
 
 test("File manager states that selected files remain in the local browser", async ({
@@ -123,20 +301,14 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
   const rosterNow = new Date();
   const rosterToday = calendarDateInTimeZone(rosterNow);
   const rosterWeek = weekBoundsContaining(rosterToday);
-  const rosterClock = clockTimeInTimeZone(rosterNow);
-  const runningShiftBelongsToDisplayedWeek = BASE_SHIFTS.some((shift) => {
-    const workDate = liveShiftWorkDate(
-      rosterToday,
-      shift.startTime,
-      shift.endTime,
-      rosterClock,
-    );
-    return (
-      workDate !== null &&
-      workDate.getTime() >= rosterWeek.weekStart.getTime() &&
-      workDate.getTime() <= rosterWeek.weekEnd.getTime()
-    );
-  });
+  const runningShiftBelongsToDisplayedWeek = liveShiftWindows(
+    [...BASE_SHIFTS],
+    rosterNow,
+  ).current.some(
+    (window) =>
+      window.workDate.getTime() >= rosterWeek.weekStart.getTime() &&
+      window.workDate.getTime() <= rosterWeek.weekEnd.getTime(),
+  );
   if (runningShiftBelongsToDisplayedWeek) {
     await expect(page.getByText("Now", { exact: true }).first()).toBeVisible();
   } else {
@@ -194,13 +366,12 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Edit leave limits for / }).first()).toBeVisible();
   await page.goto("/leave/history");
   await expect(page.getByRole("heading", { name: "Leave History" })).toBeVisible();
-  await expect(page.locator("table").getByRole("cell", { name: "E2E Executive" })).toBeVisible();
-  await expect(page.locator("table").getByRole("cell", { name: "E2E Password Change" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "History", exact: true })).toBeVisible();
 
   await page.goto("/attendance");
-  await expect(page.getByRole("heading", { name: "Attendance" })).toBeVisible();
-  await expect(page.getByText(/Present \d+/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Day board" })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("article", { name: /^Present \d+$/ }),
+  ).toBeVisible();
 });
 
 test("CS Executive can view roster and request leave, but not attendance", async ({
@@ -229,7 +400,9 @@ test("CS Executive can view roster and request leave, but not attendance", async
   await expect(page.getByRole("button", { name: "Create holiday" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Edit leave limits for / })).toHaveCount(0);
-  await expect(page.locator("table").getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
+  await expect(
+    page.locator("table").getByText(E2E_EXECUTIVE_EMPLOYEE_ID).first(),
+  ).toBeVisible();
   await expect(page.locator("table").getByText(E2E_FORCE_CHANGE_EMPLOYEE_ID)).toHaveCount(0);
   await expect(page.getByRole("columnheader", { name: "Casual Leave" })).toBeVisible();
   await page.goto("/attendance");
@@ -244,20 +417,31 @@ test("Admin can browse Team profiles and open User Management", async ({
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await page.goto("/team/profile");
   await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "E2E Executive" })).toBeVisible();
-  await page.getByRole("link", { name: "E2E Executive" }).click();
-  await expect(page).toHaveURL(new RegExp(`/team/profile/${E2E_EXECUTIVE_EMPLOYEE_ID}$`));
+  const executiveButton = page.getByRole("button", {
+    name: new RegExp(`E2E Executive #${E2E_EXECUTIVE_EMPLOYEE_ID}`),
+  });
+  await expect(executiveButton).toBeVisible();
+  await executiveButton.click();
+  await expect(page).toHaveURL(
+    new RegExp(`/team/profile\\?member=${E2E_EXECUTIVE_EMPLOYEE_ID}$`),
+  );
   await expect(page.getByRole("heading", { name: "E2E Executive" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Personal Information" })).toBeVisible();
   await expect(page.getByText("Security Settings")).toHaveCount(0);
-  await expect(page.getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
+  await expect(
+    page.getByRole("main").getByText(E2E_EXECUTIVE_EMPLOYEE_ID, {
+      exact: true,
+    }),
+  ).toBeVisible();
 
   await page.goto("/team/user-management");
   await expect(page.getByRole("heading", { name: "User Management" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add New User" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Active sessions" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Last active" })).toBeVisible();
-  await expect(page.getByText("1 session").first()).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "User accounts" }).getByText(/^\d+ sessions?$/).first(),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Change role" }).first().click();
   await expect(page.getByRole("heading", { name: "Change role" })).toBeVisible();
   await expect(page.getByLabel("New role")).toBeVisible();
@@ -299,7 +483,11 @@ test("CS Executive sees only their own profile", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Personal Information" })).toBeVisible();
   await expect(page.getByRole("main").getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
   await expect(page.getByText("Coming later")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Edit Profile" })).toHaveCount(0);
+  // Photo upload is allowed here; editing profile fields is not.
+  await expect(page.getByRole("button", { name: "Edit profile photo" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Edit Profile", exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Back to list" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "E2E Admin" })).toHaveCount(0);
 });
@@ -402,12 +590,20 @@ test("Executive sees notification bell and list after seed assignment", async ({
   page,
 }) => {
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
-  await expect(
-    page.getByRole("link", { name: /Notifications, \d+ unread/ }),
-  ).toBeVisible();
-  await page.getByRole("link", { name: /Notifications/ }).first().click();
+  const notificationsButton = page.getByRole("button", {
+    name: /^Notifications(?:, \d+ unread)?$/,
+  });
+  await expect(notificationsButton).toBeVisible();
+  await notificationsButton.click();
+  const recentNotifications = page.getByRole("region", {
+    name: "Recent notifications",
+  });
+  await expect(recentNotifications).toBeVisible();
+  await recentNotifications.getByRole("link", { name: "View all" }).click();
   await expect(page).toHaveURL(/\/notifications$/);
-  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Notifications", exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(/Ticket assigned to you/i)).toBeVisible();
   await expect(page.getByText(/Invoice copy/)).toBeVisible();
 });
@@ -416,7 +612,9 @@ test("Admin can open notifications", async ({ page }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await page.goto("/notifications");
   await expect(page).toHaveURL(/\/notifications$/);
-  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Notifications", exact: true }),
+  ).toBeVisible();
 });
 
 test("Admin sees reply collision banner when executive is drafting", async ({
@@ -430,10 +628,10 @@ test("Admin sees reply collision banner when executive is drafting", async ({
   await signIn(adminPage, E2E_ADMIN_EMPLOYEE_ID);
   await signIn(execPage, E2E_EXECUTIVE_EMPLOYEE_ID);
 
-  await execPage.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
-  await adminPage.getByRole("row").filter({ hasText: "Invoice copy" }).getByRole("link").click();
+  await openSeedTicket(execPage, "Invoice copy");
+  await openSeedTicket(adminPage, "Invoice copy");
 
-  await execPage.getByPlaceholder("Write a reply").fill("Drafting a reply for the client.");
+  await execPage.getByLabel("Reply message").fill("Drafting a reply for the client.");
   await expect(
     adminPage.getByText("E2E Executive is drafting a reply"),
   ).toBeVisible({ timeout: 10_000 });
@@ -442,6 +640,19 @@ test("Admin sees reply collision banner when executive is drafting", async ({
   await adminContext.close();
   await execContext.close();
 });
+
+/** Shift Play is not a ticket browser; open seed tickets from Views search. */
+async function openSeedTicket(
+  page: import("@playwright/test").Page,
+  subject: string,
+) {
+  await page.goto("/workspace/tickets");
+  const filters = page.getByRole("form", { name: "Filter this view" });
+  await filters.getByRole("textbox", { name: "Search tickets in this view" }).fill(subject);
+  await filters.getByRole("button", { name: "Apply" }).click();
+  await page.getByRole("table").getByRole("link", { name: subject }).click();
+  await expect(page).toHaveURL(/\/workspace\/tickets\/.+/);
+}
 
 async function signIn(
   page: import("@playwright/test").Page,

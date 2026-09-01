@@ -4,7 +4,7 @@ Date: 2026-08-21
 Last updated: 2026-09-01  
 Status: Shipped
 
-Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-17-attendance-clock-design.md](./2026-08-17-attendance-clock-design.md), [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md), [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md), [2026-08-31-assignment-workspace-chrome-design.md](./2026-08-31-assignment-workspace-chrome-design.md), [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (Support Desk page contract; not yet implemented). Product language: [CONTEXT.md](../../../CONTEXT.md).
+Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-17-attendance-clock-design.md](./2026-08-17-attendance-clock-design.md), [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md), [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md), [2026-08-31-assignment-workspace-chrome-design.md](./2026-08-31-assignment-workspace-chrome-design.md), [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (Support Desk page contract; implemented). Product language: [CONTEXT.md](../../../CONTEXT.md).
 
 Ticket Management Views data, query, and roles are specified in [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md). Layout is specified in [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md). Where those disagree with this file, they win for `/workspace/tickets`.
 
@@ -36,7 +36,7 @@ Executive Workspace: Support Desk, Ticket Management, Upload/Download, Clients.
 
 | Path | Who | Screen |
 |------|-----|--------|
-| `/workspace/support-desk` | both | Running UI: grouped dashboard ([2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md)). Page contract: [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (approved, not yet implemented). Unassigned is a queue peek; assign-other stays on Assignment. |
+| `/workspace/support-desk` | both | Shift Play ([2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md)). Unassigned is a Claim-first queue peek; assign-other stays on Assignment. |
 | `/workspace/assignment` | ADMIN | Kanban dispatcher |
 | `/workspace/tickets` | both | Views workspace (see [ticket-views spec](./2026-08-29-ticket-views-design.md); chrome in [ticket-views workspace chrome](./2026-08-31-ticket-views-workspace-chrome-design.md)). Row click opens `/workspace/tickets/[ticketId]` when `canOpen` |
 | `/workspace/tickets/[ticketId]` | both | Unchanged detail (reply, notes, triage) |

@@ -2,9 +2,9 @@
 
 Date: 2026-09-01  
 Last updated: 2026-09-01  
-Status: Approved, not yet implemented
+Status: Implemented
 
-This file is **authoritative for `/workspace/support-desk`**. Where it disagrees with [2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md), this file wins. The 08-26 spec remains shipped-history for the current grouped dashboard until this page is rebuilt.
+This file is **authoritative for `/workspace/support-desk`**. Where it disagrees with [2026-08-26-zendesk-desk-dashboard-design.md](./2026-08-26-zendesk-desk-dashboard-design.md), this file wins. The 08-26 spec is shipped-history for the retired grouped dashboard.
 
 Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md) (ingest, mailboxes, ticket identity), [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md) (Views), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md) (assign-other), [2026-08-23-shift-ticket-handover-design.md](./2026-08-23-shift-ticket-handover-design.md) and [2026-08-31-handover-workspace-chrome-design.md](./2026-08-31-handover-workspace-chrome-design.md) (handover), [2026-08-31-zendesk-ticket-workspace-design.md](./2026-08-31-zendesk-ticket-workspace-design.md) (ticket chrome; no Skip / Next ticket on detail), [2026-08-23-cs-ops-sop-content.md](./2026-08-23-cs-ops-sop-content.md) (SOP-CS-01..04), [2026-08-23-human-only-client-email-policy.md](./2026-08-23-human-only-client-email-policy.md). Industry evidence: [docs/research/2026-09-01-support-desk-shift-play.md](../../research/2026-09-01-support-desk-shift-play.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
 

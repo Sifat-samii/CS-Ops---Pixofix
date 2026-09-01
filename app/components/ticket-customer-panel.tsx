@@ -83,13 +83,14 @@ export function TicketCustomerPanel({
     getDrawerSnapshot,
     ticketRailPanelOpenServerSnapshot,
   );
-  const [activeApp, setActiveApp] = useState<TicketContextRailAppId>("client");
+  const [activeApp, setActiveApp] = useState<TicketContextRailAppId>(() =>
+    nba && isNextBestActionKind(nba) ? "ai" : "client",
+  );
 
   useEffect(() => {
     if (!nba || !isNextBestActionKind(nba)) {
       return;
     }
-    setActiveApp("ai");
     setTicketRailPanelOpen(TICKET_CONTEXT_DRAWER_KEY, true);
   }, [nba]);
 
