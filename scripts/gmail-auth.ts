@@ -111,6 +111,7 @@ async function mailboxGoogleUserId(
 
 async function main() {
   const purpose = parseGmailAuthPurpose(process.argv);
+  const revealRefreshToken = process.argv.includes("--show-refresh-token");
   const env = readGmailEnv();
   if (!env.clientId || !env.clientSecret) {
     throw new Error(
@@ -135,12 +136,19 @@ async function main() {
       : env.clientMailRefreshToken;
 
   if (!refreshToken) {
+    if (!revealRefreshToken) {
+      throw new Error(
+        `No ${tokenKey} is configured. Re-run with --show-refresh-token in a private terminal for the one-time OAuth setup.`,
+      );
+    }
     refreshToken = await obtainRefreshToken(
       env.clientId,
       env.clientSecret,
       address,
     );
-    console.info(`Add this to .env (do not commit it):\n${tokenKey}=${refreshToken}\n`);
+    console.info(
+      `Add this to .env (do not commit it or copy terminal logs):\n${tokenKey}=${refreshToken}\n`,
+    );
   }
 
   const credentials: GmailOAuthCredentials = {

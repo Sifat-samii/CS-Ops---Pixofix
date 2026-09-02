@@ -1,17 +1,6 @@
 import type { PrismaClient } from "../../../generated/prisma/client";
 import { mailboxPurpose } from "../../tickets/domain/mailbox-purpose";
-
-const TICKET_CATEGORIES = [
-  "NEW_ORDER",
-  "REVISION",
-  "APPROVAL",
-  "FEEDBACK",
-  "COMMUNICATION",
-  "SYSTEM_NOTIFICATION",
-  "OOO_BOUNCE",
-] as const;
-
-type TicketCategory = (typeof TICKET_CATEGORIES)[number];
+import { TICKET_CATEGORIES, type TicketCategory } from "../../tickets/domain/category";
 
 export type SupportMetrics = {
   openCount: number;
@@ -38,11 +27,10 @@ export async function getSupportMetrics(
     throw new Error("Analytics start must be before the end date.");
   }
 
-  const [tickets, resolvedCount, breachCount] = await Promise.all([
+  const [tickets, resolvedCount, breachCount, openCount] = await Promise.all([
     prisma.ticket.findMany({
       where: { createdAt: { gte: range.from, lte: range.to } },
       select: {
-        status: true,
         actionable: true,
         category: true,
         createdAt: true,
@@ -66,6 +54,9 @@ export async function getSupportMetrics(
     prisma.slaEvent.count({
       where: { createdAt: { gte: range.from, lte: range.to } },
     }),
+    prisma.ticket.count({
+      where: { status: { notIn: ["RESOLVED", "CLOSED"] } },
+    }),
   ]);
 
   const byCategory = Object.fromEntries(
@@ -84,16 +75,12 @@ export async function getSupportMetrics(
     }
   >();
 
-  let openCount = 0;
   let actionableCount = 0;
   let noiseCount = 0;
   let complianceEligible = 0;
   let complianceMet = 0;
 
   for (const ticket of tickets) {
-    if (ticket.status !== "RESOLVED" && ticket.status !== "CLOSED") {
-      openCount += 1;
-    }
     if (ticket.actionable) {
       actionableCount += 1;
       if (

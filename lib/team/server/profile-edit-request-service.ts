@@ -46,14 +46,6 @@ import {
    });
  }
 
- export async function getOwnProfileEditRequest(db: PrismaClient, userId: string) {
-   return db.profileEditRequest.findFirst({
-     where: { userId, status: { in: ["PENDING", "APPROVED"] } },
-     orderBy: { createdAt: "desc" },
-     select: { id: true, status: true },
-   });
- }
-
  export async function listPendingProfileEditRequests(db: PrismaClient): Promise<ProfileEditRequestRecord[]> {
    const requests = await db.profileEditRequest.findMany({
      where: { status: "PENDING" },
@@ -89,7 +81,7 @@ import {
        const existing = await transaction.user.findFirst({ where: { email, NOT: { id: input.userId } }, select: { id: true } });
        if (existing) throw new Error("That email is already in use.");
      }
-     const user = await transaction.user.update({ where: { id: input.userId }, data: { name, email, phone, location, birthDate, nationalId, emergencyContact, gender, department: "Customer Support" } });
+     const user = await transaction.user.update({ where: { id: input.userId }, data: { name, email, phone, location, birthDate, nationalId, emergencyContact, gender } });
      await transaction.profileEditRequest.update({ where: { id: request.id }, data: { status: "REJECTED" } });
      await transaction.auditLog.create({ data: { actorId: input.userId, targetId: input.userId, action: "OWN_PROFILE_UPDATED", details: { requestId: request.id } } });
      return user;

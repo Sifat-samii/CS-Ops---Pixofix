@@ -7,6 +7,7 @@ const ALIASES: Record<string, TicketCategory> = {
   revision: "REVISION",
   "delivery issue": "NEW_ORDER",
   "new order / delivery": "NEW_ORDER",
+  "new order": "NEW_ORDER",
   "new project inquiry": "NEW_ORDER",
   new_order: "NEW_ORDER",
   "pricing and invoice": "COMMUNICATION",
@@ -16,6 +17,7 @@ const ALIASES: Record<string, TicketCategory> = {
   approval: "APPROVAL",
   feedback: "FEEDBACK",
   communication: "COMMUNICATION",
+  "internal communication": "INTERNAL_COMMUNICATION",
 };
 
 export function mapAiCategoryToTicketCategory(

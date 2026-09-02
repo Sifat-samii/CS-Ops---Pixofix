@@ -55,6 +55,16 @@ describe("ticket SOP matcher", () => {
     expect(revision.map(({ code }) => code)).toEqual(["SOP-CS-02", "GENERAL"]);
     expect(due.map(({ code }) => code)).toEqual(["SOP-CS-02", "GENERAL"]);
   });
+
+  it("does not match SOP-CS-02 for a due date on a non-delivery category", async () => {
+    const matched = await matchProcedures(reader, {
+      category: "COMMUNICATION",
+      needsFirstResponse: false,
+      hasFiles: false,
+      hasClientDue: true,
+    });
+    expect(matched.map(({ code }) => code)).toEqual(["GENERAL"]);
+  });
 });
 
 function procedure(

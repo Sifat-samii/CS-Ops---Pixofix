@@ -132,7 +132,11 @@ describe("Support Desk dashboard", () => {
     );
     await takeTicket(prisma, { ticketId: ticket.id, actor: executive });
 
-    await releaseTicket(prisma, { ticketId: ticket.id, actor: executive });
+    await releaseTicket(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      reason: "Needs a specialist on the next shift.",
+    });
 
     await expect(
       prisma.ticketAssignment.findUnique({ where: { ticketId: ticket.id } }),
@@ -291,8 +295,9 @@ describe("Support Desk dashboard", () => {
     expect(dashboard.summary.slaBreached).toBe(1);
   });
 
-  it("keeps order-desk tickets out of loadDeskPlay", async () => {
+  it("includes order-desk tickets in loadDeskPlay Claim", async () => {
     const mailbox = await createMailbox(prisma);
+    const portalMailbox = await createMailbox(prisma, "orderdata@pixofix.test");
     const admin = await createUser(prisma, "ADMIN", "2061");
     const client = await ingestInboundEmail(
       prisma,
@@ -300,17 +305,20 @@ describe("Support Desk dashboard", () => {
     );
     const order = await ingestInboundEmail(
       prisma,
-      inbound(mailbox.id, "play-order", "m-17"),
+      inbound(portalMailbox.id, "play-order", "m-17"),
     );
-    await prisma.ticket.update({
-      where: { id: order.ticket.id },
-      data: { workstream: "ORDER_DESK" },
-    });
 
     const play = await loadDeskPlay(prisma, admin, { now });
 
-    expect(play.claimItems.map((row) => row.id)).toEqual([client.ticket.id]);
-    expect(play.claimTotal).toBe(1);
+    expect(play.claimItems.map((row) => row.id).sort()).toEqual(
+      [client.ticket.id, order.ticket.id].sort(),
+    );
+    expect(play.claimTotal).toBe(2);
+    expect(play.claimClientTotal).toBe(1);
+    expect(play.claimPortalTotal).toBe(1);
+    expect(
+      play.claimItems.find((row) => row.id === order.ticket.id)?.mailboxAddress,
+    ).toBe("orderdata@pixofix.test");
     expect(play.floor).not.toBeNull();
   });
 
@@ -341,13 +349,78 @@ describe("Support Desk dashboard", () => {
     expect(play.claimTotal).toBe(1);
     expect(play.floor).toBeNull();
   });
+
+  it("surfaces today's executive releases on the Admin floor", async () => {
+    const mailbox = await createMailbox(prisma);
+    const admin = await createUser(prisma, "ADMIN", "2061");
+    const executive = await createUser(prisma, "CS_EXECUTIVE", "1510");
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "play-release", "m-21"),
+    );
+    await takeTicket(prisma, { ticketId: ticket.id, actor: executive });
+    await releaseTicket(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      reason: "Needs a specialist on the next shift.",
+    });
+
+    const play = await loadDeskPlay(prisma, admin, { now });
+
+    expect(play.floor?.recentReleases).toEqual([
+      expect.objectContaining({
+        ticketId: ticket.id,
+        ticketNumber: ticket.number,
+        reason: "Needs a specialist on the next shift.",
+        releasedByName: executive.name,
+      }),
+    ]);
+  });
+
+  it("lists every active CS executive on the Admin floor, including Offline", async () => {
+    const admin = await createUser(prisma, "ADMIN", "2061");
+    const executive = await createUser(prisma, "CS_EXECUTIVE", "1510");
+    const disabled = await createUser(prisma, "CS_EXECUTIVE", "1512", "DISABLED");
+    const pending = await createUser(
+      prisma,
+      "CS_EXECUTIVE",
+      "1513",
+      "PENDING_ACTIVATION",
+    );
+
+    const play = await loadDeskPlay(prisma, admin, { now });
+
+    expect(play.floor?.people).toEqual([
+      expect.objectContaining({
+        userId: executive.id,
+        name: executive.name,
+        liveCount: 0,
+        presence: "OFFLINE",
+      }),
+    ]);
+    expect(play.floor?.people.map((person) => person.userId)).not.toContain(
+      admin.id,
+    );
+    expect(play.floor?.people.map((person) => person.userId)).not.toContain(
+      disabled.id,
+    );
+    expect(play.floor?.people.map((person) => person.userId)).not.toContain(
+      pending.id,
+    );
+    expect(play.floor?.presence).toEqual([
+      { state: "OFFLINE", label: "Offline", count: 1 },
+    ]);
+  });
 });
 
-async function createMailbox(prisma: PrismaClient) {
+async function createMailbox(
+  prisma: PrismaClient,
+  address = "support@pixofix.test",
+) {
   return prisma.emailMailbox.create({
     data: {
-      address: "support@pixofix.test",
-      googleUserId: "google-support",
+      address,
+      googleUserId: `google-${address}`,
     },
   });
 }
@@ -356,6 +429,7 @@ async function createUser(
   prisma: PrismaClient,
   role: "ADMIN" | "CS_EXECUTIVE",
   employeeId: string,
+  accountStatus: "ACTIVE" | "DISABLED" | "PENDING_ACTIVATION" = "ACTIVE",
 ) {
   return prisma.user.create({
     data: {
@@ -363,7 +437,7 @@ async function createUser(
       name: `User ${employeeId}`,
       designation: role === "ADMIN" ? "Administrator" : "CS Executive",
       role,
-      accountStatus: "ACTIVE",
+      accountStatus,
     },
   });
 }

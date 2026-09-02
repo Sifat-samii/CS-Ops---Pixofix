@@ -21,3 +21,12 @@ export function isReplyBlockedByPresence(
 ): boolean {
   return rows.some((row) => row.state === "REPLYING");
 }
+
+export function ticketPresenceView(
+  rows: ReadonlyArray<{ name: string; state: PresenceState }>,
+): { lines: string[]; replyBlocked: boolean } {
+  return {
+    lines: rows.map((row) => formatPresenceLine(row)),
+    replyBlocked: isReplyBlockedByPresence(rows),
+  };
+}

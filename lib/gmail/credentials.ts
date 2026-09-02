@@ -22,6 +22,10 @@ export type GmailEnv = {
 
 const DEFAULT_CLIENT_MAIL = "support@pixofix.com";
 const DEFAULT_PORTAL_MAIL = "orderdatadesh@gmail.com";
+const PORTAL_MAIL_ALIASES = new Set([
+  DEFAULT_PORTAL_MAIL,
+  "cs.datadesh@gmail.com",
+]);
 
 export const GMAIL_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
@@ -59,10 +63,13 @@ export function gmailCredentialsForAddress(
 
   const normalized = address.trim().toLowerCase();
   let refreshToken = "";
-  if (normalized === config.portalMailAddress.toLowerCase()) {
-    refreshToken = config.portalMailRefreshToken;
-  } else if (normalized === config.clientMailAddress.toLowerCase()) {
+  if (normalized === config.clientMailAddress.toLowerCase()) {
     refreshToken = config.clientMailRefreshToken;
+  } else if (
+    normalized === config.portalMailAddress.toLowerCase() ||
+    PORTAL_MAIL_ALIASES.has(normalized)
+  ) {
+    refreshToken = config.portalMailRefreshToken;
   }
 
   if (!refreshToken) {

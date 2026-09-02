@@ -5,6 +5,8 @@ import { notifyUser } from "../../notifications/server/notification-service";
 export const FIRST_RESPONSE_BREACH = "FIRST_RESPONSE_BREACH";
 export const RESOLUTION_BREACH = "RESOLUTION_BREACH";
 
+export const SLA_BREACH_BATCH = 200;
+
 export async function processSlaBreaches(
   prisma: PrismaClient,
   now: Date = new Date(),
@@ -34,6 +36,8 @@ export async function processSlaBreaches(
       resolvedAt: true,
       assignment: { select: { assigneeId: true } },
     },
+    orderBy: { firstResponseDueAt: "asc" },
+    take: SLA_BREACH_BATCH,
   });
 
   if (candidates.length === 0) {

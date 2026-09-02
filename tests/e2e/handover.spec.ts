@@ -25,8 +25,9 @@ test("handover blocks sign-off until the incoming executive accepts", async ({
   await expect(outgoing.getByRole("heading", { name: "Cannot sign off" })).toBeVisible();
   await outgoing.getByRole("link", { name: "Open handover" }).click();
 
-  await expect(outgoing.getByRole("heading", { name: "Ticket handover" })).toBeVisible();
+  await expect(outgoing.getByRole("heading", { name: "Handover" }).first()).toBeVisible();
   await expect(outgoing.getByText("Handover acceptance test")).toBeVisible();
+  await outgoing.locator("select[name='toUserId']").selectOption("e2e-handover-incoming");
   await outgoing.getByLabel("Still needs action").fill("Confirm the customer request and reply.");
   await outgoing.getByRole("button", { name: "Send for acknowledgment" }).click();
   await expect(outgoing.getByText(/Handover sent/)).toBeVisible();
@@ -34,7 +35,6 @@ test("handover blocks sign-off until the incoming executive accepts", async ({
 
   await signIn(incoming, E2E_HANDOVER_INCOMING_EMPLOYEE_ID);
   await incoming.goto("/workspace/handover");
-  await incoming.getByRole("button", { name: /Incoming \(1\)/ }).click();
   await expect(incoming.getByText("Handover acceptance test").first()).toBeVisible();
   await incoming.getByRole("button", { name: "Accept handover" }).click();
   await expect(incoming.getByText("No handovers are waiting")).toBeVisible();

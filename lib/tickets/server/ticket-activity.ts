@@ -21,29 +21,26 @@ const ACTIVITY_ACTIONS = [
   "TICKET_HANDED_OVER",
 ] as const;
 
-function ticketIdFromDetails(details: unknown, ticketId: string): boolean {
-  if (!details || typeof details !== "object" || Array.isArray(details)) {
-    return false;
-  }
-  return (details as Record<string, unknown>).ticketId === ticketId;
-}
-
 export async function listTicketActivity(
   prisma: PrismaClient,
   ticketId: string,
 ): Promise<TicketActivityItem[]> {
-  const [statusEvents, auditLogs, ticket] = await Promise.all([
+  const [statusEvents, auditLogs, ticket, releases] = await Promise.all([
     prisma.ticketStatusEvent.findMany({
       where: { ticketId },
       orderBy: { createdAt: "asc" },
     }),
     prisma.auditLog.findMany({
-      where: { action: { in: [...ACTIVITY_ACTIONS] } },
+      where: { ticketId, action: { in: [...ACTIVITY_ACTIONS] } },
       orderBy: { timestamp: "asc" },
     }),
     prisma.ticket.findUnique({
       where: { id: ticketId },
       select: { firstRespondedAt: true },
+    }),
+    prisma.ticketRelease.findMany({
+      where: { ticketId },
+      orderBy: { createdAt: "asc" },
     }),
   ]);
 
@@ -60,9 +57,6 @@ export async function listTicketActivity(
   }
 
   for (const log of auditLogs) {
-    if (!ticketIdFromDetails(log.details, ticketId)) {
-      continue;
-    }
     if (log.action === "TICKET_ASSIGNED") {
       const details = log.details as Record<string, unknown>;
       items.push({
@@ -106,6 +100,16 @@ export async function listTicketActivity(
         detail: null,
       });
     }
+  }
+
+  for (const release of releases) {
+    items.push({
+      id: `release:${release.id}`,
+      at: release.createdAt,
+      kind: "ASSIGNMENT",
+      title: "Ticket released",
+      detail: release.reason,
+    });
   }
 
   if (ticket?.firstRespondedAt) {

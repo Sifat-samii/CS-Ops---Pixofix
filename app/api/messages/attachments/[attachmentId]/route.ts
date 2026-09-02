@@ -5,6 +5,7 @@ import { MESSAGES_ERRORS } from "../../../../../lib/messages/domain";
 import { loadMessageAttachment } from "../../../../../lib/messages/server/attachments";
 import { getObjectStore } from "../../../../../lib/storage/factory";
 import { getPrismaClient } from "../../../../../lib/prisma";
+import { isInlineAttachmentPreview } from "../../../../../lib/storage/attachment-policy";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -23,14 +24,17 @@ export async function GET(
       { actor: user, attachmentId },
     );
     const safeName = attachment.fileName.replace(/[^\w.\- ()]/g, "_");
+    const serveAsDownload =
+      download || !isInlineAttachmentPreview(attachment.mimeType);
     return new NextResponse(new Uint8Array(body), {
       headers: {
         ...NO_STORE,
         "Content-Type": attachment.mimeType,
         "Content-Length": String(body.byteLength),
-        "Content-Disposition": download
+        "Content-Disposition": serveAsDownload
           ? `attachment; filename="${safeName}"`
           : `inline; filename="${safeName}"`,
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (error) {
@@ -44,6 +48,9 @@ export async function GET(
     if (message === MESSAGES_ERRORS.DOWNLOAD) {
       return NextResponse.json({ error: message }, { status: 403, headers: NO_STORE });
     }
-    return NextResponse.json({ error: message }, { status: 400, headers: NO_STORE });
+    return NextResponse.json(
+      { error: "The request could not be completed." },
+      { status: 500, headers: NO_STORE },
+    );
   }
 }

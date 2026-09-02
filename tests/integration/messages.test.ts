@@ -1006,14 +1006,14 @@ describe("messages channels, DMs, and activation membership", () => {
     ).resolves.toBe(`/api/messages/attachments/${attachment!.id}`);
   });
 
-  it("accepts non-image file types for download-only attachments", async () => {
+  it("accepts allowlisted non-image file types for download-only attachments", async () => {
     const people = await seedPeople(prisma);
     const store = new MemoryObjectStore();
     const channel = await createChannel(prisma, {
       actor: asActor(people.admin),
       name: "files",
     });
-    const body = Buffer.from("PK\x03\x04");
+    const body = Buffer.from("plain text notes");
     const sent = await sendMessage(
       prisma,
       store,
@@ -1024,9 +1024,8 @@ describe("messages channels, DMs, and activation membership", () => {
         body: "spreadsheet",
         files: [
           {
-            fileName: "report.xlsx",
-            mimeType:
-              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            fileName: "report.txt",
+            mimeType: "text/plain",
             body,
           },
         ],
@@ -1036,7 +1035,7 @@ describe("messages channels, DMs, and activation membership", () => {
       where: { messageId: sent.id },
     });
     expect(attachment).toMatchObject({
-      fileName: "report.xlsx",
+      fileName: "report.txt",
       scanStatus: "CLEAN",
     });
     const loaded = await loadMessageAttachment(prisma, store, {

@@ -7,9 +7,18 @@ import {
 } from "../../lib/gmail/watch";
 
 describe("Gmail watch and history helpers", () => {
-  it("treats HTTP 404 as an invalid history cursor", () => {
+  it("treats HTTP 404 and expired-history 400 as an invalid history cursor", () => {
     expect(isInvalidHistoryError({ code: 404 })).toBe(true);
     expect(isInvalidHistoryError({ response: { status: 404 } })).toBe(true);
+    expect(
+      isInvalidHistoryError({
+        code: 400,
+        message: "Start history id is too old",
+      }),
+    ).toBe(true);
+    expect(isInvalidHistoryError({ code: 400, message: "Bad Request" })).toBe(
+      false,
+    );
     expect(isInvalidHistoryError({ code: 403 })).toBe(false);
     expect(isInvalidHistoryError("nope")).toBe(false);
   });

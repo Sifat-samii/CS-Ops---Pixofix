@@ -8,5 +8,6 @@ export const CLIENT_ERRORS = {
   INVALID_CONTACT_NAME: "Contact name must be 128 characters or fewer.",
   INVALID_CONTACT: "A contact needs a name or an email.",
   DUPLICATE_INTERNAL_NAME: "That internal name is already in use.",
+  DUPLICATE_CONTACT_EMAIL: "That email is already on another client.",
   NOT_FOUND: "This client could not be found.",
 } as const;

@@ -36,4 +36,22 @@ describe("pickOnlineAssignee", () => {
       ])?.userId,
     ).toBe("a");
   });
+
+  it("skips Online executives who already hold 10 assigned work tickets", () => {
+    expect(
+      pickOnlineAssignee([
+        { userId: "full", name: "Ada", openCount: 10, onlineSince: earlier },
+        { userId: "open", name: "Ben", openCount: 9, onlineSince: later },
+      ])?.userId,
+    ).toBe("open");
+  });
+
+  it("returns null when every Online executive is at the auto-assign cap", () => {
+    expect(
+      pickOnlineAssignee([
+        { userId: "a", name: "Ada", openCount: 10, onlineSince: earlier },
+        { userId: "b", name: "Ben", openCount: 11, onlineSince: earlier },
+      ]),
+    ).toBeNull();
+  });
 });

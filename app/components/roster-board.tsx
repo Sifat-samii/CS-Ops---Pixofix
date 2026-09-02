@@ -16,7 +16,6 @@ import {
 } from "react";
 
 import {
-  clockTimeInTimeZone,
   dateKey,
   eachDayOfWeek,
   isWeeklyHolidayDate,
@@ -38,7 +37,7 @@ import { isBaseShiftId, shiftColumnTone } from "../../lib/roster/domain/base-shi
 import { ROSTER_ERRORS } from "../../lib/roster/domain/errors";
 import type { RosterCsvUnmatchedReason } from "../../lib/roster/domain/roster-csv";
 import { readRosterSpreadsheetRowsFromBytes } from "../../lib/roster/domain/roster-spreadsheet";
-import { liveShiftWorkDate } from "../../lib/roster/domain/shift-clock";
+import { liveShiftWindows } from "../../lib/roster/domain/shift-clock";
 import type {
   RosterBoard,
   RosterCsvImportReport,
@@ -194,11 +193,6 @@ export function RosterBoard({
   return (
     <section>
       <PageHeader
-        actions={
-          canEdit ? (
-            <AdminRosterActions selected={selected} view={view} />
-          ) : null
-        }
         kicker="Roster"
         subtitle={
           view === "next"
@@ -224,6 +218,9 @@ export function RosterBoard({
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
               Saving…
             </span>
+          ) : null}
+          {canEdit ? (
+            <AdminRosterActions selected={selected} view={view} />
           ) : null}
         </div>
       </div>
@@ -746,25 +743,12 @@ function PublishedBoard({
     const id = window.setInterval(tick, 30_000);
     return () => window.clearInterval(id);
   }, [showNowBadge]);
-  const clock = showNowBadge ? clockTimeInTimeZone(now) : null;
-  const todayDate = parseDateKey(today);
   const liveWorkDateByShift = new Map<string, string>();
-  if (clock) {
-    for (const shift of shifts) {
-      const liveDate = liveShiftWorkDate(
-        todayDate,
-        shift.startTime,
-        shift.endTime,
-        clock,
-      );
-      if (liveDate) {
-        const liveDateKey = dateKey(liveDate);
-        if (
-          liveDateKey >= week.weekStart &&
-          liveDateKey <= week.weekEnd
-        ) {
-          liveWorkDateByShift.set(shift.id, liveDateKey);
-        }
+  if (showNowBadge) {
+    for (const window of liveShiftWindows(shifts, now).current) {
+      const liveDateKey = dateKey(window.workDate);
+      if (liveDateKey >= week.weekStart && liveDateKey <= week.weekEnd) {
+        liveWorkDateByShift.set(window.shiftId, liveDateKey);
       }
     }
   }

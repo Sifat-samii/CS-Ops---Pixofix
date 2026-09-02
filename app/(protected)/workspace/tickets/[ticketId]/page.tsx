@@ -8,13 +8,10 @@ import { loadTicketDetailWorkspace } from "../../../../../lib/tickets/server/tic
 
 export default async function TicketDetailPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ ticketId: string }>;
-  searchParams: Promise<{ nba?: string }>;
 }) {
   const { ticketId } = await params;
-  const { nba } = await searchParams;
   const user = await requireUser();
   let workspace;
   try {
@@ -29,5 +26,5 @@ export default async function TicketDetailPage({
     }
     throw error;
   }
-  return <TicketDetailView nba={nba} workspace={workspace} />;
+  return <TicketDetailView workspace={workspace} />;
 }

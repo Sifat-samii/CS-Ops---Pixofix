@@ -52,7 +52,7 @@ export function TeamProfileView({
   const names = splitPersonName(member.name);
   const canEditOwn = !canManage && member.role === "CS_EXECUTIVE" && ownEditStatus === "APPROVED";
   return (
-    <section>
+    <section className="flex min-h-0 flex-1 flex-col">
       {embedded ? null : (
         <PageHeader
           actions={
@@ -66,18 +66,18 @@ export function TeamProfileView({
                   </button>
                 )}
               </div>
-            ) : member.role === "CS_EXECUTIVE" ? (
+            ) : ownEditStatus !== undefined && member.role === "CS_EXECUTIVE" ? (
               <ExecutiveEditAccess approved={ownEditStatus === "APPROVED"} pending={ownEditStatus === "PENDING"} onEdit={() => setEditing(true)} />
             ) : undefined
           }
           kicker={canManage ? "Team" : member.role === "ADMIN" ? "Administration" : "My work"}
-          subtitle={canManage ? "Personal information. Missing values can be filled in later." : "Manage your personal details and profile photo."}
+          subtitle={canManage ? "Personal information. Missing values can be filled in later." : "Your employee profile and support performance."}
           title="Profile"
         />
       )}
 
-      <div className="grid items-stretch gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="flex h-full self-stretch flex-col gap-3 [&>div:last-child]:flex-1">
+      <div className="grid min-h-0 flex-1 items-stretch gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="flex h-full min-h-0 self-stretch flex-col gap-3 [&>div:last-child]:flex-1">
           <div className="ui-panel relative p-5 text-center">
             <div className="relative mx-auto mb-3 w-fit">
             <PresenceAvatar pipSize="lg" userId={member.id}>
@@ -120,7 +120,7 @@ export function TeamProfileView({
           ) : null}
         </aside>
 
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-4 [&>div:last-child]:flex-1">
           <div className="ui-panel p-6">
             <div className="mb-5 flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold">Personal Information</h2>

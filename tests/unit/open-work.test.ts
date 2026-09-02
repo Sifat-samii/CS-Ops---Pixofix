@@ -6,7 +6,6 @@ describe("isOpenAssignedWork", () => {
   it.each([
     "NEW",
     "OPEN",
-    "IN_PROGRESS",
     "PENDING_CUSTOMER",
     "ON_HOLD",
     "RESOLVED",

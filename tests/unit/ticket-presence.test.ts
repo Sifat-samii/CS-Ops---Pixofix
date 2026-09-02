@@ -4,7 +4,7 @@ import {
   PRESENCE_TTL_MS,
   formatPresenceLine,
   isFreshPresence,
-  isReplyBlockedByPresence,
+  ticketPresenceView,
 } from "../../lib/tickets/domain/presence";
 
 describe("ticket presence freshness", () => {
@@ -30,13 +30,19 @@ describe("ticket presence freshness", () => {
     ).toBe("Ada Khan is drafting a reply");
   });
 
-  it("blocks send when another user is replying", () => {
-    expect(isReplyBlockedByPresence([])).toBe(false);
+  it("blocks send from presence state, not from banner copy", () => {
+    const view = ticketPresenceView([
+      { name: "Ada Khan", state: "VIEWING" },
+      { name: "Ben Cole", state: "REPLYING" },
+    ]);
+    expect(view.lines).toEqual([
+      "Ada Khan is viewing this ticket",
+      "Ben Cole is drafting a reply",
+    ]);
+    expect(view.replyBlocked).toBe(true);
     expect(
-      isReplyBlockedByPresence([{ state: "VIEWING" }]),
+      ticketPresenceView([{ name: "Ada Khan", state: "VIEWING" }])
+        .replyBlocked,
     ).toBe(false);
-    expect(
-      isReplyBlockedByPresence([{ state: "REPLYING" }]),
-    ).toBe(true);
   });
 });

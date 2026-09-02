@@ -54,7 +54,12 @@ export class BullMQJobQueue<T extends Record<string, unknown>> {
     );
     worker.on("failed", (_job, error) => {
       process.stderr.write(
-        `bullmq_job_failed queue=${this.name} error=${error.message}\n`,
+        `bullmq_job_failed queue=${this.name} error=${error.name}\n`,
+      );
+    });
+    worker.on("error", (error) => {
+      process.stderr.write(
+        `bullmq_worker_error queue=${this.name} error=${error.name}\n`,
       );
     });
     workers.set(this.name, worker);

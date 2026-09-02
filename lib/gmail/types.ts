@@ -9,6 +9,7 @@ export type GmailMessage = {
   subject: string;
   from: { name?: string; email: string };
   to: string[];
+  cc: string[];
   textBody: string;
   htmlBody?: string;
   inReplyTo?: string;
@@ -27,21 +28,30 @@ export type SentReply = {
   threadId: string;
 };
 
+export type GmailOutboundAttachment = {
+  filename: string;
+  mimeType: string;
+  data: Buffer;
+};
+
 export interface GmailAdapter {
   listHistory(startHistoryId: string): Promise<{
     records: GmailHistoryRecord[];
     latestHistoryId: string;
     requiresFullSync: boolean;
   }>;
+  listMessagesSince(since: Date): Promise<GmailHistoryRecord[]>;
   getMessage(messageId: string): Promise<GmailMessage>;
   sendReply(input: {
     threadId: string;
     subject: string;
     to: string[];
+    cc?: string[];
     textBody: string;
     htmlBody?: string;
     inReplyTo?: string;
     references?: string;
+    attachments?: GmailOutboundAttachment[];
   }): Promise<SentReply>;
   renewWatch(): Promise<{ historyId: string; expiration: Date }>;
 }

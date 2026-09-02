@@ -52,11 +52,13 @@ export const config = {
     "/analytics",
     "/clients",
     "/clients/:path*",
+    "/notice",
     "/payroll",
     "/notifications",
     "/admin",
     "/admin/:path*",
     "/profile",
     "/sop",
+    "/sop/:path*",
   ],
 };

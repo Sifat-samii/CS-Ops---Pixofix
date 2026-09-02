@@ -31,10 +31,8 @@ import { TicketThread } from "./ticket-thread";
 import { TicketWorkspaceShell } from "./ticket-workspace-shell";
 
 export function TicketDetailView({
-  nba,
   workspace,
 }: {
-  nba?: string;
   workspace: TicketDetailWorkspace;
 }) {
   const {
@@ -129,6 +127,11 @@ export function TicketDetailView({
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              {!ticket.actionable ? (
+                <span className="inline-flex shrink-0 items-center rounded-full border border-muted/60 bg-hover-fill px-2 py-px text-[10px] font-semibold uppercase tracking-wide text-muted">
+                  Noise
+                </span>
+              ) : null}
               <TicketChromeBadge className={statusBadgeTone(ticket.status)}>
                 {statusLabel(ticket.status)}
               </TicketChromeBadge>
@@ -206,7 +209,6 @@ export function TicketDetailView({
           currentTicketId={ticket.id}
           history={history}
           knowledge={<TicketGuidancePanel items={guidance} />}
-          nba={nba}
           ticket={{
             customerEmail: ticket.customerEmail,
             customerName: ticket.customerName,

@@ -2,27 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import type { PrismaClient } from "../../generated/prisma/client";
 import {
-  ALLOWED_ATTACHMENT_MIME_TYPES,
-  MAX_ATTACHMENT_BYTES,
   type AntivirusScanner,
   type ObjectStore,
 } from "../storage/types";
+import { validateAttachmentMeta } from "../storage/attachment-policy";
 
-export function validateAttachmentMeta(input: {
-  mimeType: string;
-  sizeBytes: number;
-}) {
-  if (input.sizeBytes <= 0 || input.sizeBytes > MAX_ATTACHMENT_BYTES) {
-    throw new Error("Attachment exceeds the allowed size");
-  }
-  if (
-    !ALLOWED_ATTACHMENT_MIME_TYPES.includes(
-      input.mimeType as (typeof ALLOWED_ATTACHMENT_MIME_TYPES)[number],
-    )
-  ) {
-    throw new Error("Attachment type is not allowed");
-  }
-}
+export { validateAttachmentMeta } from "../storage/attachment-policy";
 
 export async function ingestAttachment(
   prisma: PrismaClient,
@@ -79,16 +64,27 @@ export async function signedDownloadUrl(
 ) {
   const attachment = await prisma.attachment.findUniqueOrThrow({
     where: { id: input.attachmentId },
-    include: { ticket: { include: { assignment: true } } },
+    include: {
+      ticket: {
+        include: {
+          assignment: true,
+          followers: { select: { userId: true } },
+        },
+      },
+    },
   });
   if (attachment.scanStatus !== "CLEAN") {
     throw new Error("Attachment is not available for download");
   }
-  if (
-    input.role === "CS_EXECUTIVE" &&
-    attachment.ticket.assignment?.assigneeId !== input.requesterId
-  ) {
-    throw new Error("Attachment is not available for download");
+  if (input.role === "CS_EXECUTIVE") {
+    const isAssignee =
+      attachment.ticket.assignment?.assigneeId === input.requesterId;
+    const isFollower = attachment.ticket.followers.some(
+      (follower) => follower.userId === input.requesterId,
+    );
+    if (!isAssignee && !isFollower) {
+      throw new Error("Attachment is not available for download");
+    }
   }
   return store.signedUrl({
     bucket: "private",

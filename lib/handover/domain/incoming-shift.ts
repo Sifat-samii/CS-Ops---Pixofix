@@ -1,10 +1,8 @@
-import { isShiftRunningAt } from "../../roster/domain/shift-clock";
-
-type ShiftClock = {
-  id: string;
-  startTime: string;
-  endTime: string;
-};
+import {
+  nextShiftIds,
+  previousShiftIds,
+  type ShiftClock,
+} from "../../roster/domain/shift-clock";
 
 export function nextShiftAfter(
   shift: ShiftClock,
@@ -19,19 +17,12 @@ export function incomingShiftId(
   shifts: ShiftClock[],
   nowClockHhMm: string,
 ): string | null {
-  const current = shifts.find((shift) =>
-    isShiftRunningAt(shift.startTime, shift.endTime, nowClockHhMm),
-  );
-  if (!current) return null;
+  return nextShiftIds(shifts, nowClockHhMm)[0] ?? null;
+}
 
-  const boundaryMatch = shifts.find(
-    (shift) => shift.id !== current.id && shift.startTime === current.endTime,
-  );
-  if (boundaryMatch) return boundaryMatch.id;
-
-  const ordered = [...shifts].sort((left, right) =>
-    left.startTime.localeCompare(right.startTime),
-  );
-  const currentIndex = ordered.findIndex((shift) => shift.id === current.id);
-  return ordered[(currentIndex + 1) % ordered.length]?.id ?? null;
+export function previousShiftId(
+  shifts: ShiftClock[],
+  nowClockHhMm: string,
+): string | null {
+  return previousShiftIds(shifts, nowClockHhMm)[0] ?? null;
 }

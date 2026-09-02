@@ -99,7 +99,9 @@ export function OvertimeBoard({ board }: { board: OvertimeBoardData }) {
                   </td>
                   <td className="px-4 py-3">{formatCalendarDay(row.workDate)}</td>
                   <td className="px-4 py-3 tabular-nums">
-                    {formatOvertimeHours(row.extraMinutes)}
+                    {row.extraMinutes > 0
+                      ? formatOvertimeHours(row.extraMinutes)
+                      : "Running"}
                   </td>
                   <td className="px-4 py-3">{SOURCE_LABEL[row.source]}</td>
                   <td className="px-4 py-3">
@@ -394,7 +396,10 @@ function ReviewOvertimeModal({
                 {row.user.employeeId}
               </p>
               <p className="mt-0.5 text-[12px] text-muted">
-                {formatCalendarDay(row.workDate)} · {formatOvertimeHours(row.extraMinutes)}{" "}
+                {formatCalendarDay(row.workDate)} ·{" "}
+                {row.extraMinutes > 0
+                  ? formatOvertimeHours(row.extraMinutes)
+                  : "Running"}{" "}
                 hours
               </p>
               <ReviewActions entryId={row.id} />

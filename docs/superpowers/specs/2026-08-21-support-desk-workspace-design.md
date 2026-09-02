@@ -1,12 +1,12 @@
 # TUUO CS Ops Support Desk Workspace Design
 
 Date: 2026-08-21  
-Last updated: 2026-09-01  
+Last updated: 2026-09-02  
 Status: Approved, largely shipped
 
-The page contract for `/workspace/support-desk` is [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (implemented). The 08-26 grouped dashboard is shipped history. This file remains authoritative for ingest, mailboxes, and ticket identity. Ticket Management Views data is specified in [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md); layout is specified in [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md). Ticket detail layout, Closed-is-final ingest, and follow-up tickets are specified in [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md); that spec wins for `/workspace/tickets/[ticketId]` and for Closed customer-reply behavior.
+The page contract for `/workspace/support-desk` is [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (implemented), except the always-on Claim rail and executive Release reason, which follow [2026-09-01-executive-release-reason-design.md](./2026-09-01-executive-release-reason-design.md), and the Claim Client / Portal switch plus mixed workstreams, which follow [2026-09-02-portal-mail-workspace-design.md](./2026-09-02-portal-mail-workspace-design.md). The 08-26 grouped dashboard is shipped history. This file remains authoritative for ingest, mailboxes, and ticket identity. Ticket Management Views data is specified in [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md); layout is specified in [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md). Ticket detail layout, Closed-is-final ingest, and follow-up tickets are specified in [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md); that spec wins for `/workspace/tickets/[ticketId]` and for Closed customer-reply behavior.
 
-Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-foundation-workspace-design.md), [2026-08-17-clients-module-design.md](./2026-08-17-clients-module-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md), [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (page contract; implemented). Product language: [CONTEXT.md](../../../CONTEXT.md). Inbox evidence: `support@pixofix.com` audit (file-delivery links, Frame.io / monday.com, client due dates, shared-address replies). That audit is domain evidence only; it does not replace this app’s stack.
+Related: [2026-08-17-clients-module-design.md](./2026-08-17-clients-module-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md), [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md) (page contract; implemented), [2026-09-01-executive-release-reason-design.md](./2026-09-01-executive-release-reason-design.md) (Claim rail and executive Release), [2026-09-02-portal-mail-workspace-design.md](./2026-09-02-portal-mail-workspace-design.md) (Claim Client / Portal switch; mixed workstreams). Product language: [CONTEXT.md](../../../CONTEXT.md). Inbox evidence: `support@pixofix.com` audit (file-delivery links, Frame.io / monday.com, client due dates, shared-address replies). That audit is domain evidence only; it does not replace this app’s stack.
 
 ## Implementation status (2026-08-22)
 
@@ -21,7 +21,7 @@ Support Desk is the **only email workspace**. Every Gmail thread on either CS ma
 ## Roles and access
 
 - Both `ADMIN` and `CS_EXECUTIVE` load `/workspace/support-desk` and `/workspace/tickets/[ticketId]` for tickets they may access.
-- `ADMIN` assigns on Assignment (Queue → Busy / On Break only). Manual `assignTicket` / `assignTicketAction` still `requireRole(["ADMIN"])`. Online executives receive queued Work via least-loaded auto-assign (not round-robin). Support Desk Unassigned is a peek; no inline assign.
+- `ADMIN` assigns on Assignment (Queue → Present: Online / Busy / On Break). Manual `assignTicket` / `assignTicketAction` still `requireRole(["ADMIN"])`. Online executives on a running assigned shift, or with overtime running for that shift, receive queued **client-support** Work via least-loaded auto-assign until they hold 10 assigned work tickets (not round-robin; Idle leftovers stay out of the pool; Claim and Admin assign ignore the cap and the shift-running check; portal tickets stay in Assignment Queue). Support Desk Unassigned is a peek; no inline assign.
 - Both roles may **Claim** a queued ticket for themselves (`takeTicket`, assignment source `SELF`). An Admin can therefore hold and work a ticket. Assigning *another* person is still Admin-only, and auto-assign never targets an Admin. The running Support Desk page is Shift Play ([2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md)); the 08-26 grouped dashboard is shipped history.
 - `CS_EXECUTIVE` opens only tickets assigned to them (`assertTicketAccess` is unchanged and still gates ticket detail, reply, notes, triage, status and priority). Executives may also run `view=unassigned` as a Claim-first queue peek so they can **Claim** work; number and subject are not links. `buildTicketListWhere` narrows every other executive list to `assignment.assigneeId = actor.id`. Hiding a peek is not authorization — the detail guard is.
 - Executives hitting `/workspace/assignment` still redirect to `/workspace/support-desk?notice=forbidden`.
@@ -50,10 +50,10 @@ At most one **non-Closed** ticket per Gmail thread `(mailboxId, gmailThreadId)`.
 2. If `From` equals the mailbox address: persist `OUTBOUND` on the existing thread. Do not set `customerEmail` to the mailbox. If no ticket exists yet, do not create a customer ticket from a sent-only stub.
 3. Otherwise classify, extract assets/ref/due, persist the inbound message.
 4. Noise (`actionable=false`) auto-`CLOSED` with reason `Auto-closed: not actionable`. Open counts exclude it.
-5. Online executives receive queued Work automatically. Admin assigns remaining Queue tickets on Assignment onto Busy or On Break. Support Desk Unassigned is a peek. Executive works **Mine**: send reply, add internal note, edit triage, change status.
+5. Online executives on a running assigned shift, or with overtime running for that shift, receive queued **client-support** Work automatically until they hold 10 assigned work tickets. Idle leftovers stay out of the pool. Portal tickets stay in Assignment Queue for Admin dispatch. Admin assigns remaining Queue tickets on Assignment onto Present executives (Online, Busy, or On Break). Support Desk Unassigned is a peek. Executive works **Mine**: send reply, add internal note, edit triage, change status.
 6. Solved (`RESOLVED`) + **actionable** customer reply reopens to `OPEN`. Closed + actionable customer reply creates a **follow-up ticket** (Closed stays Closed). Noise follow-ups do not reopen and do not create a follow-up.
 
-**Share/delivery mail is work**, not noise (overrides the inbox audit’s “Dropbox notifications = noise” bullet). Frame.io **review comments** and monday.com **item/assignment** mail are work. Only OOO, bounces, and narrow empty receipt / “viewed your file” / marketing-noreply-with-no-payload patterns are noise.
+**Share/delivery mail from a client or potential client is work.** Platform notification senders (monday.com, Frame.io, Microsoft, Dropbox noreply, Airtable, ClickUp, Adobe, WeTransfer, Canto, Filecamp, Slack, and similar) that do **not** match a registered client POC/CC contact are **Noise** (`actionable=false`, auto-Closed). Frame.io comments and monday.com item/assignment mail from those platforms are Noise unless the From address is a registered contact. Only OOO, bounces, empty receipts / “viewed your file” / marketing-noreply-with-no-payload, and unmatched platform senders are noise.
 
 ## Data model (additive)
 
@@ -67,7 +67,7 @@ Do not change `TicketStatus` meanings except Closed-is-final (no Closed → Open
 - `projectReference` String? — normalized token (`30554`, `25033`)
 - `clientDueAt` DateTime? UTC
 - `clientDueLabel` String? — raw text when TZ/time cannot be parsed
-- `clientId` String? optional FK to `Client` (match `ClientContact.email` to `customerEmail`; tickets remain valid without it)
+- `clientId` String? optional FK to `Client` (match POC/CC `ClientContact.email` to `customerEmail`; INTERNAL staff CCs do not match; tickets remain valid without it)
 
 Indexes: `mailboxId`, `category`, `actionable`, `projectReference`, `status`.
 
@@ -99,14 +99,15 @@ No Admin CRUD and no merge fields in this slice. Insert copies into the reply dr
 Deterministic at ingest. Ollama may later **suggest** category; it must not override `actionable=false` auto-close.
 
 1. Auto-Submitted / auto-reply / bounce (`mailer-daemon`, `postmaster`) → `OOO_BOUNCE`, `actionable=false`
-2. Narrow non-actionable system: download receipts, “viewed your file”, marketing noreply with **no** share URL → `SYSTEM_NOTIFICATION`, `actionable=false`. Frame.io comments and monday.com item/assignment payloads are excluded here so later rules can keep them as work.
-3. Portal mailbox → `NEW_ORDER` + `PORTAL`, actionable
-4. Revision language or Frame.io comment → `REVISION`, actionable
-5. Approval language → `APPROVAL`, actionable
-6. Feedback language → `FEEDBACK`, actionable
-7. monday.com item/assignment notifications → `SYSTEM_NOTIFICATION`, **actionable**
-8. Client mailbox + file-host share/delivery URL → `NEW_ORDER` + `EXTERNAL_LINK`, actionable
-9. Else `COMMUNICATION` + `EMAIL`, actionable
+2. Unmatched platform notification From-host (`lib/tickets/domain/platform-senders.ts`) → `SYSTEM_NOTIFICATION`, `actionable=false`. A matching POC/CC `ClientContact` on that From/customer email keeps the mail as work. `gmail.com`, `outlook.com`, and `*.onmicrosoft.com` are not platform hosts.
+3. Narrow non-actionable system: download receipts, “viewed your file”, marketing noreply with **no** share URL → `SYSTEM_NOTIFICATION`, `actionable=false`
+4. Portal mailbox → `NEW_ORDER` + `PORTAL`, actionable
+5. Revision language or Frame.io comment **from a client/potential-client sender** → `REVISION`, actionable
+6. Approval language → `APPROVAL`, actionable
+7. Feedback language → `FEEDBACK`, actionable
+8. monday.com item/assignment notifications **from a registered client contact** → `SYSTEM_NOTIFICATION`, **actionable**
+9. Client mailbox + file-host share/delivery URL from a client/potential-client sender → `NEW_ORDER` + `EXTERNAL_LINK`, actionable
+10. Else `COMMUNICATION` + `EMAIL`, actionable
 
 Always extract:
 
@@ -145,7 +146,7 @@ Columns: number, mailbox short label, from (`customerEmail`), subject, category,
 
 Empty: mailbox-specific (“No Client mail tickets yet” / “No Portal mail tickets yet”) and Work vs Noise. Loading preserves table footprint. Recoverable error + retry.
 
-Unassigned is a Claim-first queue peek (executives: no row links until Claim). Assign-other stays on Assignment. Shift Play has no bulk bar.
+Unassigned is the always-on Claim rail (Claim-first for executives: no row links until Claim). Assign-other stays on Assignment. Shift Play has no bulk bar. See [2026-09-01-executive-release-reason-design.md](./2026-09-01-executive-release-reason-design.md).
 
 ### Ticket detail
 

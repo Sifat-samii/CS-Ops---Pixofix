@@ -2,6 +2,10 @@ export const TICKET_PRIORITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
 
 export type TicketPriority = (typeof TICKET_PRIORITIES)[number];
 
+export function priorityLabel(priority: TicketPriority): string {
+  return `${priority.slice(0, 1)}${priority.slice(1).toLowerCase()}`;
+}
+
 export const DEFAULT_SLA_POLICIES: Readonly<
   Record<
     TicketPriority,

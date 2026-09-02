@@ -36,10 +36,11 @@ import {
   parseShiftClock,
   assertShiftOrder,
   isShiftRunningAt,
+  liveShiftWindows,
   liveShiftWorkDate,
   sortShiftsByStartTime,
 } from "../../lib/roster/domain/shift-clock";
-import { isBaseShiftId, shiftColumnTone } from "../../lib/roster/domain/base-shifts";
+import { isBaseShiftId, shiftBadgeTone, shiftColumnTone } from "../../lib/roster/domain/base-shifts";
 import { isShiftEligibleRole } from "../../lib/roster/domain/eligibility";
 import { ROSTER_ERRORS } from "../../lib/roster/domain/errors";
 
@@ -252,6 +253,79 @@ describe("named shift clocks", () => {
     expect(isShiftRunningAt("14:00", "18:00", "16:00")).toBe(true);
   });
 
+  it("returns every overlapping Now shift, then Night next and Morning previous", () => {
+    const overlapping = [
+      { id: "shift-morning", startTime: "07:00", endTime: "15:00" },
+      { id: "early-evening", startTime: "13:00", endTime: "21:00" },
+      { id: "shift-evening", startTime: "15:00", endTime: "23:00" },
+      { id: "late-evening", startTime: "17:00", endTime: "01:00" },
+      { id: "shift-night", startTime: "23:00", endTime: "07:00" },
+    ];
+    const now = new Date("2026-08-31T12:00:00.000Z");
+    const live = liveShiftWindows(overlapping, now);
+    expect(live.current.map((window) => window.shiftId)).toEqual([
+      "early-evening",
+      "shift-evening",
+      "late-evening",
+    ]);
+    expect(live.next).toEqual([
+      {
+        shiftId: "shift-night",
+        workDate: new Date("2026-08-31T00:00:00.000Z"),
+      },
+    ]);
+    expect(live.previous).toEqual([
+      {
+        shiftId: "shift-morning",
+        workDate: new Date("2026-08-31T00:00:00.000Z"),
+      },
+    ]);
+  });
+
+  it("includes extra shifts that start before the next base handoff on Next", () => {
+    const overlapping = [
+      { id: "shift-morning", startTime: "07:00", endTime: "15:00" },
+      { id: "early-evening", startTime: "13:00", endTime: "21:00" },
+      { id: "shift-evening", startTime: "15:00", endTime: "23:00" },
+      { id: "late-evening", startTime: "17:00", endTime: "01:00" },
+      { id: "shift-night", startTime: "23:00", endTime: "07:00" },
+    ];
+    const live = liveShiftWindows(
+      overlapping,
+      new Date("2026-08-18T04:00:00.000Z"),
+    );
+    expect(live.current.map((window) => window.shiftId)).toEqual([
+      "shift-morning",
+    ]);
+    expect(live.next.map((window) => window.shiftId)).toEqual([
+      "early-evening",
+      "shift-evening",
+    ]);
+    expect(live.previous.map((window) => window.shiftId)).toEqual([
+      "shift-night",
+    ]);
+  });
+
+  it("includes extra shifts that ended after the previous base handoff on Previous", () => {
+    const overlapping = [
+      { id: "dawn", startTime: "05:00", endTime: "09:00" },
+      { id: "shift-morning", startTime: "07:00", endTime: "15:00" },
+      { id: "shift-evening", startTime: "15:00", endTime: "23:00" },
+      { id: "shift-night", startTime: "23:00", endTime: "07:00" },
+    ];
+    const live = liveShiftWindows(
+      overlapping,
+      new Date("2026-08-18T04:00:00.000Z"),
+    );
+    expect(live.current.map((window) => window.shiftId)).toEqual([
+      "shift-morning",
+    ]);
+    expect(live.previous.map((window) => window.shiftId)).toEqual([
+      "dawn",
+      "shift-night",
+    ]);
+  });
+
   it("orders roster columns by start time, inserting extra shifts between base columns", () => {
     expect(
       sortShiftsByStartTime([
@@ -298,5 +372,12 @@ describe("shift eligibility", () => {
     expect(shiftColumnTone("shift-evening")).toBe("evening");
     expect(shiftColumnTone("shift-night")).toBe("night");
     expect(shiftColumnTone("shift-split")).toBe("extra");
+  });
+
+  it("outlines assignment header shift tags in the roster column colors", () => {
+    expect(shiftBadgeTone("shift-morning")).toContain("text-accent");
+    expect(shiftBadgeTone("shift-evening")).toContain("text-cyan");
+    expect(shiftBadgeTone("shift-night")).toContain("text-warning");
+    expect(shiftBadgeTone("shift-split")).toContain("text-success");
   });
 });

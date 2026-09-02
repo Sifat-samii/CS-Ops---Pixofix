@@ -244,7 +244,7 @@ export const CS_OPS_SOP_SEED: SeedProcedure[] = [
           {
             title: "Open Handover",
             description:
-              "Select the incoming-shift colleague and fill completed, needs action, urgent, and client commitments.",
+              "Select any other active CS executive in Employee (published shift tag when rostered; unrostered people stay selectable). Fill completed, needs action, urgent, and client commitments.",
             appPath: "/workspace/handover",
           },
           {

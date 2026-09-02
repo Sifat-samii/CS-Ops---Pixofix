@@ -6,6 +6,12 @@ export { isClientOfficeClosing };
 
 export const PLAY_LIST_CAP = 12;
 
+/** Shift Play live work: New and Open only. Waiting (Pending / On hold) is a separate list. */
+export const LIVE_DESK_STATUSES: readonly TicketStatus[] = ["NEW", "OPEN"];
+
+/** Admin floor flags an executive at this many live assigned tickets. */
+export const OVERLOADED_LIVE_COUNT = 8;
+
 export type PlayBoostSignal =
   | "UNREAD_INBOUND"
   | "MISSING_DUE"
@@ -40,7 +46,7 @@ export type PlayRankInput = {
 };
 
 export function isLiveDeskStatus(status: TicketStatus): boolean {
-  return status === "NEW" || status === "OPEN";
+  return LIVE_DESK_STATUSES.includes(status);
 }
 
 export function clockRemainingMs(input: PlayRankInput, now: Date): number {

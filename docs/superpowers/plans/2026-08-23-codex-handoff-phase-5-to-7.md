@@ -1,8 +1,11 @@
 # Codex handoff — Phase 5 through Phase 7
 
 Date: 2026-08-23  
+Last updated: 2026-08-30  
 From: Cursor session (Phase 4 implemented; Phase 5 redesigned)  
 To: Codex / VS Code agent
+
+Snapshot of 2026-08-23. Later phases shipped; do not treat the phase table below as current status. Ticket detail UI is `app/components/ticket-detail-workspace.tsx` — `workspace-pages.tsx` was deleted.
 
 ## Current program state
 
@@ -60,7 +63,7 @@ Do not seed or ship SOP-CS-04 until `/workspace/handover` exists. Do not copy `t
 | Roster slots | `prisma/schema.prisma` `RosterSlot` + `lib/roster/server/roster-service.ts` |
 | Notify | `lib/notifications/server/notification-service.ts` `notifyUser` |
 | Activity | `lib/tickets/server/ticket-activity.ts` |
-| Ticket detail UI | `app/components/workspace-pages.tsx` |
+| Ticket detail UI | `app/components/ticket-detail-workspace.tsx` |
 | ComingLater SOP/analytics/notice | `app/(protected)/[section]/page.tsx` |
 | Leave history page exists, auth denied | `app/(protected)/leave/history/page.tsx` vs `requiredRolesForPath` returning `[]` for `/leave/history` |
 | Integration harness | `tests/integration/take-ticket.test.ts` (PGlite) |

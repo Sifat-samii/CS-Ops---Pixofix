@@ -4,16 +4,8 @@ import { PageHeader } from "../../components/page-header";
 import { requireRole } from "../../../lib/auth/guards";
 import { getPrismaClient } from "../../../lib/prisma";
 import { getSupportMetrics } from "../../../lib/analytics/server/support-metrics";
-
-const CATEGORY_LABELS = {
-  NEW_ORDER: "New order",
-  REVISION: "Revision",
-  APPROVAL: "Approval",
-  FEEDBACK: "Feedback",
-  COMMUNICATION: "Communication",
-  SYSTEM_NOTIFICATION: "System notification",
-  OOO_BOUNCE: "OOO / bounce",
-} as const;
+import { categoryLabel } from "../../../lib/tickets/domain/category-labels";
+import type { TicketCategory } from "../../../lib/tickets/domain/category";
 
 export default async function AnalyticsPage({
   searchParams,
@@ -75,7 +67,7 @@ export default async function AnalyticsPage({
                   <tbody>
                     {Object.entries(metrics.byCategory).map(([category, count]) => (
                       <tr key={category}>
-                        <td>{CATEGORY_LABELS[category as keyof typeof CATEGORY_LABELS]}</td>
+                        <td>{categoryLabel(category as TicketCategory)}</td>
                         <td className="text-right tabular-nums">{count}</td>
                       </tr>
                     ))}

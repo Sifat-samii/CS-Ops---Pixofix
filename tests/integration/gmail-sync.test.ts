@@ -5,6 +5,7 @@ import { PrismaClient } from "../../generated/prisma/client";
 import { connectMailbox } from "../../lib/gmail/connect";
 import { FakeGmailAdapter } from "../../lib/gmail/fake";
 import { maintainGmailMailboxes } from "../../lib/gmail/maintain";
+import { recoverStaleEmailEvents } from "../../lib/jobs/processors";
 import { syncMailbox } from "../../lib/gmail/sync";
 
 describe("Gmail mailbox sync", () => {
@@ -28,7 +29,7 @@ describe("Gmail mailbox sync", () => {
     await bridge.close();
   });
 
-  it("creates one ticket per Gmail thread and is idempotent", async () => {
+  it("creates at most one non-closed ticket per Gmail thread and is idempotent", async () => {
     const mailbox = await prisma.emailMailbox.create({
       data: { address: "support@pixofix.test", googleUserId: "g-1" },
     });
@@ -39,6 +40,7 @@ describe("Gmail mailbox sync", () => {
       subject: "VPN access",
       from: { email: "ada@example.com", name: "Ada" },
       to: ["support@pixofix.test"],
+      cc: [],
       textBody: "I cannot connect.",
       sentAt: new Date("2026-08-16T00:00:00.000Z"),
       attachments: [],
@@ -56,6 +58,121 @@ describe("Gmail mailbox sync", () => {
     await expect(prisma.ticketMessage.count()).resolves.toBe(1);
   });
 
+  it("persists Conversation CC from the Gmail Cc header", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({
+      id: "m-cc",
+      threadId: "th-cc",
+      subject: "Recolor",
+      from: { email: "ada@example.com", name: "Ada" },
+      to: ["support@pixofix.test"],
+      cc: ["studio@client.com"],
+      textBody: "Please recolor these files.",
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+      attachments: [],
+    });
+
+    await syncMailbox(prisma, gmail, mailbox.id);
+    const stored = await prisma.ticketMessage.findFirst({
+      where: { gmailMessageId: "m-cc" },
+    });
+    expect(stored?.ccAddresses).toEqual(["studio@client.com"]);
+  });
+
+  it("creates a ticket for mail that arrives after the initial sync", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({
+      id: "m-initial",
+      threadId: "th-initial",
+      subject: "Initial request",
+      from: { email: "ada@example.com", name: "Ada" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "Please help with the first request.",
+      sentAt: new Date(),
+      attachments: [],
+    });
+
+    await syncMailbox(prisma, gmail, mailbox.id);
+
+    gmail.requiresFullSync = true;
+    gmail.seed({
+      id: "m-later",
+      threadId: "th-later",
+      subject: "Later request",
+      from: { email: "grace@example.com", name: "Grace" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "This arrived after the first sync.",
+      sentAt: new Date(),
+      attachments: [],
+    });
+
+    await syncMailbox(prisma, gmail, mailbox.id);
+    await expect(prisma.ticket.count()).resolves.toBe(2);
+    await expect(prisma.ticketMessage.count()).resolves.toBe(2);
+  });
+
+  it("continues past a deleted Gmail history record", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seedDeleted("m-deleted", "th-deleted");
+    gmail.seed({
+      id: "m-valid",
+      threadId: "th-valid",
+      subject: "Still needs a ticket",
+      from: { email: "grace@example.com", name: "Grace" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "Do not let the deleted record block this email.",
+      sentAt: new Date(),
+      attachments: [],
+    });
+
+    await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
+      processed: 2,
+      skippedMissing: 1,
+    });
+    await expect(prisma.ticket.count()).resolves.toBe(1);
+  });
+
+  it("reclaims a stale processing event after a worker interruption", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const event = await prisma.emailEvent.create({
+      data: {
+        mailboxId: mailbox.id,
+        providerEventId: "push-stale",
+        status: "PROCESSING",
+      },
+    });
+    await prisma.emailEvent.update({
+      where: { id: event.id },
+      data: { updatedAt: new Date("2026-08-24T09:00:00.000Z") },
+    });
+
+    await recoverStaleEmailEvents(prisma, {
+      now: new Date("2026-08-24T09:10:00.000Z"),
+      leaseMs: 5 * 60_000,
+    });
+
+    await expect(
+      prisma.emailEvent.findUniqueOrThrow({ where: { id: event.id } }),
+    ).resolves.toMatchObject({
+      status: "QUEUED",
+      lastError: "WorkerLeaseExpired",
+    });
+  });
+
   it("records mailbox-authored Gmail as outbound on an existing thread", async () => {
     const mailbox = await prisma.emailMailbox.create({
       data: { address: "support@pixofix.test", googleUserId: "g-1" },
@@ -67,6 +184,7 @@ describe("Gmail mailbox sync", () => {
       subject: "VPN access",
       from: { email: "ada@example.com", name: "Ada" },
       to: ["support@pixofix.test"],
+      cc: [],
       textBody: "I cannot connect.",
       sentAt: new Date("2026-08-16T00:00:00.000Z"),
       attachments: [],
@@ -77,8 +195,9 @@ describe("Gmail mailbox sync", () => {
       subject: "Re: VPN access",
       from: { email: "support@pixofix.test" },
       to: ["ada@example.com"],
+      cc: [],
       textBody: "We are looking into this.",
-      sentAt: new Date("2026-08-16T00:05:00.000Z"),
+      sentAt: new Date(),
       attachments: [],
     });
 
@@ -105,6 +224,7 @@ describe("Gmail mailbox sync", () => {
       subject: "Following up",
       from: { email: "support@pixofix.test" },
       to: ["ada@example.com"],
+      cc: [],
       textBody: "Just checking in.",
       sentAt: new Date("2026-08-16T00:00:00.000Z"),
       attachments: [],

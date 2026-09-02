@@ -9,35 +9,27 @@ export function TicketActivityPanel({
 }) {
   if (items.length === 0) {
     return (
-      <div className="ui-panel p-4">
-        <h2 className="text-sm font-semibold">Activity</h2>
-        <p className="mt-3 text-sm text-muted">No activity recorded yet.</p>
-      </div>
+      <p className="px-3 py-3 text-sm text-muted">No activity recorded yet.</p>
     );
   }
 
   return (
-    <details className="ui-panel p-4">
-      <summary className="cursor-pointer text-sm font-semibold">
-        Activity ({items.length})
-      </summary>
-      <ol className="mt-3 space-y-3 text-sm">
-        {items.map((item) => (
-          <li className="border-l-2 border-white/10 pl-3" key={item.id}>
-            <p className="font-medium">{item.title}</p>
-            <p className="text-xs text-muted">{formatActivityAt(item.at)}</p>
-            {item.detail ? (
-              <p className="mt-1 text-muted">{item.detail}</p>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-    </details>
+    <ol className="space-y-3 px-3 py-3 text-sm">
+      {items.map((item) => (
+        <li className="border-l-2 border-border pl-3" key={item.id}>
+          <p className="font-medium">{item.title}</p>
+          <p className="text-xs text-muted">{formatActivityAt(item.at)}</p>
+          {item.detail ? (
+            <p className="mt-1 text-muted">{item.detail}</p>
+          ) : null}
+        </li>
+      ))}
+    </ol>
   );
 }
 
-function formatActivityAt(at: Date) {
-  return at.toLocaleString("en-GB", {
+function formatActivityAt(at: Date | string) {
+  return new Date(at).toLocaleString("en-GB", {
     dateStyle: "medium",
     timeStyle: "short",
   });

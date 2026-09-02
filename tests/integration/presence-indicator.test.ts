@@ -58,6 +58,7 @@ describe("live presence statuses", () => {
 
   it("maps Present executives to Online, Busy, or On Break", async () => {
     const { executive } = await seedRostered(prisma, "shift-morning");
+    await createAuthSession(prisma, executive.id, onTime);
     await clockIn(prisma, { actorId: executive.id, now: onTime });
     expect(await listPresenceStatuses(prisma, midMorning)).toEqual({
       [executive.id]: "ONLINE",
@@ -84,6 +85,7 @@ describe("live presence statuses", () => {
 
   it("treats a Present executive without an open interval as Online", async () => {
     const { executive } = await seedRostered(prisma, "shift-morning");
+    await createAuthSession(prisma, executive.id, onTime);
     await clockIn(prisma, { actorId: executive.id, now: onTime });
     await prisma.availabilityInterval.updateMany({
       where: { userId: executive.id, endedAt: null },
@@ -94,9 +96,12 @@ describe("live presence statuses", () => {
     });
   });
 
-  it("marks a rostered executive Absent only while their shift is running", async () => {
+  it("marks a signed-in rostered executive Absent only while their shift is running", async () => {
     const { executive } = await seedRostered(prisma, "shift-morning");
-    expect(await listPresenceStatuses(prisma, beforeMorning)).toEqual({});
+    await createAuthSession(prisma, executive.id, beforeMorning);
+    expect(await listPresenceStatuses(prisma, beforeMorning)).toEqual({
+      [executive.id]: "IDLE",
+    });
     expect(await listPresenceStatuses(prisma, midMorning)).toEqual({
       [executive.id]: "ABSENT",
     });
@@ -128,11 +133,14 @@ describe("live presence statuses", () => {
     });
   });
 
-  it("hides the icon after sign-off and for approved leave", async () => {
+  it("shows Idle after sign-off while they remain logged in, and hides approved leave", async () => {
     const { admin, executive } = await seedRostered(prisma, "shift-morning");
+    await createAuthSession(prisma, executive.id, onTime);
     await clockIn(prisma, { actorId: executive.id, now: onTime });
     await signOff(prisma, { actorId: executive.id, now: midMorning });
-    expect(await listPresenceStatuses(prisma, midMorning)).toEqual({});
+    expect(await listPresenceStatuses(prisma, midMorning)).toEqual({
+      [executive.id]: "IDLE",
+    });
 
     const onLeave = await prisma.user.create({
       data: {
@@ -173,28 +181,28 @@ describe("live presence statuses", () => {
       requestId: leave.id,
       decision: "APPROVED",
     });
-    expect(await listPresenceStatuses(prisma, midMorning)).toEqual({});
+    const statuses = await listPresenceStatuses(prisma, midMorning);
+    expect(statuses[executive.id]).toBe("IDLE");
+    expect(statuses[onLeave.id]).toBeUndefined();
   });
 
-  it("keeps overnight Night as Absent until clock-in the next morning", async () => {
+  it("keeps overnight Night as Absent until clock-in when they are signed in", async () => {
     const { executive } = await seedRostered(prisma, "shift-night");
+    await createAuthSession(prisma, executive.id, overnight);
     expect(await listPresenceStatuses(prisma, overnight)).toEqual({
       [executive.id]: "ABSENT",
     });
   });
 
   it("shows Admins as Online while they have an active session", async () => {
-    const { admin, executive } = await seedRostered(prisma, "shift-morning");
+    const { admin } = await seedRostered(prisma, "shift-morning");
     await createAuthSession(prisma, admin.id, midMorning);
     expect(await listPresenceStatuses(prisma, midMorning)).toEqual({
       [admin.id]: "ONLINE",
-      [executive.id]: "ABSENT",
     });
 
     await revokeAllAuthSessions(prisma, admin.id, midMorning);
-    expect(await listPresenceStatuses(prisma, midMorning)).toEqual({
-      [executive.id]: "ABSENT",
-    });
+    expect(await listPresenceStatuses(prisma, midMorning)).toEqual({});
   });
 
   it("marks a newly signed-in Admin Online without Present or availability", async () => {

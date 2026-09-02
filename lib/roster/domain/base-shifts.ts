@@ -42,3 +42,14 @@ export function shiftColumnTone(shiftId: string): ShiftColumnTone {
   }
   return "extra";
 }
+
+const SHIFT_BADGE_TONES: Record<ShiftColumnTone, string> = {
+  morning: "border border-accent/70 bg-accent/10 text-accent",
+  evening: "border border-cyan/70 bg-cyan/10 text-cyan",
+  night: "border border-warning/70 bg-warning/10 text-warning",
+  extra: "border border-success/70 bg-success/10 text-success",
+};
+
+export function shiftBadgeTone(shiftId: string): string {
+  return SHIFT_BADGE_TONES[shiftColumnTone(shiftId)];
+}

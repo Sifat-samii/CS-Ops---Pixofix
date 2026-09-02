@@ -38,7 +38,7 @@ export function SopWizard({
       <section className="mx-auto max-w-2xl">
         <div className="ui-panel p-7 text-center">
           <p className="ui-kicker">{procedure.code}</p>
-          <h1 className="mt-2 text-2xl font-semibold">Procedure complete</h1>
+          <h2 className="mt-2 text-2xl font-semibold">Procedure complete</h2>
           <p className="mt-3 text-sm leading-6 text-muted">All {steps.length} checklist steps were confirmed for this session.</p>
           {procedure.ruleText ? <div className="mt-5 rounded-xl border border-accent/30 bg-accent/10 p-4 text-left text-sm leading-6 text-text-primary"><p className="mb-1 font-semibold text-accent">Final rule</p>{procedure.ruleText}</div> : null}
           <div className="mt-6 flex justify-center gap-2">

@@ -1,20 +1,20 @@
 # TUUO CS Ops Overtime Design
 
 Date: 2026-08-17  
-Last updated: 2026-08-17  
+Last updated: 2026-09-02  
 Status: Implemented
 
-This spec adds Admin **Overtime** under Roster. Admin can assign overtime immediately, and later approve or reject auto overtime when clock-in exists. Auto generation is out of this pass.
+This spec adds Admin **Overtime** under Roster. Admin can assign overtime immediately, and later approve or reject auto overtime when a self-start run exists. Overtime **runs** (auto-start at shift end, self-start after the shift, `startedAt` / `endedAt`, 30-minute auto Sign off) are specified in [2026-09-02-shift-boundary-attendance-design.md](./2026-09-02-shift-boundary-attendance-design.md); that file wins for Online vs Idle at shift edges.
 
-Related: [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md).
+Related: [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md), [2026-09-02-shift-boundary-attendance-design.md](./2026-09-02-shift-boundary-attendance-design.md).
 
 ## Implementation status (2026-08-17)
 
-Shipped: Prisma `OvertimeEntry` (migrations `20260817070000_overtime_entries`, `20260817100000_overtime_shift`), Admin `/roster/overtime` with **Assign overtime** and **Review overtime** popups plus an on-page list. Assign is executive first, then that person’s current-week rostered shifts, then hours and an optional note. Overtime can only be assigned onto a live current-week `RosterSlot`. Assigned overtime is approved on submit and stored with that `shiftId`. Auto overtime (`PENDING` or `APPROVED`) shows on the Current Roster shift cell as soon as it exists; Admin review lives on `/roster/overtime`; **Reject** removes it from the roster, **Approve** keeps it. Auto generation from clock-in is still later. Attendance **OT** stays 0.
+Shipped: Prisma `OvertimeEntry` (migrations `20260817070000_overtime_entries`, `20260817100000_overtime_shift`, `20260902120000_shift_boundary_attendance` for `startedAt` / `endedAt` and `extraMinutes >= 0`), Admin `/roster/overtime` with **Assign overtime** and **Review overtime** popups plus an on-page list. Assign is executive first, then that person’s current-week rostered shifts, then hours and an optional note. Overtime can only be assigned onto a live current-week `RosterSlot`. Assigned overtime is approved on submit and stored with that `shiftId`; it auto-starts at shift end. Auto overtime (`PENDING` or `APPROVED` with `extraMinutes > 0`) shows on the Current Roster shift cell; a running self-start may store `0` until the run ends, so it stays off the roster chip and out of Review until hours are written. Admin review lives on `/roster/overtime`; **Reject** removes it from the roster, **Approve** keeps it. Self-start is **Start Overtime** after the shift, not generation from clock-in. Attendance **OT** stays 0.
 
 ## Goal
 
-Give Admin a Roster nested page to (1) pre-authorize overtime for a CS Executive and (2) review system-detected extra hours. Assigned overtime is granted on submit. Auto overtime appears on the roster immediately (`PENDING`) and stays unless Admin rejects it.
+Give Admin a Roster nested page to (1) pre-authorize overtime for a CS Executive and (2) review system-detected extra hours. Assigned overtime is granted on submit. Auto overtime appears on the roster when `extraMinutes > 0` (`PENDING`) and stays unless Admin rejects it.
 
 ## Roles and access
 
@@ -57,6 +57,8 @@ model OvertimeEntry {
   workDate      DateTime        @db.Date
   shiftId       String?
   extraMinutes  Int
+  startedAt     DateTime?
+  endedAt       DateTime?
   note          String?
   source        OvertimeSource
   status        OvertimeStatus
@@ -79,7 +81,7 @@ model OvertimeEntry {
 
 - `workDate` is a calendar date in `Asia/Dhaka`, stored as a UTC date (same convention as roster `workDate`).
 - `shiftId` is required when Admin assigns overtime. It is the `Shift` of the current-week `RosterSlot`. `AUTO` rows may leave it null until clock-in exists. Deleting an extra shift type sets `shiftId` to null (`onDelete: SetNull`).
-- `extraMinutes` is a positive multiple of 30 (UI extra hours in 0.5 steps). Minimum 30 (0.5 hours). Maximum 720 (12 hours).
+- `extraMinutes` is a positive multiple of 30 (UI extra hours in 0.5 steps). Minimum 30 (0.5 hours). Maximum 720 (12 hours). A running self-start may store `0` until the run ends (`CHECK extraMinutes >= 0` after `20260902120000_shift_boundary_attendance`). `startedAt` / `endedAt` are nullable run timestamps ([shift-boundary attendance](./2026-09-02-shift-boundary-attendance-design.md)).
 - `note` optional, trimmed, max 200 characters. Empty string stores as null.
 - At most one `ASSIGNED` and one `AUTO` row per person per date.
 - `User` gains `overtimeEntries`, `createdOvertime`, and `reviewedOvertime` relations.
@@ -119,7 +121,7 @@ Audit: `OVERTIME_ASSIGNED` with `userId`, `workDate`, `shiftId`, `extraMinutes`.
 
 Lists `source = AUTO` and `status = PENDING`, newest date first.
 
-This pass: the list is always empty. Empty copy: **No auto overtime to review. Extra hours will appear here once clock-in exists.**
+Empty copy: **No auto overtime to review. Extra hours will appear here once clock-in exists.** Review lists ended `AUTO` / `PENDING` rows with `extraMinutes > 0` (a running self-start stores `0` until Sign off or the next shift cuts it).
 
 Approve / Reject only when `source = AUTO` and `status = PENDING`.
 
@@ -130,14 +132,14 @@ Reject with a stable error when the row is missing, not pending, or not `AUTO`. 
 
 Audit: `OVERTIME_APPROVED` / `OVERTIME_REJECTED`.
 
-Clock-in that creates `AUTO` rows is a later spec. Do not invent hours-worked in this pass.
+Self-start after the shift creates `AUTO` rows ([shift-boundary attendance](./2026-09-02-shift-boundary-attendance-design.md)). Do not invent hours-worked on assign.
 
 ## Screen
 
 `/roster/overtime`
 
-- Title **Overtime**. Kicker Roster. Subtitle: Admin assigns overtime; auto extra hours are reviewed here when clock-in exists.
-- Two buttons: **Assign overtime** and **Review overtime**. Each opens the existing `Modal` pattern (Create holiday / Edit leave limits).
+- Sticky header: kicker **Roster**, title **Overtime**. Decorative page subtitles are not shown.
+- Two buttons: **Assign overtime** and **Review overtime** (slim `PageHeader` actions row). Each opens the existing `Modal` pattern (Create holiday / Edit leave limits).
 - Assign modal: executive first; then that person’s current-week assigned shifts; then extra hours and optional note; Cancel always; Assign (`PendingButton` “Saving…”) only after a shift is selected. Fields and buttons disabled while pending. Error under the actions. Success closes the modal and revalidates the page.
 - Review modal: pending AUTO list with Approve / Reject. Empty state as above. Pending buttons disable while a review is in flight.
 - Page table (not inside the modals): Employee (name + employee ID), Date, Hours, Source (`Assigned` / `Auto`), Status (`Approved` / `Pending` / `Rejected`), Note. Newest date first.
@@ -157,12 +159,12 @@ Approved and pending overtime appears on `/roster/current` (and next-week view) 
 
 ## Out of scope
 
-Clock-in / sign-off, generating `AUTO` rows, Attendance **OT** pill (stays 0), executive overtime view, editing or deleting an assigned row, overtime pay, and notifying the executive.
+Attendance **OT** chip (stays 0), executive overtime view, editing or deleting an assigned row, overtime pay, and notifying the executive. Generating `AUTO` rows and clock-in / sign-off at shift edges shipped in [shift-boundary attendance](./2026-09-02-shift-boundary-attendance-design.md).
 
 ## Tests
 
 - Unit: `hoursToExtraMinutes` / format; overtime keyed by person + date + shift; `requiredRolesForPath("/roster/overtime")` is Admin-only; executives cannot access the path.
-- Integration: assign without a current-week slot fails (`NOT_ROSTERED_THIS_WEEK`); `listOvertimeBoard` returns that week’s slots after roster assign; matching slot succeeds; wrong shift or next-week date fails; duplicate assign fails; non-executive target fails; review of `ASSIGNED` fails; review of missing AUTO fails; list of pending AUTO is empty until clock-in creates rows; roster board OT includes `shiftId` and disappears if the person leaves that shift; pending `AUTO` OT appears on the roster, stays after approve, and leaves after reject.
+- Integration: assign without a current-week slot fails (`NOT_ROSTERED_THIS_WEEK`); `listOvertimeBoard` returns that week’s slots after roster assign; matching slot succeeds; wrong shift or next-week date fails; duplicate assign fails; non-executive target fails; review of `ASSIGNED` fails; review of missing AUTO fails; Review lists ended `AUTO` / `PENDING` rows with `extraMinutes > 0` (running self-start stores `0` until the run ends); roster board OT includes `shiftId` and disappears if the person leaves that shift; pending `AUTO` OT appears on the roster, stays after approve, and leaves after reject.
 - E2E: Admin can open Roster → Overtime, open Assign, and see hours only after a current-week shift exists. CS Executive hitting `/roster/overtime` is denied.
 
 ## Cross-layer sequence

@@ -342,7 +342,7 @@ export async function updateTeamProfile(
   const email = normalizeOptionalEmail(input.email);
   const phone = normalizeOptionalPhone(input.phone);
   const joiningDate = parseJoiningDateInput(input.joiningDate);
-  const department = "Customer Support";
+  const department = normalizeOptionalProfileText(input.department);
   const teamLabel = normalizeOptionalProfileText(input.teamLabel);
   const managerName = normalizeOptionalProfileText(input.managerName);
   const timeZone = normalizeOptionalProfileText(input.timeZone);
@@ -375,6 +375,14 @@ export async function updateTeamProfile(
       if (managerName !== current.managerName) fields.push("managerName");
       if (timeZone !== current.timeZone) fields.push("timeZone");
       if (location !== current.location) fields.push("location");
+      const currentBirthDate = current.birthDate?.toISOString().slice(0, 10) ?? null;
+      const nextBirthDate = birthDate?.toISOString().slice(0, 10) ?? null;
+      if (currentBirthDate !== nextBirthDate) fields.push("birthDate");
+      if (nationalId !== current.nationalId) fields.push("nationalId");
+      if (emergencyContact !== current.emergencyContact) {
+        fields.push("emergencyContact");
+      }
+      if (gender !== current.gender) fields.push("gender");
       const currentJoining = current.joiningDate?.toISOString().slice(0, 10) ?? null;
       const nextJoining = joiningDate?.toISOString().slice(0, 10) ?? null;
       if (currentJoining !== nextJoining) fields.push("joiningDate");
@@ -568,4 +576,31 @@ export async function getTeamProfileStats(
     },
   });
   return { ticketsResolved };
+}
+
+export async function getTeamProfileStatsByUserIds(
+  prisma: PrismaClient,
+  userIds: string[],
+): Promise<Record<string, { ticketsResolved: number }>> {
+  if (userIds.length === 0) {
+    return {};
+  }
+
+  const rows = await prisma.ticketAssignment.groupBy({
+    by: ["assigneeId"],
+    where: {
+      assigneeId: { in: userIds },
+      ticket: { status: { in: ["RESOLVED", "CLOSED"] } },
+    },
+    _count: { _all: true },
+  });
+  const counts = new Map(
+    rows.map((row) => [row.assigneeId, row._count._all]),
+  );
+  return Object.fromEntries(
+    userIds.map((userId) => [
+      userId,
+      { ticketsResolved: counts.get(userId) ?? 0 },
+    ]),
+  );
 }

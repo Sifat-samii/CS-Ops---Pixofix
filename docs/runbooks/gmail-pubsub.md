@@ -1,6 +1,6 @@
 # Gmail Pub/Sub and watch renewal
 
-Last updated: 2026-08-22
+Last updated: 2026-08-28
 
 Live ingest uses Gmail `users.watch` → Pub/Sub push → `POST /api/webhooks/gmail` → worker `history.list`. Replies send through the same mailbox OAuth client.
 
@@ -21,23 +21,25 @@ Cloudflare Tunnel is the public host on the office server. Do not expose Postgre
 Copy OAuth client id/secret into `.env`, then run once per mailbox on a machine where a browser can open:
 
 ```bash
-pnpm gmail:auth client
-pnpm gmail:auth portal
+pnpm gmail:auth client --show-refresh-token
+pnpm gmail:auth portal --show-refresh-token
 ```
 
-Paste each printed refresh token into `.env` (`GMAIL_CLIENT_MAIL_REFRESH_TOKEN` / `GMAIL_PORTAL_MAIL_REFRESH_TOKEN`). Restart **app** and **worker**. The command upserts `EmailMailbox`, starts `users.watch`, and stores the current `historyId`. It does **not** import old threads.
+Run the one-time commands only in a private terminal: the explicit flag permits the refresh token to be displayed. Paste each token into `.env` (`GMAIL_CLIENT_MAIL_REFRESH_TOKEN` / `GMAIL_PORTAL_MAIL_REFRESH_TOKEN`), then clear any captured terminal logs. Restart **app** and **worker**. The command upserts `EmailMailbox`, starts `users.watch`, and stores the current `historyId`. It does **not** import old threads.
 
-If a refresh token is already in `.env`, the command skips consent and only renews watch.
+If a refresh token is already in `.env`, omit `--show-refresh-token`; the command skips consent and only renews watch without printing the token.
 
 ## Watch
 
 The worker renews `users.watch` when `EmailSyncCursor.watchExpiry` is missing or within 24 hours. `maintainGmailMailboxes` runs every 60 seconds so it can also perform the dropped-push fallback; watch renewal itself remains throttled by the expiry check. Renewing does not advance `historyId`.
 
-`/api/health` exposes each mailbox’s `watchExpiry` and remaining `watchAgeHours` under `checks.gmail`.
+`/api/health` exposes each mailbox’s credential presence, `watchExpiry`, remaining `watchAgeHours`, last attempt/success timestamps, safe error category, and consecutive failure count under `checks.gmail`. It also reports durable event counts under `checks.emailEvents`.
 
-The worker also runs `history.list` at most once per 60 seconds per mailbox (`GMAIL_FALLBACK_SYNC_MS`) so dropped Pub/Sub deliveries still ingest.
+The worker also runs `history.list` at most once per 60 seconds per mailbox (`GMAIL_FALLBACK_SYNC_MS`) so dropped Pub/Sub deliveries still ingest. Confirmed deleted-message 404s cannot block later mail. Other per-message failures leave the cursor in place for retry while valid later records are still persisted.
 
-`getGmailAdapter` returns `RealGmailAdapter` when that mailbox’s refresh token is set, otherwise `FakeGmailAdapter` (tests and local without tokens). The worker will not process `QUEUED` events through the fake adapter.
+When Gmail expires a history cursor, the worker starts a new watch and reconciles messages since the last successful sync with a 24-hour overlap before advancing the cursor. Ticket and message uniqueness make the overlap idempotent.
+
+`getGmailAdapter` returns `RealGmailAdapter` when that mailbox’s refresh token is set, otherwise `FakeGmailAdapter` (tests and local without tokens). Production throws if credentials are missing, so live ingest never runs through the fake adapter.
 
 ## Reconnect
 

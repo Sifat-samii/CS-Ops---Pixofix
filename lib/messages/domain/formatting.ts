@@ -80,7 +80,7 @@ export function applyLinkFormat(
 ): { value: string; selectionStart: number; selectionEnd: number } {
   const trimmedUrl = url.trim();
   const trimmedLabel = label.trim();
-  if (trimmedUrl.length === 0) {
+  if (!isSafeMessageLink(trimmedUrl)) {
     return { value, selectionStart: start, selectionEnd: end };
   }
   const text = trimmedLabel.length > 0 ? trimmedLabel : trimmedUrl;
@@ -91,6 +91,15 @@ export function applyLinkFormat(
     selectionStart: start + token.length,
     selectionEnd: start + token.length,
   };
+}
+
+export function isSafeMessageLink(value: string): boolean {
+  try {
+    const protocol = new URL(value.trim()).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 export function applyTextFormat(
@@ -223,4 +232,75 @@ export function splitMessageBodyBlocks(body: string): MessageBodyBlock[] {
   }
 
   return blocks.length > 0 ? blocks : [{ type: "paragraph", lines: [""] }];
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+const HTML_INLINE_TOKEN =
+  /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|\+[^+\n]+\+|<[^|>\s]+\|[^>]+>|https?:\/\/\S+)/g;
+
+function inlineToHtml(text: string): string {
+  let html = "";
+  let last = 0;
+  let match: RegExpExecArray | null;
+  const pattern = new RegExp(HTML_INLINE_TOKEN.source, "g");
+  while ((match = pattern.exec(text)) !== null) {
+    html += escapeHtml(text.slice(last, match.index));
+    const token = match[1] ?? "";
+    if (token.startsWith("*") && token.endsWith("*")) {
+      html += `<strong>${escapeHtml(token.slice(1, -1))}</strong>`;
+    } else if (token.startsWith("_") && token.endsWith("_")) {
+      html += `<em>${escapeHtml(token.slice(1, -1))}</em>`;
+    } else if (token.startsWith("~") && token.endsWith("~")) {
+      html += `<s>${escapeHtml(token.slice(1, -1))}</s>`;
+    } else if (token.startsWith("+") && token.endsWith("+")) {
+      html += `<u>${escapeHtml(token.slice(1, -1))}</u>`;
+    } else if (token.startsWith("<") && token.includes("|")) {
+      const pipe = token.indexOf("|");
+      const url = token.slice(1, pipe);
+      const label = token.slice(pipe + 1, -1);
+      html += isSafeMessageLink(url)
+        ? `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`
+        : escapeHtml(token);
+    } else if (isSafeMessageLink(token)) {
+      html += `<a href="${escapeHtml(token)}">${escapeHtml(token)}</a>`;
+    } else {
+      html += escapeHtml(token);
+    }
+    last = match.index + token.length;
+  }
+  html += escapeHtml(text.slice(last));
+  return html;
+}
+
+/** Generated HTML subset for Gmail. Never treats input as HTML. */
+export function messageBodyToHtml(body: string): string {
+  const blocks = splitMessageBodyBlocks(body);
+  const parts = blocks.map((block) => {
+    if (block.type === "quote") {
+      const inner = block.lines.map((line) => inlineToHtml(line)).join("<br>\n");
+      return `<blockquote>${inner}</blockquote>`;
+    }
+    if (block.type === "bullet") {
+      const items = block.items
+        .map((item) => `<li>${inlineToHtml(item)}</li>`)
+        .join("");
+      return `<ul>${items}</ul>`;
+    }
+    if (block.type === "ordered") {
+      const items = block.items
+        .map((item) => `<li>${inlineToHtml(item)}</li>`)
+        .join("");
+      return `<ol>${items}</ol>`;
+    }
+    const inner = block.lines.map((line) => inlineToHtml(line)).join("<br>\n");
+    return `<p>${inner}</p>`;
+  });
+  return parts.join("");
 }

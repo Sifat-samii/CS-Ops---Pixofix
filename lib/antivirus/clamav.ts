@@ -9,6 +9,7 @@ export class ClamAvScanner implements AntivirusScanner {
   constructor(
     private readonly host: string,
     private readonly port: number,
+    private readonly options: { timeoutMs?: number } = {},
   ) {}
 
   async scan(body: Buffer): Promise<"CLEAN" | "INFECTED" | "FAILED"> {
@@ -28,6 +29,7 @@ export class ClamAvScanner implements AntivirusScanner {
   }
 
   private instreamScan(body: Buffer): Promise<string> {
+    const timeoutMs = this.options.timeoutMs ?? 8_000;
     return new Promise((resolve, reject) => {
       const socket = net.createConnection(
         { host: this.host, port: this.port },
@@ -38,14 +40,35 @@ export class ClamAvScanner implements AntivirusScanner {
         },
       );
 
+      let settled = false;
+      const finish = (fn: () => void) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        socket.destroy();
+        fn();
+      };
+
+      const timer = setTimeout(() => {
+        finish(() => reject(new Error("ClamAV scan timed out")));
+      }, timeoutMs);
+
       let response = "";
       socket.setEncoding("utf8");
+      socket.setTimeout(timeoutMs);
+      socket.on("timeout", () => {
+        finish(() => reject(new Error("ClamAV scan timed out")));
+      });
       socket.on("data", (chunk) => {
         response += chunk;
       });
-      socket.on("error", reject);
-      socket.on("end", () => resolve(response));
-      socket.on("close", () => resolve(response));
+      socket.on("error", (error) => {
+        finish(() => reject(error));
+      });
+      socket.on("end", () => finish(() => resolve(response)));
+      socket.on("close", () => finish(() => resolve(response)));
     });
   }
 

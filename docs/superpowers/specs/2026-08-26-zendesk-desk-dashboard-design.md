@@ -1,10 +1,10 @@
 # TUUO CS Ops Zendesk-Style Desk Dashboard Design
 
 Date: 2026-08-26
-Last updated: 2026-09-01
-Status: Approved, shipped (grouped dashboard). **Superseded for `/workspace/support-desk`** by [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md). Keep this file as history of the grouped table, counters, chips, and bulk bar.
+Last updated: 2026-09-02
+Status: Approved, shipped (grouped dashboard). **Superseded for `/workspace/support-desk`** by [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md). Claim rail, executive Release reason, and Views Claim/Release Admin-only follow [2026-09-01-executive-release-reason-design.md](./2026-09-01-executive-release-reason-design.md). Mixed workstreams and the Claim Client / Portal switch follow [2026-09-02-portal-mail-workspace-design.md](./2026-09-02-portal-mail-workspace-design.md). Keep this file as history of the grouped table, counters, chips, and bulk bar.
 
-Related: [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md), [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md), [2026-08-23-human-only-client-email-policy.md](./2026-08-23-human-only-client-email-policy.md), [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
+Related: [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md), [2026-09-02-portal-mail-workspace-design.md](./2026-09-02-portal-mail-workspace-design.md) (current Support Desk / Views workstreams), [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md), [2026-08-23-human-only-client-email-policy.md](./2026-08-23-human-only-client-email-policy.md), [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
 
 ## Goal
 
@@ -29,6 +29,8 @@ Not in this slice: order intake hub, order aggregate, saved views, macros, side 
 
 ## Workstream separation
 
+This section describes the **retired grouped dashboard**. Shift Play and Ticket Views no longer pin `CLIENT_SUPPORT`; see [2026-09-02-portal-mail-workspace-design.md](./2026-09-02-portal-mail-workspace-design.md). Auto-assign (`drainQueue`) still drains `CLIENT_SUPPORT` only.
+
 `lib/tickets/domain/workstream.ts` defines `TICKET_WORKSTREAMS = ["CLIENT_SUPPORT", "ORDER_DESK"]` and exports `CLIENT_SUPPORT_WORKSTREAM`. `Ticket.workstream` defaults to `CLIENT_SUPPORT` (migration `20260826010000_ticket_workstream`, plus index `(workstream, actionable, status)`).
 
 `TicketListFilter.workstream` flows into `buildTicketListWhere`, so the list, the counters, the chips and the queue depth all derive from one predicate. The dashboard page pins `workstream: CLIENT_SUPPORT_WORKSTREAM`; an order-desk ticket can never appear on the client dashboard even if someone assigns it.
@@ -42,7 +44,7 @@ Ingest, follow-up create, and migration `20260831190000_backfill_ticket_mailbox_
 | Source | Meaning | Allowed assignee roles |
 |--------|---------|------------------------|
 | `SELF` | Take (the actor assigns themselves) | `ADMIN`, `CS_EXECUTIVE` |
-| `AUTO` | least-loaded auto-assign to an online executive | `CS_EXECUTIVE` |
+| `AUTO` | least-loaded auto-assign to an Online executive on a running assigned shift (not Idle) | `CS_EXECUTIVE` |
 | `ADMIN` | an Admin assigns another person | `CS_EXECUTIVE` |
 
 Consequences:

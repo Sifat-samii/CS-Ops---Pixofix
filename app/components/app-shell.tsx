@@ -7,17 +7,21 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   FileUp,
   FolderUp,
+  Handshake,
   History,
+  Inbox,
   LayoutDashboard,
   ListChecks,
   Menu,
   MessageSquare,
   Palmtree,
   Shield,
-  Ticket,
+  Folder,
   Timer,
   UserPlus,
   Users,
@@ -27,7 +31,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 
 import type { AuthenticatedUser } from "../../lib/auth/guards";
 import {
@@ -38,30 +42,58 @@ import type { AvailabilityStatus } from "../../lib/availability/domain/status";
 import { HeaderIdentity } from "./header-identity";
 import type { ClockMenuState } from "../../lib/attendance/server/attendance-service";
 import type { ClientTimeZoneSource } from "../../lib/clients/domain/time-zones";
+import {
+  isAssignmentPath,
+  isHandoverPath,
+  isTicketDetailPath,
+  isTicketViewsPath,
+  registeredPageTitleServerSnapshot,
+  registeredPageTitleSnapshot,
+  resolveShellPageTitle,
+  shellPageTitleDisplay,
+  subscribeRegisteredPageTitle,
+} from "../../lib/shell/page-title";
+import {
+  subscribeTicketHeaderTab,
+  ticketHeaderTabServerSnapshot,
+  ticketHeaderTabSnapshot,
+} from "../../lib/tickets/domain/ticket-session-tabs-store";
+import {
+  applySidebarMode,
+  serverSidebarModeSnapshot,
+  sidebarModeSnapshot,
+  subscribeSidebarMode,
+  toggleSidebarMode,
+} from "../../lib/theme/sidebar";
 import { AccountMenu } from "./account-menu";
 import { BrandLogo } from "./brand-logo";
 import { ClientTimeZones } from "./client-time-zones";
 import { GlobalSearch } from "./global-search";
 import { MessagesUnreadBadge } from "./messages-unread-badge";
 import { NotificationsBell } from "./notifications-bell";
+import { SidebarNavHint } from "./sidebar-nav-hint";
+import { TicketWorkspaceTabs } from "./ticket-workspace-tabs";
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/workspace/support-desk": LayoutDashboard,
   "/workspace/messages": MessageSquare,
   "/workspace/assignment": UserPlus,
   "/workspace/assigned-task": ListChecks,
-  "/workspace/tickets": Ticket,
+  "/workspace/tickets": Folder,
   "/workspace/files": FolderUp,
+  "/workspace/handover": Handshake,
   "/roster/current": CalendarDays,
   "/roster/history": History,
   "/roster/overtime": Timer,
   "/leave/requests": Palmtree,
   "/leave/balances": Wallet,
+  "/leave/history": History,
   "/team/profile": Users,
   "/team/user-management": Shield,
   "/attendance": Clock3,
   "/attendance/history": CalendarClock,
   "/analytics": BarChart3,
+  "/admin/email-events": Inbox,
   "/clients": Building2,
   "/payroll": Wallet,
   "/notifications": Bell,
@@ -88,14 +120,42 @@ export function AppShell({
   user: AuthenticatedUser;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const sidebarMode = useSyncExternalStore(
+    subscribeSidebarMode,
+    sidebarModeSnapshot,
+    serverSidebarModeSnapshot,
+  );
+  const collapsed = sidebarMode === "collapsed";
   const pathname = usePathname();
   const navigation = navigationForRole(user.role);
-  const trail = headerTrail(pathname);
+  const registeredTitle = useSyncExternalStore(
+    subscribeRegisteredPageTitle,
+    registeredPageTitleSnapshot,
+    registeredPageTitleServerSnapshot,
+  );
+  const resolvedTitle = resolveShellPageTitle(registeredTitle, pathname);
+  const pageTitle = shellPageTitleDisplay(resolvedTitle);
+  const ticketDetail = isTicketDetailPath(pathname);
+  const flushMain =
+    isTicketDetailPath(pathname) ||
+    isTicketViewsPath(pathname) ||
+    isAssignmentPath(pathname) ||
+    isHandoverPath(pathname);
+  const headerTab = useSyncExternalStore(
+    subscribeTicketHeaderTab,
+    ticketHeaderTabSnapshot,
+    ticketHeaderTabServerSnapshot,
+  );
+
+  function handleSidebarToggle() {
+    applySidebarMode(toggleSidebarMode(sidebarMode));
+  }
 
   return (
-    <div className="min-h-screen bg-background text-text-primary">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17rem] border-r border-border bg-surface/95 shadow-[1px_0_0_rgb(255_255_255_/_0.03)] lg:block">
+    <div className="flex min-h-dvh flex-col bg-background text-text-primary">
+      <aside className="app-sidebar fixed inset-y-0 left-0 z-30 hidden h-dvh border-r border-border bg-surface/95 shadow-[1px_0_0_rgb(255_255_255_/_0.03)] lg:flex lg:flex-col">
         <SidebarContent
+          collapsed={collapsed}
           messagesUnreadCount={messagesUnreadCount}
           navigation={navigation}
           pathname={pathname}
@@ -104,6 +164,7 @@ export function AppShell({
           userId={user.id}
           userName={user.name}
         />
+        <SidebarCollapseButton collapsed={collapsed} onToggle={handleSidebarToggle} />
       </aside>
 
       {menuOpen ? (
@@ -137,25 +198,50 @@ export function AppShell({
         </div>
       ) : null}
 
-      <div className="lg:pl-[17rem]">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-2 overflow-visible border-b border-border bg-background/90 px-5 shadow-[0_1px_0_rgb(255_255_255_/_0.04)] backdrop-blur-xl sm:px-8">
+      <div className="app-shell-offset flex min-h-dvh flex-col">
+        <header
+          className={
+            ticketDetail
+              ? "sticky top-0 z-20 flex h-16 shrink-0 items-stretch gap-2 overflow-visible bg-background pr-4 pl-0 sm:pr-5"
+              : "sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 overflow-visible border-b border-border bg-background/90 pl-5 pr-4 shadow-[0_1px_0_rgb(255_255_255_/_0.04)] backdrop-blur-xl sm:pl-8 sm:pr-5"
+          }
+        >
           <button
             aria-expanded={menuOpen}
             aria-label="Open navigation"
-            className="ui-icon-btn lg:hidden"
+            className={`ui-icon-btn lg:hidden ${ticketDetail ? "self-center" : ""}`}
             onClick={() => setMenuOpen(true)}
             type="button"
           >
             <Menu aria-hidden size={16} />
           </button>
-          <div className="min-w-0 flex-1 px-1 py-1">
-            <p className="truncate text-[13px] font-medium text-muted">
-              {trail.parent}
-              <span className="mx-1.5 text-muted/45">/</span>
-              <span className="font-semibold text-text-primary/90">{trail.current}</span>
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
+          {ticketDetail ? (
+            <>
+              <h1 className="sr-only" id={resolvedTitle.titleId}>
+                {headerTab ? `#${headerTab.number}` : pageTitle.title}
+              </h1>
+              <div className="flex h-full min-w-0 flex-1 items-stretch self-stretch">
+                {headerTab ? <TicketWorkspaceTabs current={headerTab} /> : null}
+              </div>
+            </>
+          ) : (
+            <div className="min-w-0 flex-1 px-1 py-0.5">
+              {pageTitle.kicker ? (
+                <p className="ui-kicker truncate leading-none">{pageTitle.kicker}</p>
+              ) : null}
+              <h1
+                className={`truncate text-[15px] font-semibold tracking-[-0.02em] text-text-primary ${
+                  pageTitle.kicker ? "mt-0.5" : ""
+                }`}
+                id={resolvedTitle.titleId}
+              >
+                {pageTitle.title}
+              </h1>
+            </div>
+          )}
+          <div
+            className={`flex shrink-0 items-center gap-2 ${ticketDetail ? "self-center" : ""}`}
+          >
             <GlobalSearch />
             <NotificationsBell count={notificationsUnreadCount} />
             <ClientTimeZones clients={timeZones} error={timeZonesError} />
@@ -168,7 +254,13 @@ export function AppShell({
             </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[96rem] p-4 sm:p-5">
+        <main
+          className={
+            flushMain
+              ? "flex w-full flex-1 flex-col"
+              : "flex w-full flex-1 flex-col p-4 sm:p-5"
+          }
+        >
           {children}
         </main>
       </div>
@@ -177,6 +269,7 @@ export function AppShell({
 }
 
 function SidebarContent({
+  collapsed = false,
   messagesUnreadCount,
   navigation,
   onNavigate,
@@ -186,6 +279,7 @@ function SidebarContent({
   userId,
   userName,
 }: {
+  collapsed?: boolean;
   messagesUnreadCount: number;
   navigation: ReturnType<typeof navigationForRole>;
   onNavigate?: () => void;
@@ -196,40 +290,43 @@ function SidebarContent({
   userName: string;
 }) {
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-border bg-gradient-to-br from-accent/[0.10] via-transparent to-transparent px-4 py-3">
-        <Link
-          aria-label="TUUO Customer Support Operations"
-          className="group relative flex min-w-0 items-center gap-3 rounded-xl px-1.5 py-1.5 transition hover:bg-accent/[0.06]"
-          href="/workspace/support-desk"
-        >
-          <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full border border-blue-200/70 bg-gradient-to-br from-white via-slate-50 to-blue-100 shadow-[0_0_0_4px_rgb(59_130_246_/_0.08),0_6px_18px_rgb(0_0_0_/_0.15)] transition group-hover:border-blue-100 group-hover:shadow-[0_0_0_5px_rgb(59_130_246_/_0.12),0_7px_20px_rgb(59_130_246_/_0.2)]">
-            <BrandLogo size="sm" />
-          </span>
-          <div className="min-w-0 leading-tight">
-            <p className="text-[13px] font-semibold tracking-[-0.02em] text-text-primary">
-              Customer Support
-            </p>
-            <p className="mt-0.5 text-[10px] font-semibold tracking-[0.14em] text-accent uppercase">
-              Operations
-            </p>
-          </div>
-        </Link>
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <div className="sidebar-brand-wrap relative flex h-[var(--header)] shrink-0 items-center border-b border-border bg-gradient-to-br from-accent/[0.10] via-transparent to-transparent px-4">
+        <SidebarNavHint disabled={!collapsed} label="Customer Support Operations">
+          <Link
+            aria-label="TUUO Customer Support Operations"
+            className="sidebar-brand group relative flex min-w-0 items-center gap-3 rounded-xl px-1.5 py-1.5 transition hover:bg-accent/[0.06]"
+            href="/workspace/support-desk"
+          >
+            <span className="sidebar-brand-mark relative grid h-11 w-11 shrink-0 place-items-center rounded-full border border-blue-200/70 bg-gradient-to-br from-white via-slate-50 to-blue-100 shadow-[0_0_0_4px_rgb(59_130_246_/_0.08),0_6px_18px_rgb(0_0_0_/_0.15)] transition group-hover:border-blue-100 group-hover:shadow-[0_0_0_5px_rgb(59_130_246_/_0.12),0_7px_20px_rgb(59_130_246_/_0.2)]">
+              <BrandLogo size="sm" />
+            </span>
+            <div className="sidebar-brand-copy min-w-0 leading-tight">
+              <p className="text-[13px] font-semibold tracking-[-0.02em] text-text-primary">
+                Customer Support
+              </p>
+              <p className="mt-0.5 text-[10px] font-semibold tracking-[0.14em] text-accent uppercase">
+                Operations
+              </p>
+            </div>
+          </Link>
+        </SidebarNavHint>
       </div>
 
       <nav
         aria-label="Primary navigation"
-        className="flex-1 overflow-y-auto px-3 py-4"
+        className="sidebar-nav min-h-0 flex-1 overflow-y-auto px-3 py-4"
       >
         {navigation.map((group) => (
-          <div className="mb-5" key={group.label}>
-            <p className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.14em] text-muted/70 uppercase">
+          <div className="sidebar-group mb-5" key={group.label}>
+            <p className="sidebar-group-label mb-1.5 px-3 text-[10px] font-semibold tracking-[0.14em] text-muted/70 uppercase">
               {group.label}
             </p>
             <ul className="space-y-0.5">
               {group.items.map((item) =>
                 item.children ? (
                   <NestedNavigation
+                    collapsed={collapsed}
                     item={item}
                     key={item.href}
                     onNavigate={onNavigate}
@@ -238,6 +335,7 @@ function SidebarContent({
                 ) : (
                   <NavigationLink
                     active={pathname === item.href}
+                    collapsed={collapsed}
                     item={item}
                     key={item.href}
                     onNavigate={onNavigate}
@@ -257,7 +355,7 @@ function SidebarContent({
         ))}
       </nav>
 
-      <div className="border-t border-border bg-elevated/25 p-3">
+      <div className="sidebar-account-wrap border-t border-border bg-elevated/25 p-3">
         <AccountMenu
           onNavigate={onNavigate}
           pathname={pathname}
@@ -278,11 +376,29 @@ function pathMatches(pathname: string, href: string): boolean {
   return href === "/team/profile" && pathname.startsWith("/team/profile/");
 }
 
+function navItemClass(active: boolean): string {
+  return `sidebar-nav-item relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition ${
+    active
+      ? "bg-accent/12 font-semibold text-accent shadow-[inset_0_0_0_1px_rgb(59_130_246_/_0.20)] before:absolute before:top-1/2 before:left-1 before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-accent"
+      : "text-muted hover:bg-hover-fill hover:text-text-primary"
+  }`;
+}
+
+function flyoutItemClass(active: boolean): string {
+  return `flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[13px] transition ${
+    active
+      ? "bg-accent/15 font-medium text-accent"
+      : "text-text-primary/90 hover:bg-hover-fill"
+  }`;
+}
+
 function NestedNavigation({
+  collapsed = false,
   item,
   onNavigate,
   pathname,
 }: {
+  collapsed?: boolean;
   item: NavigationItem;
   onNavigate?: () => void;
   pathname: string;
@@ -297,11 +413,51 @@ function NestedNavigation({
     setOpen(true);
   }
 
+  const childLinks = (
+    // `role="none"` on the wrappers keeps `menu` -> `menuitem` adjacent, which
+    // an implicit list/listitem pair between them would break.
+    <ul className="space-y-0.5" role="none">
+      {item.children?.map((child) => (
+        <li key={child.href} role="none">
+          <Link
+            aria-current={pathMatches(pathname, child.href) ? "page" : undefined}
+            className={flyoutItemClass(pathMatches(pathname, child.href))}
+            href={child.href}
+            onClick={onNavigate}
+            role="menuitem"
+          >
+            {child.label}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+
+  if (collapsed) {
+    return (
+      <li>
+        <SidebarNavHint label={item.label} menu={childLinks}>
+          <Link
+            aria-current={childActive ? "page" : undefined}
+            aria-haspopup="menu"
+            aria-label={item.label}
+            className={navItemClass(Boolean(childActive))}
+            href={item.href}
+            onClick={onNavigate}
+          >
+            <Icon aria-hidden size={16} strokeWidth={1.75} />
+            <span className="sidebar-label flex-1 text-left">{item.label}</span>
+          </Link>
+        </SidebarNavHint>
+      </li>
+    );
+  }
+
   return (
     <li>
       <button
         aria-expanded={open}
-        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition ${
+        className={`sidebar-nav-item relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition ${
           childActive
             ? "text-text-primary"
             : "text-muted hover:bg-hover-fill hover:text-text-primary"
@@ -310,16 +466,16 @@ function NestedNavigation({
         type="button"
       >
         <Icon aria-hidden size={16} strokeWidth={1.75} />
-        <span className="flex-1 text-left">{item.label}</span>
+        <span className="sidebar-label flex-1 text-left">{item.label}</span>
         <ChevronDown
           aria-hidden
-          className={open ? "" : "-rotate-90"}
+          className={`sidebar-chevron ${open ? "" : "-rotate-90"}`}
           size={14}
           strokeWidth={1.75}
         />
       </button>
       {open ? (
-        <ul className="mt-1 space-y-0.5 border-l border-border/80 pl-3">
+        <ul className="sidebar-children mt-1 space-y-0.5 border-l border-border/80 pl-3">
           {item.children?.map((child) => (
             <NavigationLink
               active={pathMatches(pathname, child.href)}
@@ -336,11 +492,13 @@ function NestedNavigation({
 
 function NavigationLink({
   active,
+  collapsed = false,
   item,
   onNavigate,
   trailing,
 }: {
   active: boolean;
+  collapsed?: boolean;
   item: NavigationItem;
   onNavigate?: () => void;
   trailing?: ReactNode;
@@ -349,90 +507,48 @@ function NavigationLink({
 
   return (
     <li>
-      <Link
-        aria-current={active ? "page" : undefined}
-        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition ${
-          active
-            ? "relative bg-accent/12 font-semibold text-accent shadow-[inset_0_0_0_1px_rgb(59_130_246_/_0.20)] before:absolute before:top-1/2 before:left-1 before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-accent"
-            : "text-muted hover:bg-hover-fill hover:text-text-primary"
-        }`}
-        href={item.href}
-        onClick={onNavigate}
-      >
-        <Icon aria-hidden size={16} strokeWidth={1.75} />
-        <span className="flex-1">{item.label}</span>
-        {trailing}
-      </Link>
+      <SidebarNavHint disabled={!collapsed} label={item.label}>
+        <Link
+          aria-current={active ? "page" : undefined}
+          aria-label={item.label}
+          className={navItemClass(active)}
+          href={item.href}
+          onClick={onNavigate}
+        >
+          <Icon aria-hidden size={16} strokeWidth={1.75} />
+          <span className="sidebar-label flex-1">{item.label}</span>
+          {trailing}
+        </Link>
+      </SidebarNavHint>
     </li>
   );
 }
 
-function headerTrail(pathname: string): { parent: string; current: string } {
-  const labels: Record<string, string> = {
-    workspace: "Workspace",
-    "support-desk": "Support Desk",
-    assignment: "Assignment",
-    "assigned-task": "Assigned Task",
-    tickets: "Ticket Management",
-    messages: "Messages",
-    files: "Upload / Download",
-    roster: "Roster",
-    current: "Current Roster",
-    overtime: "Overtime",
-    history: pathname.startsWith("/leave")
-      ? "Leave History"
-      : pathname.startsWith("/attendance")
-        ? "Attendance Record"
-        : "Roster History",
-    leave: "Leave",
-    requests: "Requests",
-    balances: "Balance + Holidays",
-    team: "Team",
-    profile: "Profile",
-    "user-management": "User Management",
-    attendance: "Attendance",
-    analytics: "Analytics",
-    clients: "Clients",
-    payroll: "Payroll",
-    sop: "SOP",
-    notifications: "Notifications",
-  };
-
-  const parts = pathname.split("/").filter(Boolean);
-  if (parts.length === 0) {
-    return { parent: "Workspace", current: "Support Desk" };
-  }
-
-  const parentKey = parts[0] ?? "workspace";
-  const currentKey = parts[parts.length - 1] ?? parentKey;
-  const parent = labels[parentKey] ?? titleCase(parentKey);
-  const current =
-    parts.length === 1
-      ? parent
-      : (labels[currentKey] ?? titleCase(currentKey.replaceAll("-", " ")));
-
-  if (pathname.startsWith("/workspace/tickets/") && parts.length > 2) {
-    return { parent: "Workspace", current: "Ticket" };
-  }
-  if (pathname.startsWith("/team/profile/") && parts.length > 2) {
-    return { parent: "Team", current: "Profile" };
-  }
-  if (pathname === "/clients/new") {
-    return { parent: "Clients", current: "New client" };
-  }
-  if (pathname.startsWith("/clients/") && parts.length > 1) {
-    return { parent: "Clients", current: "Client" };
-  }
-  if (pathname === "/leave/requests") {
-    return { parent: "Leave", current: "Requests" };
-  }
-
-  return { parent, current };
+function SidebarCollapseButton({
+  collapsed,
+  onToggle,
+}: {
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  return (
+    <SidebarNavHint className="sidebar-collapse-hit" label={label}>
+      <button
+        aria-expanded={!collapsed}
+        aria-label={label}
+        onClick={onToggle}
+        type="button"
+      >
+        <span className="sidebar-collapse-chip">
+          {collapsed ? (
+            <ChevronRight aria-hidden size={18} strokeWidth={2} />
+          ) : (
+            <ChevronLeft aria-hidden size={18} strokeWidth={2} />
+          )}
+        </span>
+      </button>
+    </SidebarNavHint>
+  );
 }
 
-function titleCase(value: string): string {
-  return value
-    .split(/[\s-]+/)
-    .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1))
-    .join(" ");
-}

@@ -132,7 +132,10 @@ export async function listOvertimeBoard(
     })),
     entries,
     pendingAuto: entries.filter(
-      (row) => row.source === "AUTO" && row.status === "PENDING",
+      (row) =>
+        row.source === "AUTO" &&
+        row.status === "PENDING" &&
+        row.extraMinutes > 0,
     ),
   };
 }

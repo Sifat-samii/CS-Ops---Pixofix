@@ -6,7 +6,9 @@ import {
   buildMentionOptions,
   detectActiveMention,
   isConversationUnread,
+  isSafeMessageLink,
   matchChannelTemplates,
+  messageBodyToHtml,
   normalizeChannelName,
   normalizeTemplateTitle,
   parseMentions,
@@ -35,17 +37,25 @@ describe("attachment mime types", () => {
     expect(isImageAttachmentMimeType("image/svg+xml", "logo.svg")).toBe(false);
   });
 
-  it("accepts any file type for messages when size is valid", () => {
+  it("uses the ticket MIME allowlist and size policy for messages", () => {
     expect(() =>
       validateMessageAttachmentMeta({
+        mimeType: "application/pdf",
         sizeBytes: 1024,
       }),
     ).not.toThrow();
     expect(() =>
       validateMessageAttachmentMeta({
+        mimeType: "application/pdf",
         sizeBytes: 0,
       }),
     ).toThrow(/size/);
+    expect(() =>
+      validateMessageAttachmentMeta({
+        mimeType: "text/html",
+        sizeBytes: 1024,
+      }),
+    ).toThrow(/type/);
   });
 
   it("falls back to octet-stream for unknown extensions", () => {
@@ -154,6 +164,12 @@ describe("message formatting", () => {
     expect(
       applyLinkFormat("hello", 0, 0, "https://tuuo.test", "TUUO").value,
     ).toBe("<https://tuuo.test|TUUO>hello");
+    expect(isSafeMessageLink("https://tuuo.test/path")).toBe(true);
+    expect(isSafeMessageLink("javascript:alert(1)")).toBe(false);
+    expect(isSafeMessageLink("data:text/html,unsafe")).toBe(false);
+    expect(
+      applyLinkFormat("hello", 0, 0, "javascript:alert(1)", "Unsafe"),
+    ).toEqual({ value: "hello", selectionStart: 0, selectionEnd: 0 });
   });
 
   it("splits body blocks", () => {
@@ -165,6 +181,18 @@ describe("message formatting", () => {
       { type: "ordered", items: ["first", "second"] },
       { type: "paragraph", lines: ["plain"] },
     ]);
+  });
+
+  it("generates an HTML subset without treating the input as HTML", () => {
+    expect(messageBodyToHtml("*bold* and _italic_")).toBe(
+      "<p><strong>bold</strong> and <em>italic</em></p>",
+    );
+    expect(messageBodyToHtml("*<script>alert(1)</script>*")).toBe(
+      "<p><strong>&lt;script&gt;alert(1)&lt;/script&gt;</strong></p>",
+    );
+    expect(messageBodyToHtml("- one\n- two")).toBe(
+      "<ul><li>one</li><li>two</li></ul>",
+    );
   });
 });
 

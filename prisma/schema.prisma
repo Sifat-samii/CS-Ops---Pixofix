@@ -70,6 +70,9 @@ model User {
   auditActions       AuditLog[]    @relation("AuditActor")
   auditTargets       AuditLog[]    @relation("AuditTarget")
   assignedTickets    TicketAssignment[]
+  followedTickets    TicketFollower[]    @relation("TicketFollowerUser")
+  createdTicketFollowers TicketFollower[] @relation("TicketFollowerCreator")
+  createdTicketViews TicketView[]      @relation("TicketViewCreator")
   ticketStatusEvents TicketStatusEvent[]
   ticketMessages     TicketMessage[]
   notifications      Notification[]
@@ -101,7 +104,8 @@ model User {
   weeklyHolidayWorkingDays WeeklyHolidayWorkingDay[] @relation("WeeklyHolidayWorkingDayCreator")
   handoversFrom          TicketHandover[] @relation("HandoverFrom")
   handoversTo            TicketHandover[] @relation("HandoverTo")
-  createdNotices         Notice[] @relation("NoticeCreator")
+  ticketReleases         TicketRelease[]  @relation("TicketReleaseActor")
+  previousTicketReleases TicketRelease[]  @relation("TicketReleasePreviousAssignee")
   profileEditRequests    ProfileEditRequest[] @relation("ProfileEditRequestSubject")
   reviewedProfileEditRequests ProfileEditRequest[] @relation("ProfileEditRequestReviewer")
 }
@@ -176,6 +180,11 @@ enum AttendanceStatus {
 enum AttendanceSource {
   AUTO
   ADMIN
+}
+
+enum TicketReleaseCause {
+  EXECUTIVE
+  AUTO_SIGN_OFF
 }
 
 enum OvertimeSource {
@@ -271,6 +280,8 @@ model AvailabilityInterval {
 
   @@index([userId, endedAt])
   @@index([userId, workDate])
+  // One open interval per user is SQL-only:
+  // AvailabilityInterval_userId_open_key WHERE endedAt IS NULL
 }
 
 model LeaveRequest {
@@ -344,6 +355,8 @@ model OvertimeEntry {
   note         String?
   source       OvertimeSource
   status       OvertimeStatus
+  startedAt    DateTime?
+  endedAt      DateTime?
   createdById  String
   reviewedById String?
   reviewedAt   DateTime?
@@ -385,15 +398,18 @@ model AuditLog {
   id        String   @id @default(cuid())
   actorId   String
   targetId  String
+  ticketId  String?
   action    String
   details   Json
   timestamp DateTime @default(now())
   actor     User     @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
   target    User     @relation("AuditTarget", fields: [targetId], references: [id], onDelete: Restrict)
+  ticket    Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull)
 
   @@index([actorId, timestamp])
   @@index([targetId, timestamp])
   @@index([action, timestamp])
+  @@index([ticketId, timestamp])
 }
 
 model LoginThrottle {
@@ -415,7 +431,6 @@ model SystemSetting {
 enum TicketStatus {
   NEW
   OPEN
-  IN_PROGRESS
   PENDING_CUSTOMER
   ON_HOLD
   RESOLVED
@@ -429,10 +444,23 @@ enum TicketPriority {
   LOW
 }
 
+enum TicketViewSort {
+  NEWEST
+  OLDEST
+  LAST_ACTIVITY
+  FIRST_RESPONSE_DUE
+  PRIORITY_HIGH
+}
+
 enum TicketMessageDirection {
   INBOUND
   OUTBOUND
   INTERNAL
+}
+
+enum TicketWorkstream {
+  CLIENT_SUPPORT
+  ORDER_DESK
 }
 
 enum TicketCategory {
@@ -441,6 +469,7 @@ enum TicketCategory {
   APPROVAL
   FEEDBACK
   COMMUNICATION
+  INTERNAL_COMMUNICATION
   SYSTEM_NOTIFICATION
   OOO_BOUNCE
 }
@@ -497,9 +526,13 @@ model EmailMailbox {
 model EmailSyncCursor {
   id         String       @id @default(cuid())
   mailboxId  String       @unique
-  historyId  String
-  watchExpiry DateTime?
-  updatedAt  DateTime     @updatedAt
+  historyId              String
+  watchExpiry            DateTime?
+  lastSuccessfulSyncAt   DateTime?
+  lastAttemptAt          DateTime?
+  lastError              String?
+  consecutiveFailureCount Int          @default(0)
+  updatedAt              DateTime     @updatedAt
   mailbox    EmailMailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
 }
 
@@ -546,19 +579,25 @@ model Ticket {
   resolvedAt          DateTime?
   slaPausedAt         DateTime?
   slaPausedMs         Int                @default(0)
+  workstream          TicketWorkstream   @default(CLIENT_SUPPORT)
   category            TicketCategory     @default(COMMUNICATION)
   intakeChannel       IntakeChannel      @default(EMAIL)
   actionable          Boolean            @default(true)
+  tags                String[]           @default([])
   projectReference    String?
   clientDueAt         DateTime?
   clientDueLabel      String?
   clientId            String?
+  followUpOfId        String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   mailbox             EmailMailbox       @relation(fields: [mailboxId], references: [id], onDelete: Restrict)
   slaPolicy           SlaPolicy          @relation(fields: [slaPolicyId], references: [id], onDelete: Restrict)
   client              Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  followUpOf          Ticket?            @relation("TicketFollowUp", fields: [followUpOfId], references: [id], onDelete: Restrict)
+  followUps           Ticket[]           @relation("TicketFollowUp")
   assignment          TicketAssignment?
+  followers           TicketFollower[]
   messages            TicketMessage[]
   statusEvents        TicketStatusEvent[]
   slaEvents           SlaEvent[]
@@ -569,8 +608,13 @@ model Ticket {
   presence            TicketPresence[]
   readCursors         TicketReadCursor[]
   handoverItems       TicketHandoverItem[]
+  releases            TicketRelease[]
+  auditLogs           AuditLog[]
 
-  @@unique([mailboxId, gmailThreadId])
+  // One-open-thread unique is SQL-only: Ticket_mailboxId_gmailThreadId_open_key
+  // WHERE status <> CLOSED. Prisma cannot declare partial unique indexes.
+  @@index([mailboxId, gmailThreadId])
+  @@index([followUpOfId])
   @@index([status, priority])
   @@index([customerEmail])
   @@index([mailboxId])
@@ -578,6 +622,30 @@ model Ticket {
   @@index([actionable])
   @@index([projectReference])
   @@index([status])
+  @@index([workstream, actionable, status])
+  @@index([workstream, actionable, status, createdAt])
+  @@index([updatedAt])
+  @@index([firstResponseDueAt])
+  @@index([status, resolvedAt])
+  @@index([clientId, createdAt])
+  @@index([tags(ops: ArrayOps)], type: Gin)
+}
+
+model TicketView {
+  id          String         @id @default(cuid())
+  slug        String         @unique
+  name        String
+  description String?
+  conditions  Json
+  sort        TicketViewSort @default(NEWEST)
+  adminOnly   Boolean        @default(false)
+  position    Int            @default(0)
+  createdById String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  createdBy   User           @relation("TicketViewCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([adminOnly, position])
 }
 
 model TicketAssignment {
@@ -590,6 +658,37 @@ model TicketAssignment {
   assignee   User                   @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
 
   @@index([assigneeId])
+}
+
+model TicketRelease {
+  id                 String              @id @default(cuid())
+  ticketId           String
+  releasedById       String
+  previousAssigneeId String
+  reason             String
+  cause              TicketReleaseCause  @default(EXECUTIVE)
+  createdAt          DateTime            @default(now())
+  ticket             Ticket              @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  releasedBy         User                @relation("TicketReleaseActor", fields: [releasedById], references: [id], onDelete: Restrict)
+  previousAssignee   User                @relation("TicketReleasePreviousAssignee", fields: [previousAssigneeId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([createdAt])
+  @@index([cause, createdAt])
+}
+
+model TicketFollower {
+  id          String   @id @default(cuid())
+  ticketId    String
+  userId      String
+  createdById String
+  createdAt   DateTime @default(now())
+  ticket      Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user        User     @relation("TicketFollowerUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy   User     @relation("TicketFollowerCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([ticketId, userId])
+  @@index([userId])
 }
 
 model TicketHandover {
@@ -610,6 +709,7 @@ model TicketHandover {
 
   @@index([fromUserId, status])
   @@index([toUserId, status])
+  @@index([workDate, status])
 }
 
 model TicketHandoverItem {
@@ -644,6 +744,7 @@ model TicketMessage {
   direction       TicketMessageDirection
   fromAddress     String
   toAddresses     String[]
+  ccAddresses     String[] @default([])
   subject         String
   textBody        String
   htmlBody        String?
@@ -684,20 +785,7 @@ model Notification {
   ticket    Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
-}
-
-model Notice {
-  id          String   @id @default(cuid())
-  title       String
-  body        String
-  pinned      Boolean  @default(false)
-  expiresAt   DateTime?
-  createdById String
-  createdAt   DateTime @default(now())
-  createdBy   User     @relation("NoticeCreator", fields: [createdById], references: [id], onDelete: Restrict)
-
-  @@index([pinned, createdAt])
-  @@index([expiresAt])
+  @@index([userId, type, createdAt])
 }
 
 model Attachment {
@@ -774,6 +862,8 @@ model ClientContact {
 
   @@index([clientId])
   @@index([email])
+  // Unique lower(email) WHERE email IS NOT NULL AND kind IN (POC, CC)
+  // is SQL-only: ClientContact_email_lower_key. INTERNAL staff CCs may repeat.
 }
 
 model TicketFileLink {
@@ -987,6 +1077,8 @@ model SopScenario {
   sortOrder   Int          @default(0)
   steps       SopStep[]
   procedure   SopProcedure @relation(fields: [procedureId], references: [id], onDelete: Cascade)
+
+  @@index([procedureId])
 }
 
 model SopStep {
@@ -1000,4 +1092,6 @@ model SopStep {
   priority       SopStepPriority @default(NORMAL)
   sortOrder      Int             @default(0)
   scenario       SopScenario     @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+
+  @@index([scenarioId])
 }

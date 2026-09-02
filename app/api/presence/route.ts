@@ -5,7 +5,7 @@ import type { AppRole } from "../../../lib/auth/authorization";
 import { listPresenceStatuses } from "../../../lib/presence/server/presence-service";
 import { getPrismaClient } from "../../../lib/prisma";
 import type { PresenceState } from "../../../lib/tickets/domain/presence";
-import { isReplyBlockedByPresence } from "../../../lib/tickets/domain/presence";
+import { ticketPresenceView } from "../../../lib/tickets/domain/presence";
 import {
   heartbeatTicketPresence,
   listTicketPresence,
@@ -20,7 +20,12 @@ function actorFromSession(user: {
 
 export async function GET(request: Request) {
   const session = await auth();
-  if (!session?.user?.id || !session.user.role) {
+  if (
+    !session?.user?.id ||
+    !session.user.role ||
+    !session.user.sessionValid ||
+    session.user.mustChangePassword
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -33,13 +38,9 @@ export async function GET(request: Request) {
         role: session.user.role,
       }),
     });
-    return NextResponse.json(
-      {
-        lines: rows.map((row) => row.line),
-        replyBlocked: isReplyBlockedByPresence(rows),
-      },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json(ticketPresenceView(rows), {
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 
   const statuses = await listPresenceStatuses(getPrismaClient());
@@ -51,7 +52,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const session = await auth();
-  if (!session?.user?.id || !session.user.role) {
+  if (
+    !session?.user?.id ||
+    !session.user.role ||
+    !session.user.sessionValid ||
+    session.user.mustChangePassword
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -88,10 +94,11 @@ export async function POST(request: Request) {
       }),
       state,
     });
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Could not update presence.";
-    return NextResponse.json({ error: message }, { status: 403 });
+  } catch {
+    return NextResponse.json(
+      { error: "Could not update presence." },
+      { status: 403 },
+    );
   }
 
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });

@@ -1,7 +1,7 @@
 # CS Ops SOP content (system-native)
 
 Date: 2026-08-23  
-Last updated: 2026-09-01  
+Last updated: 2026-09-02  
 Status: Approved content for seed — **not** a copy of `team_sops.html`  
 Prerequisite: Shift ticket handover shipped (`/workspace/handover`)
 
@@ -125,7 +125,7 @@ Roles: `ADMIN` authors/publishes. `CS_EXECUTIVE` runs wizards. Both can open the
 1. **Review Support Desk → My Tickets**  
    Every actionable non-closed ticket must be finished or selected for handover.
 2. **Open Handover**  
-   Go to `/workspace/handover`. Select incoming-shift colleague (rostered next shift). Fill: completed / needs action / urgent / client commitments.
+   Go to `/workspace/handover`. Select any other active CS executive in **Employee** (published shift tag when rostered; unrostered people stay selectable). Fill: completed / needs action / urgent / client commitments.
 3. **Submit and wait**  
    Status shows **Waiting for acknowledgment**. Tickets stay on your My Tickets until Accept.
 4. **Do not sign off yet**  

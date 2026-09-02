@@ -96,7 +96,7 @@ describe("SLA breach worker", () => {
         firstRespondedAt: new Date("2026-08-16T00:30:00.000Z"),
         resolutionDueAt: new Date("2026-08-16T01:00:00.000Z"),
         resolvedAt: null,
-        status: "IN_PROGRESS",
+        status: "OPEN",
       },
     });
 

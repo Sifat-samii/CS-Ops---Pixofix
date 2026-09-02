@@ -97,7 +97,7 @@ describe("getSupportMetrics", () => {
       to: new Date("2026-08-08T00:00:00.000Z"),
     });
 
-    expect(metrics.openCount).toBe(1);
+    expect(metrics.openCount).toBe(2);
     expect(metrics.resolvedCount).toBe(1);
     expect(metrics.breachCount).toBe(1);
     expect(metrics.slaComplianceFirstResponse).toBe(0.5);
@@ -109,6 +109,7 @@ describe("getSupportMetrics", () => {
       APPROVAL: 0,
       FEEDBACK: 0,
       COMMUNICATION: 0,
+      INTERNAL_COMMUNICATION: 0,
       SYSTEM_NOTIFICATION: 1,
       OOO_BOUNCE: 0,
     });

@@ -53,7 +53,7 @@ export function MessagesUnreadBadge({ count }: { count: number }) {
   return (
     <span
       aria-label={`${liveCount} unread conversations`}
-      className="ml-auto min-w-4 rounded-full bg-accent px-1.5 py-px text-center text-[10px] font-semibold text-white"
+      className="sidebar-unread-badge ml-auto min-w-4 rounded-full bg-accent px-1.5 py-px text-center text-[10px] font-semibold text-white"
     >
       {liveCount}
     </span>

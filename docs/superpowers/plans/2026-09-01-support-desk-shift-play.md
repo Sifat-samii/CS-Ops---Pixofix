@@ -4,7 +4,9 @@
 
 **Goal:** Rebuild `/workspace/support-desk` as Shift Play (next-work stack + Admin floor) per [2026-09-01-support-desk-shift-play-design.md](../specs/2026-09-01-support-desk-shift-play-design.md), without turning the page into a ticket browser.
 
-**Architecture:** Pure domain ranks and names the next step (`desk-play.ts`, `next-best-action.ts`). `loadDeskPlay` loads CLIENT_SUPPORT live My Tickets and the Claim queue in one transaction, then the page renders a role-split stack. Claim/Release keep `takeTicket` / `releaseTicket`. Ticket detail reads `?nba=` and opens AI assist. Human-only email is unchanged.
+**Architecture:** Pure domain ranks and names the next step (`desk-play.ts`, `next-best-action.ts`). `loadDeskPlay` loads CLIENT_SUPPORT live My Tickets and the Claim queue in one transaction, then the page renders a role-split stack. Claim/Release keep `takeTicket` / `releaseTicket`. Human-only email is unchanged.
+
+> **Later change (2026-09-01):** Open ticket is `/workspace/tickets/[id]` with no query. Ticket detail always starts on **Client details**. Task 6 (`?nba=` opens AI assist) is implementation history and must not be re-applied. Authoritative now: [2026-09-01-support-desk-shift-play-design.md](../specs/2026-09-01-support-desk-shift-play-design.md).
 
 **Tech Stack:** Next.js App Router, Prisma, existing SLA/`evaluateSla`, Vitest unit + PGlite integration, Playwright e2e.
 
@@ -536,7 +538,7 @@ Do not rename `takeTicket`. Do not change Views bulk behavior.
 
 ---
 
-### Task 6: `?nba=` opens AI assist
+### Task 6: `?nba=` opens AI assist (historical — do not re-apply)
 
 **Files:**
 - Modify: `app/(protected)/workspace/tickets/[ticketId]/page.tsx` — accept `searchParams.nba`

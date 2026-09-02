@@ -37,6 +37,9 @@ export async function maintainGmailMailboxes(
 
   for (const mailbox of mailboxes) {
     if (!shouldMaintain(mailbox.address)) {
+      process.stderr.write(
+        `gmail_maintain_skipped mailbox=${mailbox.address} reason=missing_credentials\n`,
+      );
       continue;
     }
     const adapter = getAdapter({

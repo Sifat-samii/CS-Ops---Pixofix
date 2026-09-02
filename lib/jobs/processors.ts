@@ -1,3 +1,4 @@
+import type { PrismaClient } from "../../generated/prisma/client";
 import { analyzeTicket } from "../ai/analyze-ticket";
 import { getAiProvider } from "../ai/factory";
 import { getGmailAdapter } from "../gmail/adapter-factory";
@@ -70,20 +71,20 @@ export async function processGmailSyncJob(payload: {
     }
   } catch (error) {
     const attemptCount = (event?.attemptCount ?? 0) + 1;
-    const exhausted = attemptCount >= 5;
-    const retryDelayMs = Math.min(15 * 60_000, 5_000 * 2 ** (attemptCount - 1));
+    const retryDelayMs = Math.min(
+      15 * 60_000,
+      5_000 * 2 ** Math.min(attemptCount - 1, 8),
+    );
     await prisma.emailEvent.updateMany({
       where: {
         mailboxId: payload.mailboxId,
         providerEventId: payload.providerEventId,
       },
       data: {
-        status: exhausted ? "FAILED" : "QUEUED",
+        status: "QUEUED",
         attemptCount,
         lastError: error instanceof Error ? error.name : "UnknownError",
-        nextAttemptAt: exhausted
-          ? null
-          : new Date(Date.now() + retryDelayMs),
+        nextAttemptAt: new Date(Date.now() + retryDelayMs),
       },
     });
     throw error;
@@ -155,8 +156,28 @@ export async function replayFailedEmailEvents() {
   return failed.length;
 }
 
+export async function recoverStaleEmailEvents(
+  prisma: PrismaClient,
+  options: { now?: Date; leaseMs?: number } = {},
+) {
+  const now = options.now ?? new Date();
+  const leaseMs = options.leaseMs ?? 5 * 60_000;
+  return prisma.emailEvent.updateMany({
+    where: {
+      status: "PROCESSING",
+      updatedAt: { lte: new Date(now.getTime() - leaseMs) },
+    },
+    data: {
+      status: "QUEUED",
+      nextAttemptAt: null,
+      lastError: "WorkerLeaseExpired",
+    },
+  });
+}
+
 export async function processQueuedEmailEvents() {
   const prisma = getPrismaClient();
+  await recoverStaleEmailEvents(prisma);
   const queued = await prisma.emailEvent.findMany({
     where: {
       status: "QUEUED",

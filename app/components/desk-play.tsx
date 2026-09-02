@@ -1,41 +1,42 @@
-import { ArrowRightLeft, Inbox, UsersRound } from "lucide-react";
+﻿import { ArrowRightLeft, Flame, Inbox } from "lucide-react";
 import Link from "next/link";
 
 import type { AppRole } from "../../lib/auth/authorization";
-import { PRESENCE_LABELS, PRESENCE_TONE } from "../../lib/presence/domain/indicator";
-import { categoryLabel } from "../../lib/tickets/domain/category-labels";
+import { PRESENCE_TONE } from "../../lib/presence/domain/indicator";
+import { OVERLOADED_LIVE_COUNT } from "../../lib/tickets/domain/desk-play";
 import {
   claimAllowed,
   pagePrimaryKind,
   type NextBestActionKind,
 } from "../../lib/tickets/domain/next-best-action";
-import { statusLabel } from "../../lib/tickets/domain/status-label";
-import { statusBadgeTone } from "../../lib/tickets/domain/status-tone";
-import type { DeskPlay, DeskPlayRow } from "../../lib/tickets/server/dashboard";
-import type { TicketListView } from "../../lib/tickets/server/ticket-service";
 import {
-  ClaimTicketForm,
-  DeskPlayUpdated,
-  ReleaseTicketForm,
-} from "./desk-play-controls";
+  FLOOR_PRESENCE_LABELS,
+  type DeskFloorPresence,
+  type DeskPlay,
+} from "../../lib/tickets/server/dashboard";
+import type { TicketListView } from "../../lib/tickets/server/ticket-service";
+import { DeskClaimRail, PlayTicketCard } from "./desk-claim-rail";
+import { DeskPlayUpdated } from "./desk-play-controls";
 import { DeskRefresh } from "./desk-refresh";
 import { PageHeader } from "./page-header";
-import { TicketChromeBadge } from "./ticket-chrome-badge";
 
 const PAGE_CTA_KINDS = new Set<NextBestActionKind>([
   "PRESENT",
   "ACCEPT_HANDOVER",
   "BLOCKED_SIGNOFF",
 ]);
+const FLOOR_PRESENCE_TONE: Record<DeskFloorPresence, string> = {
+  ...PRESENCE_TONE,
+  OFFLINE: "bg-border",
+};
 
 export function DeskPlayView({
   play,
   role,
-  view,
 }: {
   play: DeskPlay;
   role: AppRole;
-  view: TicketListView;
+  view?: TicketListView;
 }) {
   const isAdmin = role === "ADMIN";
   const canClaim = isAdmin || claimAllowed(play.ops.clockAction);
@@ -48,8 +49,6 @@ export function DeskPlayView({
   const recommendedIsPageCta = primary !== null && PAGE_CTA_KINDS.has(primary);
   const recommendedTicket = recommendedIsPageCta ? null : (play.liveItems[0] ?? null);
   const upNext = recommendedTicket ? play.liveItems.slice(1) : play.liveItems;
-  const showClaimQueue =
-    isAdmin || play.liveTotal === 0 || view === "unassigned";
   const onShift = play.ops.clockAction === "signOff";
   const showClear =
     !isAdmin &&
@@ -62,14 +61,9 @@ export function DeskPlayView({
       <DeskRefresh paused={process.env.PLAYWRIGHT === "1"} />
       <PageHeader
         actions={
-          <div className="flex items-center gap-3">
+          isAdmin ? undefined : (
             <DeskPlayUpdated refreshedAt={play.refreshedAt.toISOString()} />
-            {isAdmin ? (
-              <Link className="ui-btn ui-btn-primary h-9" href="/workspace/assignment">
-                <UsersRound aria-hidden size={15} /> Assignment
-              </Link>
-            ) : null}
-          </div>
+          )
         }
         kicker="Workspace"
         title="Support Desk"
@@ -77,132 +71,99 @@ export function DeskPlayView({
 
       {isAdmin && play.floor ? <AdminFloor play={play} /> : null}
 
-      {!isAdmin ? (
-        <>
-          <BlockerBanners
-            blocksSignOff={play.ops.blocksSignOff}
-            clockAction={play.ops.clockAction}
-            incomingHandovers={play.ops.incomingHandovers}
-          />
+      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_32rem] xl:items-start">
+        <div className="min-w-0 space-y-4">
+          {!isAdmin ? (
+            <>
+              <BlockerBanners
+                blocksSignOff={play.ops.blocksSignOff}
+                clockAction={play.ops.clockAction}
+                incomingHandovers={play.ops.incomingHandovers}
+              />
 
-          {recommendedIsPageCta && primary ? (
-            <PageCtaCard kind={primary} />
-          ) : recommendedTicket ? (
-            <PlayTicketCard
-              canClaim={canClaim}
-              canOpen
-              isAdmin={false}
-              own
-              recommended
-              row={recommendedTicket}
-            />
+              {recommendedIsPageCta && primary ? (
+                <PageCtaCard kind={primary} />
+              ) : recommendedTicket ? (
+                <PlayTicketCard
+                  canClaim={canClaim}
+                  canOpen
+                  isAdmin={false}
+                  own
+                  recommended
+                  row={recommendedTicket}
+                />
+              ) : null}
+
+              {upNext.length > 0 ? (
+                <section aria-label="Up next" className="space-y-2">
+                  <h2 className="ui-kicker">Up next</h2>
+                  <ul className="space-y-2">
+                    {upNext.map((row) => (
+                      <li key={row.id}>
+                        <PlayTicketCard
+                          canClaim={canClaim}
+                          canOpen
+                          compact
+                          isAdmin={false}
+                          own
+                          row={row}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  {play.liveRemainder > 0 ? (
+                    <p className="text-xs text-muted">
+                      {play.liveRemainder} more on{" "}
+                      <Link className="underline" href="/workspace/tickets">
+                        Ticket Management
+                      </Link>
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+
+              {play.waitingOnCustomer > 0 ? (
+                <p className="text-sm text-muted">
+                  <Link className="underline" href="/workspace/tickets">
+                    {play.waitingOnCustomer} waiting on customer
+                  </Link>
+                </p>
+              ) : null}
+
+              {showClear ? (
+                <p className="rounded-xl border border-border bg-white/[0.02] px-4 py-6 text-sm text-muted">
+                  You&apos;re clear
+                  {play.waitingOnCustomer > 0
+                    ? ` · ${play.waitingOnCustomer} waiting on customer`
+                    : ""}
+                </p>
+              ) : null}
+            </>
           ) : null}
 
-          {upNext.length > 0 ? (
-            <section aria-label="Up next" className="space-y-2">
-              <h2 className="ui-kicker">Up next</h2>
+          {isAdmin && play.liveTotal > 0 ? (
+            <section aria-label="My Tickets" className="space-y-2">
+              <h2 className="ui-kicker">My Tickets</h2>
               <ul className="space-y-2">
-                {upNext.map((row) => (
+                {play.liveItems.map((row) => (
                   <li key={row.id}>
                     <PlayTicketCard
                       canClaim={canClaim}
                       canOpen
                       compact
-                      isAdmin={false}
+                      isAdmin
                       own
                       row={row}
                     />
                   </li>
                 ))}
               </ul>
-              {play.liveRemainder > 0 ? (
-                <p className="text-xs text-muted">
-                  {play.liveRemainder} more on{" "}
-                  <Link className="underline" href="/workspace/tickets">
-                    Ticket Management
-                  </Link>
-                </p>
-              ) : null}
             </section>
           ) : null}
+        </div>
 
-          {play.waitingOnCustomer > 0 ? (
-            <p className="text-sm text-muted">
-              <Link className="underline" href="/workspace/tickets">
-                {play.waitingOnCustomer} waiting on customer
-              </Link>
-            </p>
-          ) : null}
-
-          {showClear ? (
-            <p className="rounded-xl border border-border bg-white/[0.02] px-4 py-6 text-sm text-muted">
-              You’re clear
-              {play.waitingOnCustomer > 0
-                ? ` · ${play.waitingOnCustomer} waiting on customer`
-                : ""}
-            </p>
-          ) : null}
-        </>
-      ) : null}
-
-      {showClaimQueue ? (
-        <section aria-label={isAdmin ? "Queue peek" : "Claim queue"} className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="ui-kicker">
-              {isAdmin ? "Queue peek" : "Claim"}
-              {play.claimTotal > 0 ? ` · ${play.claimTotal}` : ""}
-            </h2>
-            {isAdmin ? (
-              <Link className="text-xs underline" href="/workspace/assignment">
-                Assign on Assignment
-              </Link>
-            ) : null}
-          </div>
-          {play.claimItems.length === 0 ? (
-            <p className="text-sm text-muted">No unassigned live tickets.</p>
-          ) : (
-            <ul className="space-y-2">
-              {play.claimItems.map((row) => (
-                <li key={row.id}>
-                  <PlayTicketCard
-                    canClaim={canClaim}
-                    canOpen={isAdmin}
-                    compact
-                    isAdmin={isAdmin}
-                    own={false}
-                    row={row}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-          {play.claimRemainder > 0 ? (
-            <p className="text-xs text-muted">
-              {play.claimRemainder} more unassigned on Ticket Management
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-
-      {isAdmin && play.liveTotal > 0 ? (
-        <section aria-label="My Tickets" className="space-y-2">
-          <h2 className="ui-kicker">My Tickets</h2>
-          <ul className="space-y-2">
-            {play.liveItems.map((row) => (
-              <li key={row.id}>
-                <PlayTicketCard
-                  canClaim={canClaim}
-                  canOpen
-                  compact
-                  isAdmin
-                  own
-                  row={row}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+        <DeskClaimRail canClaim={canClaim} isAdmin={isAdmin} play={play} />
+      </div>
     </section>
   );
 }
@@ -305,93 +266,6 @@ function PageCtaCard({ kind }: { kind: NextBestActionKind }) {
   );
 }
 
-function PlayTicketCard({
-  canClaim,
-  canOpen,
-  compact = false,
-  isAdmin,
-  own,
-  recommended = false,
-  row,
-}: {
-  canClaim: boolean;
-  canOpen: boolean;
-  compact?: boolean;
-  isAdmin: boolean;
-  own: boolean;
-  recommended?: boolean;
-  row: DeskPlayRow;
-}) {
-  const party = row.clientInternalName ?? row.customerEmail;
-  const title = (
-    <span className="font-mono text-sm text-accent">{row.number}</span>
-  );
-  return (
-    <article
-      className={`rounded-xl border border-border bg-white/[0.02] ${compact ? "px-4 py-3" : "px-5 py-4"}`}
-    >
-      {recommended ? <p className="ui-kicker mb-2">Recommended</p> : null}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {canOpen ? (
-              <Link
-                className="hover:underline"
-                href={`/workspace/tickets/${row.id}?nba=${row.nba.kind}`}
-              >
-                {title}
-              </Link>
-            ) : (
-              <span title="Claim this ticket to open it">{title}</span>
-            )}
-            <TicketChromeBadge className={statusBadgeTone(row.status)}>
-              {statusLabel(row.status)}
-            </TicketChromeBadge>
-            {row.officeStatus ? (
-              <span className="text-xs text-muted">
-                {row.officeStatus === "open" ? "Open" : "Sleeping"}
-              </span>
-            ) : null}
-          </div>
-          <p className="truncate text-sm">{party}</p>
-          <p className="truncate text-sm text-muted">{row.subject}</p>
-          <p className="text-xs text-muted">
-            {categoryLabel(row.category)} · {clockLabel(row.clockRemainingMs)}
-          </p>
-          <p className="text-sm">
-            {row.nba.reason}
-            {row.nba.sopCode ? (
-              <span className="text-muted"> · {row.nba.sopCode}</span>
-            ) : null}
-          </p>
-          {row.boostWhy ? (
-            <p className="text-xs text-accent">{row.boostWhy}</p>
-          ) : null}
-          {!canOpen ? (
-            <p className="text-[11px] text-muted">Claim this ticket to open it</p>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
-          {canOpen ? (
-            <Link
-              className="ui-btn ui-btn-primary h-8 px-3 text-xs"
-              href={`/workspace/tickets/${row.id}?nba=${row.nba.kind}`}
-            >
-              Open ticket
-            </Link>
-          ) : (
-            <ClaimTicketForm disabled={!canClaim} ticketId={row.id} />
-          )}
-          {own ? <ReleaseTicketForm ticketId={row.id} /> : null}
-          {canOpen && !own && isAdmin ? (
-            <ClaimTicketForm disabled={!canClaim} ticketId={row.id} />
-          ) : null}
-        </div>
-      </div>
-    </article>
-  );
-}
-
 function AdminFloor({ play }: { play: DeskPlay }) {
   const floor = play.floor;
   if (!floor) {
@@ -402,76 +276,113 @@ function AdminFloor({ play }: { play: DeskPlay }) {
       aria-label="Desk coverage"
       className="space-y-3 rounded-xl border border-border bg-white/[0.02] px-4 py-3"
     >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="ui-kicker">Desk coverage</h2>
+        <DeskPlayUpdated refreshedAt={play.refreshedAt.toISOString()} />
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         {floor.presence.map((chip) => (
           <span
             className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1 text-xs"
             key={chip.state}
           >
-            <span className={`size-2 rounded-full ${PRESENCE_TONE[chip.state]}`} />
+            <span className={`size-2 rounded-full ${FLOOR_PRESENCE_TONE[chip.state]}`} />
             {chip.label} {chip.count}
           </span>
         ))}
-        <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs">
+        <span
+          className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs"
+          title="Unassigned live tickets"
+        >
           <Inbox aria-hidden size={12} /> Queue {floor.queueSize}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs">
-          Hot {floor.hotQueueCount}
+        <span
+          className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs"
+          title="Unassigned overdue or due within 2 hours"
+        >
+          <Flame aria-hidden size={12} /> Hot {floor.hotQueueCount}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs">
-          <ArrowRightLeft aria-hidden size={12} /> Today {floor.handoverBatchesToday}
-        </span>
+        <Link
+          className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs hover:bg-hover-fill"
+          href="/workspace/handover"
+          title="Handover batches dated today"
+        >
+          <ArrowRightLeft aria-hidden size={12} /> Handovers {floor.handoverBatchesToday}
+        </Link>
+        {floor.flags.map((flag) => (
+          <span
+            className="rounded-lg border border-warning/30 bg-warning/[0.08] px-2 py-1 text-xs"
+            key={flag.kind}
+          >
+            {flag.label}
+          </span>
+        ))}
       </div>
-      {floor.flags.length > 0 ? (
-        <ul className="flex flex-wrap gap-2">
-          {floor.flags.map((flag) => (
-            <li
-              className="rounded-lg border border-warning/30 bg-warning/[0.08] px-2 py-1 text-xs"
-              key={flag.kind}
-            >
-              {flag.label}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {floor.people.length > 0 ? (
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="text-xs text-muted">
-              <th className="py-1 font-medium">Who</th>
-              <th className="py-1 font-medium">Presence</th>
-              <th className="py-1 font-medium">Live</th>
-            </tr>
-          </thead>
-          <tbody>
-            {floor.people.map((person) => (
-              <tr className="border-t border-border/60" key={person.userId}>
-                <td className="py-1.5">{person.name}</td>
-                <td className="py-1.5">
+        <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {floor.people.map((person) => {
+            const overloaded = person.liveCount >= OVERLOADED_LIVE_COUNT;
+            return (
+              <li
+                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${
+                  overloaded
+                    ? "border-warning/40 bg-warning/[0.07]"
+                    : "border-border"
+                }`}
+                key={person.userId}
+              >
+                <span className="min-w-0 truncate font-medium">{person.name}</span>
+                <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
                   <span className="inline-flex items-center gap-1.5">
                     <span
-                      className={`size-2 rounded-full ${PRESENCE_TONE[person.presence]}`}
+                      className={`size-2 rounded-full ${FLOOR_PRESENCE_TONE[person.presence]}`}
                     />
-                    {PRESENCE_LABELS[person.presence]}
+                    {FLOOR_PRESENCE_LABELS[person.presence]}
                   </span>
-                </td>
-                <td className="py-1.5">{person.liveCount}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <span
+                    className={overloaded ? "font-semibold text-warning" : undefined}
+                  >
+                    {person.liveCount} live
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
-        <p className="text-sm text-muted">No executives on the floor map.</p>
+        <p className="text-sm text-muted">No active executives to show.</p>
       )}
+      {floor.recentReleases.length > 0 ? (
+        <section aria-label="Recent releases" className="space-y-1.5 border-t border-border/60 pt-3">
+          <h3 className="ui-kicker">Recent releases</h3>
+          <ul className="space-y-1">
+            {floor.recentReleases.map((release) => (
+              <li className="text-sm" key={release.id}>
+                <Link
+                  className="font-mono text-accent hover:underline"
+                  href={`/workspace/tickets/${release.ticketId}`}
+                >
+                  {release.ticketNumber}
+                </Link>
+                <span className="text-muted"> · {release.releasedByName} · </span>
+                {release.cause === "AUTO_SIGN_OFF" ? (
+                  <span className="text-warning">Auto sign-off · </span>
+                ) : null}
+                <span title={release.reason}>
+                  {truncateReleaseReason(release.reason)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </section>
   );
 }
 
-function clockLabel(ms: number): string {
-  const overdue = ms < 0;
-  const totalMinutes = Math.max(0, Math.round(Math.abs(ms) / 60_000));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  const body = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-  return overdue ? `Overdue ${body}` : `${body} left`;
+function truncateReleaseReason(reason: string): string {
+  if (reason.length <= 72) {
+    return reason;
+  }
+  return `${reason.slice(0, 71).trimEnd()}…`;
 }

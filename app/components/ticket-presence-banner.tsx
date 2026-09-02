@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { PresenceState } from "../../lib/tickets/domain/presence";
+import type { TicketStatus } from "../../lib/tickets/domain/status";
 import type { TemplateMergeContext } from "../../lib/tickets/domain/template-merge";
-import { TicketConversationSection } from "./ticket-forms";
+import { TicketConversationSection } from "./ticket-conversation-composer";
 
 const POLL_MS = 5_000;
 
@@ -16,11 +17,12 @@ async function postTicketPresence(ticketId: string, state: PresenceState) {
   });
 }
 
-function useTicketPresence(ticketId: string, initialLines: string[]) {
-  const [lines, setLines] = useState(initialLines);
-  const [replyBlocked, setReplyBlocked] = useState(
-    initialLines.some((line) => line.includes("drafting a reply")),
-  );
+function useTicketPresence(
+  ticketId: string,
+  initial: { lines: string[]; replyBlocked: boolean },
+) {
+  const [lines, setLines] = useState(initial.lines);
+  const [replyBlocked, setReplyBlocked] = useState(initial.replyBlocked);
 
   const sync = useCallback(async () => {
     if (document.hidden) {
@@ -103,21 +105,31 @@ export function TicketPresenceBanner({ lines }: { lines: string[] }) {
 }
 
 export function TicketConversationWithPresence({
-  actionable,
-  firstRespondedAt,
+  actorDesignation,
+  actorName,
+  canWork = true,
+  customerEmail,
+  initialCc,
   initialPresence,
+  mailboxAddress,
   mergeContext,
   suggestedReply,
   templates,
   ticketId,
+  ticketStatus,
 }: {
-  actionable: boolean;
-  firstRespondedAt: Date | null;
-  initialPresence: string[];
+  actorDesignation: string;
+  actorName: string;
+  canWork?: boolean;
+  customerEmail: string;
+  initialCc: string[];
+  initialPresence: { lines: string[]; replyBlocked: boolean };
+  mailboxAddress: string;
   mergeContext?: TemplateMergeContext;
   suggestedReply: string | null;
   templates: Array<{ id: string; title: string; body: string }>;
   ticketId: string;
+  ticketStatus: TicketStatus;
 }) {
   const { lines, replyBlocked, notifyDraftActivity } = useTicketPresence(
     ticketId,
@@ -128,14 +140,19 @@ export function TicketConversationWithPresence({
     <>
       <TicketPresenceBanner lines={lines} />
       <TicketConversationSection
-        actionable={actionable}
-        firstRespondedAt={firstRespondedAt}
+        actorDesignation={actorDesignation}
+        actorName={actorName}
+        canWork={canWork}
+        customerEmail={customerEmail}
+        initialCc={initialCc}
+        mailboxAddress={mailboxAddress}
         mergeContext={mergeContext}
         onDraftActivity={notifyDraftActivity}
         replyBlocked={replyBlocked}
         suggestedReply={suggestedReply}
         templates={templates}
         ticketId={ticketId}
+        ticketStatus={ticketStatus}
       />
     </>
   );

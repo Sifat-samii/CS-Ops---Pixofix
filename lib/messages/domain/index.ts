@@ -18,6 +18,8 @@ export {
   applyLinePrefix,
   applyLinkFormat,
   applyTextFormat,
+  isSafeMessageLink,
+  messageBodyToHtml,
   splitMessageBodyBlocks,
   INLINE_FORMAT_MARKERS,
   type MessageBodyBlock,

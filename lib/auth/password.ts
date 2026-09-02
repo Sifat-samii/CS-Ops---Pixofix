@@ -7,7 +7,7 @@ import {
 } from "./validation";
 import { revokeOtherAuthSessions } from "./sessions";
 
-export const ARGON2_OPTIONS = {
+const ARGON2_OPTIONS = {
   type: argon2.argon2id,
   memoryCost: 65_536,
   timeCost: 3,

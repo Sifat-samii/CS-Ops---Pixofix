@@ -10,12 +10,17 @@ import {
   ingestInboundEmail,
   listRelatedTickets,
   listTicketsForUser,
+  mutateTicketTags,
   recordAgentReply,
   updateTicketTriage,
 } from "../../lib/tickets/server/ticket-service";
 import { listReplyTemplates } from "../../lib/tickets/server/reply-templates";
 import { sendTicketReply } from "../../lib/tickets/server/send-ticket-reply";
+import { backfillMailboxTicketSerials } from "../../lib/tickets/server/ticket-number-backfill";
+import { ensureSlaPolicies } from "../../lib/tickets/server/sla-policies";
 import { FakeGmailAdapter } from "../../lib/gmail/fake";
+import { MemoryAntivirus } from "../../lib/antivirus/memory";
+import { MemoryObjectStore } from "../../lib/storage/memory";
 
 describe("ticket persistence and authorization", () => {
   let bridge: PGliteBridge;
@@ -51,12 +56,132 @@ describe("ticket persistence and authorization", () => {
     );
 
     expect(first.created).toBe(true);
-    expect(first.ticket.number).toBe("PXC-000001");
+    expect(first.ticket.number).toBe("S-1");
+    expect(first.ticket.workstream).toBe("CLIENT_SUPPORT");
+    expect(second.ticket.workstream).toBe("CLIENT_SUPPORT");
     expect(duplicate.created).toBe(false);
     expect(duplicate.ticket.id).toBe(first.ticket.id);
-    expect(second.ticket.number).toBe("PXC-000002");
+    expect(second.ticket.number).toBe("S-2");
     await expect(prisma.ticket.count()).resolves.toBe(2);
     await expect(prisma.ticketMessage.count()).resolves.toBe(2);
+  });
+
+  it("issues independent S and D serials per mailbox purpose", async () => {
+    const support = await createMailbox(prisma);
+    const datadesh = await createMailbox(prisma, "cs.datadesh@gmail.com");
+    const portalAlias = await createMailbox(prisma, "orderdata@pixofix.test");
+
+    const firstSupport = await ingestInboundEmail(
+      prisma,
+      inbound(support.id, "s-thread-1", "s-msg-1"),
+    );
+    const firstDatadesh = await ingestInboundEmail(
+      prisma,
+      inbound(datadesh.id, "d-thread-1", "d-msg-1"),
+    );
+    const secondSupport = await ingestInboundEmail(
+      prisma,
+      inbound(support.id, "s-thread-2", "s-msg-2", { subject: "Second support" }),
+    );
+    const secondPortal = await ingestInboundEmail(
+      prisma,
+      inbound(portalAlias.id, "d-thread-2", "d-msg-2", {
+        subject: "Second portal",
+      }),
+    );
+
+    expect(firstSupport.ticket.number.startsWith("S-")).toBe(true);
+    expect(firstDatadesh.ticket.number.startsWith("D-")).toBe(true);
+    expect(secondSupport.ticket.number).toBe(
+      nextSerial(firstSupport.ticket.number),
+    );
+    expect(secondPortal.ticket.number).toBe(
+      nextSerial(firstDatadesh.ticket.number),
+    );
+    expect(firstSupport.ticket.number).not.toBe(firstDatadesh.ticket.number);
+    expect(firstSupport.ticket.workstream).toBe("CLIENT_SUPPORT");
+    expect(firstDatadesh.ticket.workstream).toBe("ORDER_DESK");
+    expect(secondPortal.ticket.workstream).toBe("ORDER_DESK");
+  });
+
+  it("rewrites leftover PXC numbers onto S and D counters by mailbox", async () => {
+    const support = await createMailbox(prisma);
+    const portal = await createMailbox(prisma, "cs.datadesh@gmail.com");
+    await ensureSlaPolicies(prisma);
+    const policy = await prisma.slaPolicy.findUniqueOrThrow({
+      where: { priority: "MEDIUM" },
+    });
+    const due = new Date("2026-08-16T08:00:00.000Z");
+    const olderSupport = await prisma.ticket.create({
+      data: {
+        number: "PXC-000009",
+        mailboxId: support.id,
+        gmailThreadId: "th-pxc-older",
+        subject: "Older support",
+        customerEmail: "ada@example.com",
+        status: "OPEN",
+        slaPolicyId: policy.id,
+        firstResponseDueAt: due,
+        resolutionDueAt: due,
+        createdAt: new Date("2026-08-16T00:00:00.000Z"),
+      },
+    });
+    const portalTicket = await prisma.ticket.create({
+      data: {
+        number: "PXC-000010",
+        mailboxId: portal.id,
+        gmailThreadId: "th-pxc-portal",
+        subject: "Portal leftover",
+        customerEmail: "order@example.com",
+        status: "OPEN",
+        slaPolicyId: policy.id,
+        firstResponseDueAt: due,
+        resolutionDueAt: due,
+        createdAt: new Date("2026-08-16T01:00:00.000Z"),
+      },
+    });
+    const newerSupport = await prisma.ticket.create({
+      data: {
+        number: "PXC-000011",
+        mailboxId: support.id,
+        gmailThreadId: "th-pxc-newer",
+        subject: "Newer support",
+        customerEmail: "ben@example.com",
+        status: "OPEN",
+        slaPolicyId: policy.id,
+        firstResponseDueAt: due,
+        resolutionDueAt: due,
+        createdAt: new Date("2026-08-16T02:00:00.000Z"),
+      },
+    });
+
+    await backfillMailboxTicketSerials(prisma);
+
+    await expect(
+      prisma.ticket.findUniqueOrThrow({ where: { id: olderSupport.id } }),
+    ).resolves.toMatchObject({
+      number: "S-1",
+      workstream: "CLIENT_SUPPORT",
+    });
+    await expect(
+      prisma.ticket.findUniqueOrThrow({ where: { id: portalTicket.id } }),
+    ).resolves.toMatchObject({
+      number: "D-1",
+      workstream: "ORDER_DESK",
+    });
+    await expect(
+      prisma.ticket.findUniqueOrThrow({ where: { id: newerSupport.id } }),
+    ).resolves.toMatchObject({
+      number: "S-2",
+      workstream: "CLIENT_SUPPORT",
+    });
+
+    const nextSupport = await ingestInboundEmail(
+      prisma,
+      inbound(support.id, "th-after-backfill", "m-after-backfill"),
+    );
+    expect(nextSupport.ticket.number).toBe("S-3");
+    expect(nextSupport.ticket.workstream).toBe("CLIENT_SUPPORT");
   });
 
   it("creates a new ticket for every new Gmail thread even when its subject names an existing ticket", async () => {
@@ -180,10 +305,40 @@ describe("ticket persistence and authorization", () => {
       sentAt: new Date("2026-08-16T00:10:00.000Z"),
     });
 
-    expect(updated.status).toBe("IN_PROGRESS");
+    expect(updated.status).toBe("OPEN");
     expect(updated.firstRespondedAt?.toISOString()).toBe(
       "2026-08-16T00:10:00.000Z",
     );
+  });
+
+  it("applies submit-as status instead of leaving Open after a reply", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-submit-as", "msg-in-submit-as"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+
+    const updated = await recordAgentReply(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      gmailMessageId: "msg-out-submit-as",
+      fromAddress: "support@pixofix.test",
+      toAddresses: ["customer@example.com"],
+      subject: "Re: Printer issue",
+      textBody: "Waiting on files from you.",
+      sentAt: new Date("2026-08-16T00:12:00.000Z"),
+      afterStatus: "PENDING_CUSTOMER",
+    });
+
+    expect(updated.status).toBe("PENDING_CUSTOMER");
   });
 
   it("does not call Gmail when an executive submits another person's ticket id", async () => {
@@ -219,6 +374,162 @@ describe("ticket persistence and authorization", () => {
     expect(gmail.sent).toHaveLength(0);
   });
 
+  it("scans outbound files before Gmail and refuses infected attachments", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-infected-attach", "msg-in-infected"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+    const gmail = new FakeGmailAdapter();
+
+    await expect(
+      sendTicketReply(prisma, {
+        ticketId: ticket.id,
+        actor: executive,
+        textBody: "See attached.",
+        attachments: [
+          {
+            fileName: "payload.txt",
+            mimeType: "text/plain",
+            body: Buffer.from("eicar"),
+          },
+        ],
+        getAdapter: () => gmail,
+        getScanner: () => new MemoryAntivirus("INFECTED"),
+        getStore: () => new MemoryObjectStore(),
+      }),
+    ).rejects.toThrow(/virus scan/);
+    expect(gmail.sent).toHaveLength(0);
+  });
+
+  it("sends generated HTML and stores a clean outbound attachment on the ticket", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-html-attach", "msg-in-html"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const executive = await createUser(prisma, "CS_EXECUTIVE");
+    await markExecutiveBusy(prisma, executive.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+    const gmail = new FakeGmailAdapter();
+
+    await sendTicketReply(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      textBody: "*Received.*",
+      attachments: [
+        {
+          fileName: "proof.pdf",
+          mimeType: "application/pdf",
+          body: Buffer.from("%PDF-1.4"),
+        },
+      ],
+      getAdapter: () => gmail,
+      getScanner: () => new MemoryAntivirus("CLEAN"),
+      getStore: () => new MemoryObjectStore(),
+    });
+
+    expect(gmail.sent[0]?.htmlBody).toContain("<p><strong>Received.</strong></p>");
+    expect(gmail.sent[0]?.htmlBody).toContain("Executive 1348");
+    expect(gmail.sent[0]?.htmlBody).toContain("CS Executive");
+    expect(gmail.sent[0]?.textBody).toContain("*Received.*");
+    expect(gmail.sent[0]?.textBody).toContain("Executive 1348");
+    expect(gmail.sent[0]?.attachments).toHaveLength(1);
+    const stored = await prisma.attachment.findMany({
+      where: { ticketId: ticket.id, fileName: "proof.pdf" },
+    });
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.scanStatus).toBe("CLEAN");
+  });
+
+  it("sends Conversation CC and stores it on the outbound message", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-cc-reply", "msg-in-cc", {
+        textBody: "Please help.",
+      }),
+    );
+    const admin = await createUser(prisma, "ADMIN", "2068");
+    const executive = await createUser(prisma, "CS_EXECUTIVE", "1358");
+    await markExecutiveBusy(prisma, executive.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+    const gmail = new FakeGmailAdapter();
+
+    await sendTicketReply(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      textBody: "We will review.",
+      ccAddresses: ["production@pixofix.test"],
+      getAdapter: () => gmail,
+    });
+
+    expect(gmail.sent[0]?.cc).toEqual(["production@pixofix.test"]);
+    const stored = await prisma.ticketMessage.findFirst({
+      where: { ticketId: ticket.id, direction: "OUTBOUND" },
+    });
+    expect(stored?.ccAddresses).toEqual(["production@pixofix.test"]);
+  });
+
+  it("stores Conversation CC from inbound mail", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-cc-in", "msg-in-cc-store", {
+        textBody: "Please help.",
+        ccAddresses: ["studio@client.com"],
+      }),
+    );
+    const stored = await prisma.ticketMessage.findFirst({
+      where: { ticketId: ticket.id, direction: "INBOUND" },
+    });
+    expect(stored?.ccAddresses).toEqual(["studio@client.com"]);
+  });
+
+  it("rejects an empty typed reply even when a signature would be attached", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-empty-reply", "msg-in-empty"),
+    );
+    const admin = await createUser(prisma, "ADMIN", "2069");
+    const executive = await createUser(prisma, "CS_EXECUTIVE", "1359");
+    await markExecutiveBusy(prisma, executive.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+    const gmail = new FakeGmailAdapter();
+
+    await expect(
+      sendTicketReply(prisma, {
+        ticketId: ticket.id,
+        actor: executive,
+        textBody: "   ",
+        getAdapter: () => gmail,
+      }),
+    ).rejects.toThrow(/empty/);
+    expect(gmail.sent).toHaveLength(0);
+  });
+
   it("classifies a Dropbox share as a new external-link order with a file link", async () => {
     const mailbox = await createMailbox(prisma);
     const { ticket } = await ingestInboundEmail(
@@ -240,6 +551,49 @@ describe("ticket persistence and authorization", () => {
     });
     expect(links).toHaveLength(1);
     expect(links[0]?.provider).toBe("DROPBOX");
+  });
+
+  it("auto-closes unmatched monday.com notifications as noise", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-monday", "m-monday", {
+        fromAddress: "notifications@monday.com",
+        subject: "You were assigned an item",
+        textBody: "assigned you an item",
+      }),
+    );
+
+    expect(ticket.actionable).toBe(false);
+    expect(ticket.status).toBe("CLOSED");
+    expect(ticket.category).toBe("SYSTEM_NOTIFICATION");
+  });
+
+  it("keeps monday.com mail as work when the sender is a registered client", async () => {
+    const mailbox = await createMailbox(prisma);
+    const client = await prisma.client.create({
+      data: {
+        internalName: "Yeti",
+        contacts: {
+          create: {
+            email: "notifications@monday.com",
+            kind: "POC",
+          },
+        },
+      },
+    });
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-monday-client", "m-monday-client", {
+        fromAddress: "notifications@monday.com",
+        subject: "You were assigned an item",
+        textBody: "assigned you an item",
+      }),
+    );
+
+    expect(ticket.actionable).toBe(true);
+    expect(ticket.status).toBe("NEW");
+    expect(ticket.clientId).toBe(client.id);
   });
 
   it("auto-closes non-actionable OOO mail", async () => {
@@ -273,7 +627,9 @@ describe("ticket persistence and authorization", () => {
       intakeChannel: "PORTAL",
       actionable: true,
       projectReference: "25033",
+      workstream: "ORDER_DESK",
     });
+    expect(ticket.number.startsWith("D-")).toBe(true);
   });
 
   it("does not reopen a resolved ticket for a viewed-file receipt", async () => {
@@ -533,6 +889,102 @@ describe("ticket persistence and authorization", () => {
     ).rejects.toThrow(/not assigned/);
   });
 
+  it("mutates tags idempotently and enforces assignee-only access for executives", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-tags", "m-tags"),
+    );
+    const admin = await createUser(prisma, "ADMIN");
+    const owner = await createUser(prisma, "CS_EXECUTIVE");
+    const other = await createUser(prisma, "CS_EXECUTIVE", "1352");
+    await markExecutiveBusy(prisma, owner.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: owner.id,
+      actor: admin,
+    });
+
+    const first = await mutateTicketTags(prisma, {
+      ticketId: ticket.id,
+      actor: owner,
+      add: [" VIP ", "vip", "follow-up"],
+      reason: "bulk from tickets view",
+    });
+    expect(first.tags).toEqual(["vip", "follow-up"]);
+    const firstAuditCount = await prisma.auditLog.count({
+      where: {
+        action: "TICKET_TAGS_UPDATED",
+        details: { path: ["ticketId"], equals: ticket.id },
+      },
+    });
+    expect(firstAuditCount).toBe(1);
+
+    const unchanged = await mutateTicketTags(prisma, {
+      ticketId: ticket.id,
+      actor: owner,
+      add: ["vip"],
+      remove: ["missing"],
+      reason: "retry",
+    });
+    expect(unchanged.tags).toEqual(["vip", "follow-up"]);
+    const unchangedAuditCount = await prisma.auditLog.count({
+      where: {
+        action: "TICKET_TAGS_UPDATED",
+        details: { path: ["ticketId"], equals: ticket.id },
+      },
+    });
+    expect(unchangedAuditCount).toBe(1);
+
+    const removeMissing = await mutateTicketTags(prisma, {
+      ticketId: ticket.id,
+      actor: owner,
+      remove: ["still-missing"],
+      reason: "still no-op",
+    });
+    expect(removeMissing.tags).toEqual(["vip", "follow-up"]);
+    const removeMissingAuditCount = await prisma.auditLog.count({
+      where: {
+        action: "TICKET_TAGS_UPDATED",
+        details: { path: ["ticketId"], equals: ticket.id },
+      },
+    });
+    expect(removeMissingAuditCount).toBe(1);
+
+    const removed = await mutateTicketTags(prisma, {
+      ticketId: ticket.id,
+      actor: owner,
+      remove: ["VIP"],
+      reason: "cleanup",
+    });
+    expect(removed.tags).toEqual(["follow-up"]);
+    const removedAuditCount = await prisma.auditLog.count({
+      where: {
+        action: "TICKET_TAGS_UPDATED",
+        details: { path: ["ticketId"], equals: ticket.id },
+      },
+    });
+    expect(removedAuditCount).toBe(2);
+
+    await expect(
+      mutateTicketTags(prisma, {
+        ticketId: ticket.id,
+        actor: other,
+        add: ["intruder"],
+        reason: "unauthorized",
+      }),
+    ).rejects.toThrow(/not assigned/);
+
+    await expect(
+      mutateTicketTags(prisma, {
+        ticketId: ticket.id,
+        actor: admin,
+        add: Array.from({ length: 21 }, (_, index) => `tag-${index + 1}`),
+        reason: "overflow",
+      }),
+    ).rejects.toThrow("Use no more than 20 tags.");
+  });
+
   it("matches a known Client contact email onto the ticket", async () => {
     const mailbox = await createMailbox(prisma);
     const client = await prisma.client.create({
@@ -551,6 +1003,27 @@ describe("ticket persistence and authorization", () => {
       inbound(mailbox.id, "th-client", "m-client"),
     );
     expect(ticket.clientId).toBe(client.id);
+  });
+
+  it("does not match INTERNAL staff contacts onto the ticket", async () => {
+    const mailbox = await createMailbox(prisma);
+    await prisma.client.create({
+      data: {
+        internalName: "BG",
+        contacts: {
+          create: {
+            email: "danielle@pixofix.com",
+            kind: "INTERNAL",
+          },
+        },
+      },
+    });
+    const { ticket } = await ingestInboundEmail(prisma, {
+      ...inbound(mailbox.id, "th-internal", "m-internal"),
+      fromAddress: "danielle@pixofix.com",
+      customerEmail: "danielle@pixofix.com",
+    });
+    expect(ticket.clientId).toBeNull();
   });
 
   it("applyAiTriage updates priority and writes audit log", async () => {
@@ -638,6 +1111,7 @@ function inbound(
     fromAddress: string;
     customerEmail: string;
     autoSubmitted: string;
+    ccAddresses: string[];
   }> = {},
 ) {
   const fromAddress = extra.fromAddress ?? "customer@example.com";
@@ -650,10 +1124,19 @@ function inbound(
     customerName: "Jordan Blake",
     fromAddress,
     toAddresses: ["support@pixofix.test"],
+    ccAddresses: extra.ccAddresses,
     textBody: extra.textBody ?? "The printer is offline.",
     htmlBody: extra.htmlBody,
     autoSubmitted: extra.autoSubmitted,
     sentAt: new Date("2026-08-16T00:00:00.000Z"),
     priority: "HIGH" as const,
   };
+}
+
+function nextSerial(number: string) {
+  const match = /^(S|D)-(\d+)$/.exec(number);
+  if (!match) {
+    throw new Error(`Unexpected ticket number ${number}`);
+  }
+  return `${match[1]}-${Number(match[2]) + 1}`;
 }

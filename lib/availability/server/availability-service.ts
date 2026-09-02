@@ -2,7 +2,11 @@ import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { dateKey } from "../../hr/calendar";
 import type { AvailabilityStatus } from "../domain/status";
 import { AVAILABILITY_ERRORS } from "../domain/errors";
-import { drainQueue } from "../../tickets/server/auto-assign";
+import { drainQueue } from "../../tickets/server/assignment-service";
+import {
+  listUserIdsWithRunningAssignedShift,
+  listUserIdsWithRunningOvertime,
+} from "../../presence/server/presence-service";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -80,6 +84,13 @@ export async function setAvailability(
   if (attendance.signOffAt) {
     throw new Error(AVAILABILITY_ERRORS.ALREADY_SIGNED_OFF);
   }
+  const [onShift, onOvertime] = await Promise.all([
+    listUserIdsWithRunningAssignedShift(prisma, [actor.id], now),
+    listUserIdsWithRunningOvertime(prisma, [actor.id], now),
+  ]);
+  if (!onShift.has(actor.id) && !onOvertime.has(actor.id)) {
+    throw new Error(AVAILABILITY_ERRORS.OUTSIDE_SHIFT);
+  }
   const current = await getOpenAvailability(prisma, actor.id);
   if (current?.status === input.status) {
     return current;
@@ -104,7 +115,7 @@ export async function setAvailability(
     });
   });
   if (input.status === "ONLINE") {
-    await drainQueue(prisma);
+    await drainQueue(prisma, { now });
   }
   const opened = await getOpenAvailability(prisma, actor.id);
   if (!opened) {

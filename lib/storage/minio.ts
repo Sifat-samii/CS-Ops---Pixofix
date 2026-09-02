@@ -50,6 +50,7 @@ export class MinioObjectStore implements ObjectStore {
         Body: input.body,
         ContentType: input.mimeType,
       }),
+      { abortSignal: AbortSignal.timeout(8_000) },
     );
   }
 
@@ -66,12 +67,14 @@ export class MinioObjectStore implements ObjectStore {
         CopySource: `${this.bucket}/${sourceKey}`,
         Key: destinationKey,
       }),
+      { abortSignal: AbortSignal.timeout(8_000) },
     );
     await this.client.send(
       new DeleteObjectCommand({
         Bucket: this.bucket,
         Key: sourceKey,
       }),
+      { abortSignal: AbortSignal.timeout(8_000) },
     );
   }
 
@@ -82,6 +85,7 @@ export class MinioObjectStore implements ObjectStore {
           Bucket: this.bucket,
           Key: objectPath(input.bucket, input.key),
         }),
+        { abortSignal: AbortSignal.timeout(8_000) },
       );
       if (!response.Body) {
         return null;

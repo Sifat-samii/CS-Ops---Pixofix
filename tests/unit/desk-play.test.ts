@@ -7,6 +7,8 @@ import {
   clockRemainingMs,
   isClientOfficeClosing,
   isLiveDeskStatus,
+  LIVE_DESK_STATUSES,
+  OVERLOADED_LIVE_COUNT,
   rankPlayList,
 } from "../../lib/tickets/domain/desk-play";
 import type { PlayRankInput } from "../../lib/tickets/domain/desk-play";
@@ -30,11 +32,18 @@ function ticket(partial: Partial<PlayRankInput> & Pick<PlayRankInput, "id">): Pl
 
 describe("isLiveDeskStatus", () => {
   it("treats only New and Open as live", () => {
+    expect([...LIVE_DESK_STATUSES]).toEqual(["NEW", "OPEN"]);
     expect(isLiveDeskStatus("NEW")).toBe(true);
     expect(isLiveDeskStatus("OPEN")).toBe(true);
     expect(isLiveDeskStatus("PENDING_CUSTOMER")).toBe(false);
     expect(isLiveDeskStatus("ON_HOLD")).toBe(false);
     expect(isLiveDeskStatus("RESOLVED")).toBe(false);
+  });
+});
+
+describe("OVERLOADED_LIVE_COUNT", () => {
+  it("flags Admin floor overload at eight live tickets", () => {
+    expect(OVERLOADED_LIVE_COUNT).toBe(8);
   });
 });
 

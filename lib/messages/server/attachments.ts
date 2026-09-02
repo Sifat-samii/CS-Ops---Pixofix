@@ -27,6 +27,7 @@ export async function scanConversationFiles(
 ): Promise<Array<"CLEAN" | "INFECTED" | "FAILED">> {
   for (const file of files) {
     validateMessageAttachmentMeta({
+      mimeType: file.mimeType,
       sizeBytes: file.body.byteLength,
     });
   }
@@ -80,6 +81,7 @@ export async function ingestConversationAttachment(
   },
 ) {
   validateMessageAttachmentMeta({
+    mimeType: input.mimeType,
     sizeBytes: input.body.byteLength,
   });
   const objectKey = `messages/${input.conversationId}/${randomUUID()}`;

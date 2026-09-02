@@ -1,16 +1,16 @@
 # TUUO CS Ops Internal Messages Design
 
 Date: 2026-08-22  
-Last updated: 2026-08-22  
+Last updated: 2026-09-02  
 Status: Shipped
 
-Related: [2026-08-16-cs-ops-foundation-workspace-design.md](./2026-08-16-cs-ops-foundation-workspace-design.md), [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md). Slack evidence: [2026-08-22-internal-messages-slack-ux.md](../../research/2026-08-22-internal-messages-slack-ux.md).
+Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md). Slack evidence: [2026-08-22-internal-messages-slack-ux.md](../../research/2026-08-22-internal-messages-slack-ux.md).
 
-## Implementation status (2026-08-22)
+## Implementation status (2026-08-25)
 
-Shipped: `/workspace/messages` for both roles; nav after Support Desk with unread badge (`MessagesUnreadBadge`, SSR `unreadCount` + 10s poll on `/api/messages/unread-count`). Prisma `Conversation*` models. `lib/messages/domain`, `lib/messages/server/message-service.ts` (channels, DMs, send/edit/delete, threads, quotes, mentions, reactions, forward, search, sync, attachments). `app/(protected)/messages/actions.ts`, `app/api/messages/*` (sync, rail, unread-count). Workspace UI (`messages-workspace`, rail, timeline, composer, thread pane). E2E in `tests/e2e/messages.spec.ts`. Post-login landing stays Support Desk; header bell unwired.
+Shipped: `/workspace/messages` for both roles; nav after Support Desk with unread badge (`MessagesUnreadBadge`, SSR `unreadCount` + 10s poll on `/api/messages/unread-count`). Prisma `Conversation*` models. `lib/messages/domain`, `lib/messages/server/message-service.ts` (channels, DMs, send/edit/delete, threads, quotes, mentions, reactions, forward, search, sync, attachments). Shared upload policy in `lib/storage/attachment-policy.ts`. `app/(protected)/messages/actions.ts`, `app/api/messages/*` (sync, rail, unread-count, members, attachments). Workspace UI (`messages-workspace`, rail, timeline, composer, thread pane). E2E in `tests/e2e/messages.spec.ts`. Post-login landing stays Support Desk. Header bell is the **notifications** bell (not a Messages unread surface). `/notifications` is shipped elsewhere and is not this module.
 
-Added 2026-08-24: persisted Starred state. An Admin starring a channel changes its company-wide default; members inherit that default unless they set a personal override. DM stars remain personal. Messages also renders the platform’s shared Online / Busy / On Break / Absent presence in the rail, direct header, people picker, member list, and author avatars.
+Added 2026-08-24: persisted Starred state. An Admin starring a channel changes its company-wide default; members inherit that default unless they set a personal override. DM stars remain personal. Messages also renders the platform’s shared Online / Busy / On Break / Absent / blue Idle presence in the rail, direct header, people picker, member list, and author avatars.
 
 Isolation: do not reuse `TicketMessage`, ticket `Attachment`, or the unused `Notification` model.
 
@@ -36,7 +36,7 @@ Messages is **not** Support Desk. A ticket stays one Gmail thread. An **Internal
 
 Register `/workspace/messages` in `ROUTE_ROLES` as both roles. Add **Messages** to Admin and Executive **Workspace** nav immediately after Support Desk. Unread badge on that item = count of conversations with unread (not raw message count).
 
-`proxy.ts` already matches `/workspace/:path*`. Post-login landing stays `/workspace/support-desk`. Header bell stays unwired. `/notifications` and `/notice` stay Coming later shells and are not this module.
+`proxy.ts` already matches `/workspace/:path*`. Post-login landing stays `/workspace/support-desk`. Header bell is `/notifications`, not Messages. `/notifications` is shipped elsewhere and is not this module.
 
 ## Product language
 
@@ -66,7 +66,7 @@ Avoid: Chat (as the product name), Internal note, ticket message, `@channel` / `
 
 Three panes on `/workspace/messages`:
 
-1. **Left rail** — Starred, Channels (non-archived first; archived in a collapsed **Archived** section), then Direct messages. Filter box over the lists. Unread names are bold. A mention in that conversation shows an `@` badge. **New message** opens a people picker (ACTIVE users except self; show `name`, `employeeId`, and shared presence). Admin: **New channel** at the top of Channels. Admin star/unstar on a channel changes the default for all users; other stars are personal.
+1. **Left rail** — Starred, Channels (non-archived first; archived in a collapsed **Archived** section), then Direct messages. Filter box over the lists. Unread names are bold. A mention in that conversation shows an `@` badge. **New message** opens a people picker (ACTIVE users except self; show `name`, `employeeId`, and shared presence). Admin: **New channel** at the top of Channels. Admin star/unstar on a channel changes the default for all users; other stars are personal. The shell header is the page heading (**Messages**); the rail has no duplicate `h1`. The workspace stays `aria-labelledby="page-title"`.
 2. **Center** — conversation header (channel `#name` or the other person’s name + shared presence), timeline, composer. Person avatars use the same presence source as the rest of the platform.
 3. **Right** — thread pane when a channel thread is open; otherwise closed. DMs never open this pane.
 

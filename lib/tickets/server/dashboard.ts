@@ -6,7 +6,7 @@ import type {
 import { getClockMenuState } from "../../attendance/server/attendance-service";
 import { ianaTimeZone } from "../../clients/domain/normalize";
 import { clientOfficeStatus } from "../../clients/domain/time-zones";
-import { calendarDateInTimeZone } from "../../hr/calendar";
+import { calendarDateInTimeZone, dateKey } from "../../hr/calendar";
 import {
   PRESENCE_LABELS,
   type PresenceIndicator,
@@ -18,6 +18,8 @@ import {
   boostWhy,
   capPlayList,
   clockRemainingMs,
+  LIVE_DESK_STATUSES,
+  OVERLOADED_LIVE_COUNT,
   rankPlayList,
   type PlayRankInput,
 } from "../domain/desk-play";
@@ -28,7 +30,7 @@ import {
 import { hasUnreadInbound } from "../domain/read-cursor";
 import { evaluateSla } from "../domain/sla";
 import type { TicketStatus } from "../domain/status";
-import { CLIENT_SUPPORT_WORKSTREAM } from "../domain/workstream";
+import { CLIENT_SUPPORT_WORKSTREAM, ORDER_DESK_WORKSTREAM } from "../domain/workstream";
 import { listReadCursorsForTickets } from "./read-cursor";
 import {
   buildTicketListWhere,
@@ -77,14 +79,22 @@ export type DeskDashboard = {
   updates: DeskUpdate[];
 };
 
+export type DeskFloorPresence = PresenceIndicator | "OFFLINE";
+
 export type DeskPresenceTally = {
   label: string;
   state: PresenceIndicator;
   count: number;
 };
 
+export type DeskFloorPresenceTally = {
+  label: string;
+  state: DeskFloorPresence;
+  count: number;
+};
+
 export type DeskOps = {
-  clockAction: "hidden" | "present" | "signOff" | "signedOff" | "unavailable";
+  clockAction: "hidden" | "present" | "signOff" | "signedOff" | "unavailable" | "shiftEnd";
   clockShiftName: string | null;
   clockMessage: string | null;
   blocksSignOff: boolean;
@@ -109,6 +119,7 @@ export type DeskPlayRow = {
   nba: NextBestAction;
   boostWhy: string | null;
   hasFiles: boolean;
+  mailboxAddress: string;
 };
 
 export type DeskPlayFloorFlag = {
@@ -120,16 +131,28 @@ export type DeskPlayFloorPerson = {
   userId: string;
   name: string;
   liveCount: number;
-  presence: PresenceIndicator;
+  presence: DeskFloorPresence;
+};
+
+export type DeskPlayRecentRelease = {
+  id: string;
+  ticketId: string;
+  ticketNumber: string;
+  subject: string;
+  reason: string;
+  releasedByName: string;
+  createdAt: Date;
+  cause: "EXECUTIVE" | "AUTO_SIGN_OFF";
 };
 
 export type DeskPlayFloor = {
-  presence: DeskPresenceTally[];
+  presence: DeskFloorPresenceTally[];
   queueSize: number;
   hotQueueCount: number;
   handoverBatchesToday: number;
   flags: DeskPlayFloorFlag[];
   people: DeskPlayFloorPerson[];
+  recentReleases: DeskPlayRecentRelease[];
 };
 
 export type DeskPlay = {
@@ -140,18 +163,31 @@ export type DeskPlay = {
   waitingOnCustomer: number;
   claimItems: DeskPlayRow[];
   claimTotal: number;
+  claimClientTotal: number;
+  claimPortalTotal: number;
   claimRemainder: number;
   floor: DeskPlayFloor | null;
   refreshedAt: Date;
 };
 
 const PLAY_FETCH_CAP = 100;
-const OVERLOADED_LIVE_COUNT = 8;
-const COVERING_PRESENCE = new Set<PresenceIndicator>([
+const COVERING_PRESENCE = new Set<DeskFloorPresence>([
   "ONLINE",
   "BUSY",
   "ON_BREAK",
 ]);
+const FLOOR_PRESENCE_ORDER: DeskFloorPresence[] = [
+  "ONLINE",
+  "BUSY",
+  "ON_BREAK",
+  "IDLE",
+  "ABSENT",
+  "OFFLINE",
+];
+export const FLOOR_PRESENCE_LABELS: Record<DeskFloorPresence, string> = {
+  ...PRESENCE_LABELS,
+  OFFLINE: "Offline",
+};
 
 const playTicketSelect = {
   id: true,
@@ -166,6 +202,7 @@ const playTicketSelect = {
   firstRespondedAt: true,
   clientDueAt: true,
   assignment: { select: { assigneeId: true } },
+  mailbox: { select: { address: true } },
   client: {
     select: {
       internalName: true,
@@ -320,23 +357,34 @@ export async function loadDeskPlay(
 ): Promise<DeskPlay> {
   const now = options.now ?? new Date();
   const playFilter: TicketListFilter = {
-    workstream: CLIENT_SUPPORT_WORKSTREAM,
     actionable: true,
   };
   const liveWhere = buildTicketListWhere(actor, {
     ...playFilter,
     view: "mine",
-    statuses: ["NEW", "OPEN"],
+    statuses: [...LIVE_DESK_STATUSES],
   });
   const waitingWhere = buildTicketListWhere(actor, {
     ...playFilter,
     view: "mine",
-    statuses: ["PENDING_CUSTOMER", "ON_HOLD"],
+    statuses: PENDING_STATUSES,
   });
   const claimWhere = buildTicketListWhere(actor, {
     ...playFilter,
     view: "unassigned",
-    statuses: ["NEW", "OPEN"],
+    statuses: [...LIVE_DESK_STATUSES],
+  });
+  const claimClientWhere = buildTicketListWhere(actor, {
+    ...playFilter,
+    view: "unassigned",
+    statuses: [...LIVE_DESK_STATUSES],
+    workstream: CLIENT_SUPPORT_WORKSTREAM,
+  });
+  const claimPortalWhere = buildTicketListWhere(actor, {
+    ...playFilter,
+    view: "unassigned",
+    statuses: [...LIVE_DESK_STATUSES],
+    workstream: ORDER_DESK_WORKSTREAM,
   });
   const hotCutoff = new Date(now.getTime() + DUE_SOON_WINDOW_MS);
 
@@ -344,8 +392,10 @@ export async function loadDeskPlay(
     liveCandidates,
     liveTotal,
     waitingOnCustomer,
-    claimCandidates,
-    claimTotal,
+    claimClientCandidates,
+    claimPortalCandidates,
+    claimClientTotal,
+    claimPortalTotal,
     hotQueueCount,
   ] = await prisma.$transaction([
     prisma.ticket.findMany({
@@ -356,11 +406,17 @@ export async function loadDeskPlay(
     prisma.ticket.count({ where: liveWhere }),
     prisma.ticket.count({ where: waitingWhere }),
     prisma.ticket.findMany({
-      where: claimWhere,
+      where: claimClientWhere,
       select: playTicketSelect,
       take: PLAY_FETCH_CAP,
     }),
-    prisma.ticket.count({ where: claimWhere }),
+    prisma.ticket.findMany({
+      where: claimPortalWhere,
+      select: playTicketSelect,
+      take: PLAY_FETCH_CAP,
+    }),
+    prisma.ticket.count({ where: claimClientWhere }),
+    prisma.ticket.count({ where: claimPortalWhere }),
     prisma.ticket.count({
       where: {
         ...claimWhere,
@@ -384,14 +440,16 @@ export async function loadDeskPlay(
   ]);
 
   const ops = await loadDeskOps(prisma, actor, playFilter, { now });
+  const claimCandidates = [...claimClientCandidates, ...claimPortalCandidates];
   const [liveRanked, claimRanked] = await Promise.all([
     rankPlayTickets(prisma, actor, liveCandidates, now),
-    rankPlayTickets(prisma, actor, claimCandidates, now),
+    rankPlayTickets(prisma, actor, claimCandidates, now, { cap: false }),
   ]);
   const floor =
     actor.role === "ADMIN"
       ? await loadDeskPlayFloor(prisma, ops, hotQueueCount, now)
       : null;
+  const claimTotal = claimClientTotal + claimPortalTotal;
 
   return {
     ops,
@@ -401,6 +459,8 @@ export async function loadDeskPlay(
     waitingOnCustomer,
     claimItems: claimRanked.items,
     claimTotal,
+    claimClientTotal,
+    claimPortalTotal,
     claimRemainder: Math.max(0, claimTotal - claimRanked.items.length),
     floor,
     refreshedAt: now,
@@ -492,6 +552,32 @@ function tallyPresence(
     }));
 }
 
+function tallyFloorPresence(people: DeskPlayFloorPerson[]): DeskFloorPresenceTally[] {
+  const counts = new Map<DeskFloorPresence, number>();
+  for (const person of people) {
+    counts.set(person.presence, (counts.get(person.presence) ?? 0) + 1);
+  }
+  return FLOOR_PRESENCE_ORDER.filter((state) => (counts.get(state) ?? 0) > 0).map(
+    (state) => ({
+      state,
+      label: FLOOR_PRESENCE_LABELS[state],
+      count: counts.get(state) ?? 0,
+    }),
+  );
+}
+
+function sortFloorPeople(people: DeskPlayFloorPerson[]): DeskPlayFloorPerson[] {
+  const rank = new Map(FLOOR_PRESENCE_ORDER.map((state, index) => [state, index]));
+  return [...people].sort((left, right) => {
+    const presenceDelta =
+      (rank.get(left.presence) ?? 99) - (rank.get(right.presence) ?? 99);
+    if (presenceDelta !== 0) {
+      return presenceDelta;
+    }
+    return left.name.localeCompare(right.name);
+  });
+}
+
 function scopeWhere(
   actor: TicketActor,
   filter: TicketListFilter,
@@ -509,6 +595,7 @@ async function rankPlayTickets(
   actor: TicketActor,
   rows: PlayTicket[],
   now: Date,
+  options: { cap?: boolean } = {},
 ): Promise<{ items: DeskPlayRow[] }> {
   const cursors = await listReadCursorsForTickets(prisma, {
     userId: actor.id,
@@ -522,7 +609,7 @@ async function rankPlayTickets(
     now,
   );
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const { items } = capPlayList(ranked);
+  const items = options.cap === false ? ranked : capPlayList(ranked).items;
   return {
     items: items.flatMap((input) => {
       const row = byId.get(input.id);
@@ -578,6 +665,7 @@ function toDeskPlayRow(
     nba: ticketNextBestAction({ ...input, status: row.status, hasFiles }, now),
     boostWhy: boostWhy(input, now),
     hasFiles,
+    mailboxAddress: row.mailbox.address,
   };
 }
 
@@ -587,48 +675,43 @@ async function loadDeskPlayFloor(
   hotQueueCount: number,
   now: Date,
 ): Promise<DeskPlayFloor> {
-  const statuses = await listPresenceStatuses(prisma, now);
-  const executiveIds = Object.keys(statuses);
-  const [executives, liveCounts] = await Promise.all([
-    executiveIds.length === 0
-      ? Promise.resolve([])
-      : prisma.user.findMany({
-          where: { id: { in: executiveIds } },
-          select: { id: true, name: true },
-          orderBy: { name: "asc" },
-        }),
-    executiveIds.length === 0
-      ? Promise.resolve([])
-      : prisma.ticketAssignment.groupBy({
+  const [statuses, members] = await Promise.all([
+    listPresenceStatuses(prisma, now),
+    prisma.user.findMany({
+      where: {
+        accountStatus: "ACTIVE",
+        role: "CS_EXECUTIVE",
+      },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+  const memberIds = members.map((user) => user.id);
+  const liveCounts =
+    memberIds.length === 0
+      ? []
+      : await prisma.ticketAssignment.groupBy({
           by: ["assigneeId"],
           where: {
-            assigneeId: { in: executiveIds },
+            assigneeId: { in: memberIds },
             ticket: {
-              workstream: CLIENT_SUPPORT_WORKSTREAM,
               actionable: true,
               status: { in: OPEN_STATUSES },
             },
           },
           _count: { _all: true },
-        }),
-  ]);
+        });
   const liveByAssignee = new Map(
     liveCounts.map((row) => [row.assigneeId, row._count._all]),
   );
-  const people: DeskPlayFloorPerson[] = executives.flatMap((user) => {
-    const presence = statuses[user.id];
-    if (!presence) {
-      return [];
-    }
-    return [
-      {
-        userId: user.id,
-        name: user.name,
-        liveCount: liveByAssignee.get(user.id) ?? 0,
-        presence,
-      },
-    ];
-  });
+  const people = sortFloorPeople(
+    members.map((user) => ({
+      userId: user.id,
+      name: user.name,
+      liveCount: liveByAssignee.get(user.id) ?? 0,
+      presence: statuses[user.id] ?? "OFFLINE",
+    })),
+  );
   const covering = people.filter((person) => COVERING_PRESENCE.has(person.presence));
   const flags: DeskPlayFloorFlag[] = [];
   if (people.some((person) => person.liveCount >= OVERLOADED_LIVE_COUNT)) {
@@ -640,12 +723,41 @@ async function loadDeskPlayFloor(
   if (covering.length === 0) {
     flags.push({ kind: "missing-coverage", label: "Missing coverage" });
   }
+  const recentReleaseRows = await prisma.ticketRelease.findMany({
+    where: { createdAt: { gte: officeDayStart(now) } },
+    orderBy: { createdAt: "desc" },
+    take: 8,
+    select: {
+      id: true,
+      ticketId: true,
+      reason: true,
+      cause: true,
+      createdAt: true,
+      releasedBy: { select: { name: true } },
+      ticket: { select: { number: true, subject: true } },
+    },
+  });
   return {
-    presence: ops.presence,
+    presence: tallyFloorPresence(people),
     queueSize: ops.queueSize,
     hotQueueCount,
     handoverBatchesToday: ops.handoverBatchesToday,
     flags,
     people,
+    recentReleases: recentReleaseRows.map((row) => ({
+      id: row.id,
+      ticketId: row.ticketId,
+      ticketNumber: row.ticket.number,
+      subject: row.ticket.subject,
+      reason: row.reason,
+      releasedByName: row.releasedBy.name,
+      createdAt: row.createdAt,
+      cause: row.cause,
+    })),
   };
+}
+
+/** Asia/Dhaka has no DST. Instant for 00:00 on the office calendar date. */
+function officeDayStart(now: Date): Date {
+  return new Date(`${dateKey(calendarDateInTimeZone(now))}T00:00:00+06:00`);
 }

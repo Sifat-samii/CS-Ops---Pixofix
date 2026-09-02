@@ -24,8 +24,9 @@ html[data-theme="dark"] {
   --text-sm: 0.8125rem;
   --text-md: 0.875rem;
   --text-title: 1.25rem;
-  --sidebar: 16rem;
-  --header: 3.5rem;
+  --sidebar: 17rem;
+  --sidebar-collapsed: 4.5rem;
+  --header: 4rem;
 }
 
 html[data-theme="light"] {
@@ -452,14 +453,291 @@ html[data-theme="light"] .presence-avatar-ring {
     background: rgb(255 255 255 / 0.025);
   }
 
-  .ui-pill {
-    display: inline-flex;
-    align-items: center;
-    border-radius: 999px;
-    padding: 0.12rem 0.5rem;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    line-height: 1.35;
+  .ticket-thread-scroller {
+    scrollbar-gutter: stable;
   }
+}
+
+@keyframes assignment-card-enter {
+  from {
+    opacity: 0.4;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.assignment-card-enter {
+  animation: assignment-card-enter 200ms ease-out;
+}
+
+@keyframes ticket-tab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ticket-session-tab {
+  z-index: 0;
+  height: 100%;
+  flex: 1 1 8rem;
+  min-width: 0;
+  max-width: 18rem;
+  border-radius: 0;
+  animation: ticket-tab-enter 160ms ease-out;
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    color 160ms ease;
+}
+
+.ticket-session-tab:not(.ticket-session-tab-selected) {
+  background: var(--background);
+}
+
+.ticket-session-tab:not(.ticket-session-tab-selected):hover {
+  z-index: 1;
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--background));
+}
+
+.ticket-session-tab:not(.ticket-session-tab-selected)
+  + .ticket-session-tab:not(.ticket-session-tab-selected)::before {
+  content: "";
+  position: absolute;
+  top: 22%;
+  left: 0;
+  z-index: 2;
+  width: 1px;
+  height: 56%;
+  pointer-events: none;
+  background: var(--border);
+}
+
+.ticket-session-tab-selected {
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: 0 -2px 12px rgb(15 23 42 / 0.08);
+}
+
+html[data-theme="dark"] .ticket-session-tab-selected {
+  box-shadow: 0 -2px 14px rgb(0 0 0 / 0.4);
+}
+
+.ticket-session-tab-selected::before,
+.ticket-session-tab-selected::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  pointer-events: none;
+}
+
+.ticket-session-tab-selected::before {
+  left: -8px;
+  background: radial-gradient(
+    circle at 0 0,
+    transparent 8px,
+    var(--surface) 8.5px
+  );
+}
+
+.ticket-session-tab-selected::after {
+  right: -8px;
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent 8px,
+    var(--surface) 8.5px
+  );
+}
+
+.app-sidebar {
+  width: var(--sidebar);
+  height: 100dvh;
+  overflow: visible;
+  transition: width 200ms ease;
+}
+
+.sidebar-collapse-hit {
+  position: absolute;
+  inset-block: 0;
+  right: -0.375rem;
+  z-index: 40;
+  width: 0.75rem;
+}
+
+.sidebar-collapse-hit > div,
+.sidebar-collapse-hit button {
+  height: 100%;
+  width: 100%;
+}
+
+.sidebar-collapse-hit button {
+  position: relative;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.sidebar-collapse-hit button:focus {
+  outline: none;
+}
+
+.sidebar-collapse-chip {
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  height: 2.5rem;
+  width: 1.375rem;
+  translate: -50% -50%;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  opacity: 0;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 0.12);
+  transition:
+    opacity 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.app-sidebar:hover .sidebar-collapse-chip,
+.sidebar-collapse-hit button:focus-visible .sidebar-collapse-chip {
+  pointer-events: auto;
+  opacity: 1;
+  color: var(--text-primary);
+  background: var(--elevated);
+}
+
+.sidebar-collapse-hit button:focus-visible .sidebar-collapse-chip {
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px var(--accent),
+    0 4px 12px rgb(15 23 42 / 0.12);
+}
+
+html[data-theme="light"] .sidebar-collapse-chip {
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.1);
+}
+
+.app-shell-offset {
+  transition: padding-left 200ms ease;
+}
+
+.sidebar-hint-panel {
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.38);
+}
+
+html[data-theme="light"] .sidebar-hint-panel {
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 0.14);
+}
+
+@media (min-width: 1024px) {
+  .app-shell-offset {
+    padding-left: var(--sidebar);
+  }
+
+  html[data-sidebar="collapsed"] .app-sidebar {
+    width: var(--sidebar-collapsed);
+  }
+
+  html[data-sidebar="collapsed"] .app-shell-offset {
+    padding-left: var(--sidebar-collapsed);
+  }
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-label,
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-group-label,
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-chevron,
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-children,
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-brand-copy,
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-account-copy,
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-account-chevron {
+  display: none;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-nav {
+  padding-inline: 0.45rem;
+  padding-top: 0.75rem;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-nav-item {
+  height: 2.35rem;
+  justify-content: center;
+  gap: 0;
+  padding-inline: 0;
+  border-radius: 0.65rem;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-nav-item::before {
+  display: none;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-brand-wrap {
+  padding-inline: 0.45rem;
+  padding-block: 0;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-brand {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-brand-mark {
+  height: 2.35rem;
+  width: 2.35rem;
+  box-shadow:
+    0 0 0 3px rgb(59 130 246 / 0.08),
+    0 4px 12px rgb(0 0 0 / 0.12);
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-group {
+  margin-bottom: 0.35rem;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-group + .sidebar-group {
+  margin-top: 0.2rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border);
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-unread-badge {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.1rem;
+  margin: 0;
+  min-width: 1rem;
+  padding-inline: 0.25rem;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-account-wrap {
+  padding: 0.6rem 0.45rem;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-account-trigger {
+  justify-content: center;
+  padding-inline: 0.2rem;
+}
+
+html[data-sidebar="collapsed"] .app-sidebar .sidebar-account-menu {
+  inset: auto auto 0 100%;
+  width: 15rem;
+  margin-bottom: 0;
+  margin-left: 0.5rem;
 }

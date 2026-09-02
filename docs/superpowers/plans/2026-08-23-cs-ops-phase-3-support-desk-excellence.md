@@ -86,6 +86,8 @@ Columns: `NEW+OPEN` | `IN_PROGRESS` | `PENDING_CUSTOMER` | `ON_HOLD`
 
 ### Task 5: Take ticket (executive self-assign)
 
+> **Superseded (2026-08-29):** Take is no longer executive-only. `takeTicketAction` uses `requireUser()`, and `rolesAssignableBySource("SELF")` accepts `ADMIN` and `CS_EXECUTIVE`. Step 3 below is historical — do not re-add `requireRole(["CS_EXECUTIVE"])`. See [2026-08-26-zendesk-desk-dashboard-design.md](../specs/2026-08-26-zendesk-desk-dashboard-design.md).
+
 **Files:**
 - Modify: `lib/tickets/server/ticket-service.ts`, `app/(protected)/tickets/actions.ts`, `support-desk.tsx`
 

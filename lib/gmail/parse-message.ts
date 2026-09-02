@@ -110,6 +110,7 @@ export function parseGmailApiMessage(message: GmailApiMessage): GmailMessage {
     subject: header(headers, "Subject"),
     from: parseFrom(header(headers, "From") || "unknown@unknown"),
     to: parseAddressList(header(headers, "To")),
+    cc: parseAddressList(header(headers, "Cc")),
     textBody,
     htmlBody: htmlBody || undefined,
     inReplyTo,

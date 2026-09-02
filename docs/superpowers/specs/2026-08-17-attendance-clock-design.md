@@ -1,10 +1,10 @@
 ﻿# TUUO CS Ops Attendance Clock-in / Clock-out
 
 Date: 2026-08-17  
-Last updated: 2026-08-22  
+Last updated: 2026-09-02  
 Status: Implemented
 
-Related: [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md).
+Related: [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md), [2026-09-02-shift-boundary-attendance-design.md](./2026-09-02-shift-boundary-attendance-design.md) (authoritative for shift-end Online, overtime runs, and auto Sign off).
 
 This spec adds daily clock-in and sign-off for CS executives. Admins still only view the attendance board. Idle stays blank. Auto overtime from clock-in is still later.
 
@@ -40,9 +40,7 @@ Row create (board open or first clock action): approved leave â†’ `LEAVE`; 
 - Sign off: set `signOffAt`, leave status `PRESENT`. Reject if not clocked in or already signed off.
 - One Present and one Sign off per shift (`workDate`). The day is then closed.
 
-Present window: from 15 minutes before shift start through shift end. After shift end, Present is not allowed. Sign off remains allowed after shift end until they press it.
-
-If any unsigned-off clock-in exists for the person, the chip shows **Sign off** only (close that shift before a later dayâ€™s Present).
+Present window: from 15 minutes before shift start through shift end. After shift end, Present is not allowed. Shift-end Sign off / Start Overtime, overtime runs, and 30-minute auto Sign off are specified in [shift-boundary attendance](./2026-09-02-shift-boundary-attendance-design.md). That spec also wins when an unsigned-off clock-in meets the next assigned shift: the previous day is closed first; they must Present again.
 
 ## Login vs clock-in
 
@@ -64,7 +62,8 @@ Duration copy: `22m`, `1h 5m`, `8h`.
 The top-right identity chip is a control for CS executives. Click opens a menu:
 
 - **Present** (green) when eligible
-- **Sign off** when clocked in and not signed off
+- **Sign off** when clocked in on the running shift
+- After the shift, **Sign off** and **Start Overtime** on the shift-end notice ([shift-boundary attendance](./2026-09-02-shift-boundary-attendance-design.md))
 - Signed off copy after Sign off
 - No Present when not rostered, on leave, holiday, or outside the window (`No shift to clock in.` or the action error)
 
@@ -72,7 +71,7 @@ Disabled while submitting. Errors stay on the menu. Admin chip stays non-clickab
 
 ## Admin board
 
-Same table. Status Absent until clock-in, Present after, On leave when approved leave applies. Login / Sign-off / Late / Left early show `HH:mm` or `â€”`. Break and Busy come from availability intervals. Worked Hours shows duration after sign-off minus Break. Idle `â€”`. Late and Early leave pills count people with those flags. OT stays 0. History uses the same columns.
+Same table. Status Absent until clock-in, Present after, On leave when approved leave applies. Login / Sign-off / Late / Left early show `HH:mm` or `â€”`. Break and Busy come from availability intervals. Worked Hours shows duration after sign-off minus Break. Idle `â€”`. Late and Early leave compact chips count people with those flags. OT stays 0. History uses the same columns.
 
 ## Mutations
 

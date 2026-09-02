@@ -26,25 +26,27 @@ export function resolvePresenceIndicator(input: {
   signedOff: boolean;
   clockedIn?: boolean;
   hasActiveSession?: boolean;
+  overtimeRunning?: boolean;
 }): PresenceIndicator | null {
-  // An executive may use general areas while off shift, but remains unavailable
-  // for attendance and support work. Keep that distinct from working presence.
-  if (!input.assignedShiftRunning && input.hasActiveSession) {
-    return "IDLE";
-  }
-  if (input.openAvailability) {
-    return input.openAvailability;
-  }
-  if (input.clockedIn) {
-    return "ONLINE";
-  }
-  if (input.onApprovedLeave || input.signedOff) {
+  if (!input.hasActiveSession) {
     return null;
   }
+  if (input.onApprovedLeave && input.assignedShiftRunning) {
+    return null;
+  }
+  if (input.overtimeRunning) {
+    return input.openAvailability ?? "ONLINE";
+  }
   if (input.assignedShiftRunning) {
+    if (input.signedOff) {
+      return "IDLE";
+    }
+    if (input.clockedIn || input.openAvailability) {
+      return input.openAvailability ?? "ONLINE";
+    }
     return "ABSENT";
   }
-  return null;
+  return "IDLE";
 }
 
 export function resolveAdminPresenceIndicator(

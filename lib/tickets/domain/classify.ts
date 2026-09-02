@@ -2,6 +2,7 @@ import { isExcludedSender } from "../../settings/excluded-senders";
 import type { IntakeChannel, TicketCategory } from "./category";
 import { FILE_LINK_HOSTS } from "./extract-assets";
 import { mailboxPurpose } from "./mailbox-purpose";
+import { isPlatformNotificationSender } from "./platform-senders";
 
 export type ClassifyInboundInput = {
   mailboxAddress: string;
@@ -11,6 +12,7 @@ export type ClassifyInboundInput = {
   htmlBody?: string;
   autoSubmitted?: string;
   excludedSenders?: readonly string[];
+  knownClient?: boolean;
 };
 
 export type ClassifyInboundResult = {
@@ -165,6 +167,14 @@ export function classifyInboundEmail(
   if (isOooOrBounce(input)) {
     return {
       category: "OOO_BOUNCE",
+      intakeChannel: "EMAIL",
+      actionable: false,
+    };
+  }
+
+  if (isPlatformNotificationSender(input.fromAddress) && !input.knownClient) {
+    return {
+      category: "SYSTEM_NOTIFICATION",
       intakeChannel: "EMAIL",
       actionable: false,
     };

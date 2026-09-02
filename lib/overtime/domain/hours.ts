@@ -5,6 +5,15 @@ export const OVERTIME_MAX_MINUTES = 720;
 export const OVERTIME_STEP_MINUTES = 30;
 export const OVERTIME_NOTE_MAX = 200;
 
+export function elapsedToExtraMinutes(elapsedMs: number): number {
+  const minutes = Math.max(0, Math.floor(elapsedMs / 60_000));
+  const stepped = Math.floor(minutes / OVERTIME_STEP_MINUTES) * OVERTIME_STEP_MINUTES;
+  return Math.min(
+    OVERTIME_MAX_MINUTES,
+    Math.max(OVERTIME_MIN_MINUTES, stepped || OVERTIME_MIN_MINUTES),
+  );
+}
+
 export function hoursToExtraMinutes(hours: number): number {
   if (!Number.isFinite(hours) || hours <= 0) {
     throw new Error(OVERTIME_ERRORS.INVALID_HOURS);

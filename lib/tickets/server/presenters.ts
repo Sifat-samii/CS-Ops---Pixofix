@@ -8,7 +8,9 @@ import type { TicketCategory } from "../domain/category";
 import { evaluateSla } from "../domain/sla";
 import type { TicketPriority } from "../domain/priority";
 import type { TicketStatus } from "../domain/status";
-import type { TicketRow } from "../../../app/components/ticket-table";
+import type { TicketRow } from "../domain/ticket-row";
+
+export type { TicketRow };
 
 export function toTicketRow(
   ticket: {
@@ -26,16 +28,20 @@ export function toTicketRow(
     slaPausedAt: Date | null;
     slaPausedMs: number;
     createdAt: Date;
+    updatedAt?: Date;
     category: TicketCategory;
     projectReference: string | null;
     clientDueAt: Date | null;
     clientDueLabel: string | null;
     actionable: boolean;
     mailbox: { address: string };
+    client?: { id: string; internalName: string } | null;
     assignment?: { assignee?: { id: string; name: string } | null } | null;
     _count?: { messages: number };
     aiInsights?: Array<{ summary: string | null }>;
     messages?: Array<{ sentAt: Date }>;
+    tags?: string[];
+    followers?: Array<{ user: { id: string; name: string } }>;
   },
   options: { lastReadAt?: Date | null; now?: Date } = {},
 ): TicketRow {
@@ -64,11 +70,15 @@ export function toTicketRow(
     number: ticket.number,
     subject: ticket.subject,
     customerEmail: ticket.customerEmail,
+    customerName: ticket.customerName ?? null,
     status: ticket.status,
     priority: ticket.priority,
     assigneeName: ticket.assignment?.assignee?.name ?? null,
     assigneeId: ticket.assignment?.assignee?.id ?? null,
     createdAt: ticket.createdAt,
+    lastActivityAt: latestActivityAt(ticket, latestInboundAt),
+    clientId: ticket.client?.id ?? null,
+    clientName: ticket.client?.internalName ?? null,
     mailboxAddress: ticket.mailbox.address,
     mailboxLabel:
       mailboxPurpose(ticket.mailbox.address) === "PORTAL"
@@ -86,7 +96,7 @@ export function toTicketRow(
     actionable: ticket.actionable,
     slaBreached: sla.firstResponseBreached || sla.resolutionBreached,
     slaLabel: sla.resolutionBreached
-      ? "BREACHED"
+      ? "Breached"
       : sla.firstRespondedAt
         ? "Responded"
         : remainingLabel(ticket.firstResponseDueAt, now),
@@ -97,13 +107,33 @@ export function toTicketRow(
       lastReadAt: options.lastReadAt ?? null,
     }),
     messageCount: ticket._count?.messages ?? 0,
+    tags: ticket.tags ?? [],
+    followers: (ticket.followers ?? []).map((row) => ({
+      id: row.user.id,
+      name: row.user.name,
+    })),
   };
+}
+
+/**
+ * The newest inbound mail and the newest ticket mutation are the two signals we
+ * already load, so the later of them stands in for last activity. Internal
+ * notes do not touch the ticket row and therefore do not move it.
+ */
+function latestActivityAt(
+  ticket: { createdAt: Date; updatedAt?: Date },
+  latestInboundAt: Date | null,
+): Date {
+  const candidates = [ticket.createdAt, ticket.updatedAt, latestInboundAt]
+    .filter((value): value is Date => value instanceof Date)
+    .map((value) => value.getTime());
+  return new Date(Math.max(...candidates));
 }
 
 function remainingLabel(dueAt: Date, now: Date) {
   const remainingMs = dueAt.getTime() - now.getTime();
   if (remainingMs <= 0) {
-    return "BREACHED";
+    return "Breached";
   }
   const hours = Math.floor(remainingMs / 3_600_000);
   const minutes = Math.floor((remainingMs % 3_600_000) / 60_000);

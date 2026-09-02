@@ -33,6 +33,8 @@ describe("role route matrix and navigation", () => {
   it("denies unknown protected paths by default", () => {
     expect(userCanAccessPath("ADMIN", "/workspace/not-real")).toBe(false);
     expect(requiredRolesForPath("/workspace/not-real")).toEqual([]);
+    expect(userCanAccessPath("ADMIN", "/notice")).toBe(false);
+    expect(requiredRolesForPath("/notice")).toEqual([]);
   });
 
   it("allows both roles on ticket detail paths", () => {
@@ -107,7 +109,6 @@ describe("role route matrix and navigation", () => {
       "/leave/balances",
       "/leave/history",
       "/sop",
-      "/profile",
       "/clients",
       "/notifications",
     ];
@@ -124,9 +125,7 @@ describe("role route matrix and navigation", () => {
       "/admin/email-events",
       "/clients/new",
     ];
-    const executiveOnly = [
-      "/workspace/assigned-task",
-    ];
+    const executiveOnly = ["/workspace/assigned-task", "/profile"];
 
     for (const pathname of shared) {
       expect(requiredRolesForPath(pathname)).toEqual(["ADMIN", "CS_EXECUTIVE"]);
@@ -151,7 +150,7 @@ describe("role route matrix and navigation", () => {
       "Upload / Download",
       "Handover",
       "Day board",
-      "Attendance History",
+      "Attendance Record",
       "Current Roster",
       "Roster History",
       "Overtime",
@@ -162,7 +161,6 @@ describe("role route matrix and navigation", () => {
       "User Management",
       "Clients",
       "Analytics",
-      "Email Ingest",
       "Payroll",
       "Notifications",
     ]);

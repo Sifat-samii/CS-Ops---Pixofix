@@ -7,18 +7,12 @@ import { PGliteServer, pushMigrations } from "prisma-pglite-bridge";
 
 import { MemoryAntivirus } from "../../lib/antivirus/memory";
 import { ingestAttachment } from "../../lib/attachments/pipeline";
-import {
-  addUtcDays,
-  calendarDateInTimeZone,
-  clockTimeInTimeZone,
-  isoWeekFromDate,
-  weekBoundsContaining,
-} from "../../lib/hr/calendar";
+import { isoWeekFromDate, weekBoundsContaining } from "../../lib/hr/calendar";
 import { notifyUser } from "../../lib/notifications/server/notification-service";
 import { assignDedupeKey } from "../../lib/notifications/domain/dedupe-keys";
 import { createPrismaClient } from "../../lib/prisma";
 import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
-import { isShiftRunningAt } from "../../lib/roster/domain/shift-clock";
+import { liveShiftWindows } from "../../lib/roster/domain/shift-clock";
 import { ensureDefaultShifts } from "../../lib/roster/server/roster-service";
 import { MemoryObjectStore } from "../../lib/storage/memory";
 import { seedSopProcedures } from "../../lib/sop/server/sop-seed";
@@ -132,27 +126,11 @@ await prisma.leaveRequest.createMany({
   ],
 });
 
-const workDate = new Date("2026-08-16T00:00:00.000Z");
-const presentAt = new Date("2026-08-16T00:00:00.000Z");
-await prisma.attendanceDay.create({
-  data: {
-    userId: "e2e-busy",
-    workDate,
-    status: "PRESENT",
-    source: "AUTO",
-    clockInAt: presentAt,
-  },
-});
-await prisma.availabilityInterval.create({
-  data: {
-    userId: "e2e-busy",
-    workDate,
-    status: "BUSY",
-    startedAt: presentAt,
-  },
-});
 const mailbox = await prisma.emailMailbox.create({
   data: { address: "support@pixofix.test", googleUserId: "g-e2e" },
+});
+const portalMailbox = await prisma.emailMailbox.create({
+  data: { address: "orderdata@pixofix.test", googleUserId: "g-e2e-portal" },
 });
 const unassigned = await ingestInboundEmail(prisma, {
   mailboxId: mailbox.id,
@@ -173,7 +151,13 @@ const assigned = await ingestInboundEmail(prisma, {
   customerEmail: "ben@example.com",
   fromAddress: "ben@example.com",
   toAddresses: ["support@pixofix.test"],
-  textBody: "Please send the latest invoice.",
+  textBody: `Please send the latest invoice.
+
+--
+Aimée Martin
+*Book a meeting with me Here <https://calendly.com/aimee-vintage-threads/> *
+*Studio Operations Manager*
+*https://vintage-threads.com <https://vintage-threads.com/>*`,
   sentAt: new Date("2026-08-16T00:05:00.000Z"),
 });
 await ingestInboundEmail(prisma, {
@@ -186,6 +170,54 @@ await ingestInboundEmail(prisma, {
   toAddresses: ["support@pixofix.test"],
   textBody: "The office printer is jammed.",
   sentAt: new Date("2026-08-16T00:10:00.000Z"),
+});
+// Owned by the bulk-edit spec only, so mutating it cannot disturb other tests.
+await ingestInboundEmail(prisma, {
+  mailboxId: mailbox.id,
+  gmailThreadId: "th-bulk",
+  gmailMessageId: "m-bulk",
+  subject: "Bulk edit sample",
+  customerEmail: "dana@example.com",
+  fromAddress: "dana@example.com",
+  toAddresses: ["support@pixofix.test"],
+  textBody: "A ticket reserved for bulk-edit coverage.",
+  sentAt: new Date("2026-08-16T00:15:00.000Z"),
+});
+for (let index = 0; index < 26; index += 1) {
+  await ingestInboundEmail(prisma, {
+    mailboxId: mailbox.id,
+    gmailThreadId: `th-unassigned-page-${index}`,
+    gmailMessageId: `m-unassigned-page-${index}`,
+    subject: `Unassigned pagination ${index + 1}`,
+    customerEmail: `pager-${index + 1}@example.com`,
+    fromAddress: `pager-${index + 1}@example.com`,
+    toAddresses: ["support@pixofix.test"],
+    textBody: "Seeded row for Ticket Views pagination coverage.",
+    sentAt: new Date("2026-08-15T00:00:00.000Z"),
+  });
+}
+await ingestInboundEmail(prisma, {
+  mailboxId: portalMailbox.id,
+  gmailThreadId: "th-order-desk",
+  gmailMessageId: "m-order-desk",
+  subject: "Order desk seed ticket",
+  customerEmail: "orderdesk@example.com",
+  fromAddress: "orderdesk@example.com",
+  toAddresses: ["orderdata@pixofix.test"],
+  textBody: "Portal mail for Support Desk and Ticket Views.",
+  sentAt: new Date("2026-08-15T00:30:00.000Z"),
+});
+await ingestInboundEmail(prisma, {
+  mailboxId: mailbox.id,
+  gmailThreadId: "th-noise-ooo",
+  gmailMessageId: "m-noise-ooo",
+  subject: "Out of office",
+  customerEmail: "ooo@example.com",
+  fromAddress: "ooo@example.com",
+  toAddresses: ["support@pixofix.test"],
+  textBody: "I am out of the office.",
+  autoSubmitted: "auto-replied",
+  sentAt: new Date("2026-08-15T00:45:00.000Z"),
 });
 await prisma.ticketAssignment.create({
   data: {
@@ -222,20 +254,13 @@ await prisma.ticket.update({
 });
 
 const handoverNow = new Date();
-const handoverToday = calendarDateInTimeZone(handoverNow);
-const handoverClock = clockTimeInTimeZone(handoverNow);
-const currentShiftIndex = BASE_SHIFTS.findIndex((shift) =>
-  isShiftRunningAt(shift.startTime, shift.endTime, handoverClock),
-);
-if (currentShiftIndex < 0) throw new Error("No E2E current shift found.");
-const currentShift = BASE_SHIFTS[currentShiftIndex];
-const incomingShift = BASE_SHIFTS[(currentShiftIndex + 1) % BASE_SHIFTS.length];
-const afterMidnightDuringNight =
-  currentShift.startTime > currentShift.endTime && handoverClock < currentShift.endTime;
-const incomingWorkDate =
-  !afterMidnightDuringNight && incomingShift.startTime < currentShift.startTime
-    ? addUtcDays(handoverToday, 1)
-    : handoverToday;
+const live = liveShiftWindows([...BASE_SHIFTS], handoverNow);
+const currentWindow = live.current[0];
+const incomingWindow = live.next[0];
+if (!currentWindow || !incomingWindow) {
+  throw new Error("No E2E current or next shift found.");
+}
+const incomingWorkDate = incomingWindow.workDate;
 const incomingWeekBounds = weekBoundsContaining(incomingWorkDate);
 const incomingIsoWeek = isoWeekFromDate(incomingWorkDate);
 await ensureDefaultShifts(prisma);
@@ -252,14 +277,65 @@ await prisma.rosterSlot.create({
   data: {
     rosterWeekId: incomingWeek.id,
     userId: "e2e-handover-incoming",
-    shiftId: incomingShift.id,
+    shiftId: incomingWindow.shiftId,
     workDate: incomingWorkDate,
+  },
+});
+const currentWorkDate = currentWindow.workDate;
+const currentWeekBounds = weekBoundsContaining(currentWorkDate);
+let currentRosterWeekId = incomingWeek.id;
+if (
+  incomingWeekBounds.weekStart.getTime() !== currentWeekBounds.weekStart.getTime()
+) {
+  const currentIsoWeek = isoWeekFromDate(currentWorkDate);
+  const currentWeek = await prisma.rosterWeek.create({
+    data: {
+      ...currentWeekBounds,
+      ...currentIsoWeek,
+      status: "PUBLISHED",
+      createdById: "e2e-admin",
+      publishedAt: handoverNow,
+    },
+  });
+  currentRosterWeekId = currentWeek.id;
+}
+await prisma.rosterSlot.create({
+  data: {
+    rosterWeekId: currentRosterWeekId,
+    userId: "e2e-busy",
+    shiftId: currentWindow.shiftId,
+    workDate: currentWorkDate,
+  },
+});
+await prisma.rosterSlot.create({
+  data: {
+    rosterWeekId: currentRosterWeekId,
+    userId: "e2e-handover-outgoing",
+    shiftId: currentWindow.shiftId,
+    workDate: currentWorkDate,
+  },
+});
+await prisma.attendanceDay.create({
+  data: {
+    userId: "e2e-busy",
+    workDate: currentWorkDate,
+    status: "PRESENT",
+    source: "AUTO",
+    clockInAt: handoverNow,
+  },
+});
+await prisma.availabilityInterval.create({
+  data: {
+    userId: "e2e-busy",
+    workDate: currentWorkDate,
+    status: "BUSY",
+    startedAt: handoverNow,
   },
 });
 await prisma.attendanceDay.create({
   data: {
     userId: "e2e-handover-outgoing",
-    workDate: handoverToday,
+    workDate: currentWorkDate,
     status: "PRESENT",
     source: "AUTO",
     clockInAt: handoverNow,
@@ -268,7 +344,7 @@ await prisma.attendanceDay.create({
 await prisma.availabilityInterval.create({
   data: {
     userId: "e2e-handover-outgoing",
-    workDate: handoverToday,
+    workDate: currentWorkDate,
     status: "BUSY",
     startedAt: handoverNow,
   },

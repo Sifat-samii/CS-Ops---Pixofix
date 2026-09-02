@@ -2,13 +2,21 @@ import { describe, expect, it } from "vitest";
 
 import { classifyInboundEmail } from "../../lib/tickets/domain/classify";
 import { mailboxPurpose } from "../../lib/tickets/domain/mailbox-purpose";
+import { workstreamForMailbox } from "../../lib/tickets/domain/workstream";
 
 describe("mailboxPurpose", () => {
   it("maps portal addresses and defaults the rest to CLIENT", () => {
     expect(mailboxPurpose("orderdatadesh@gmail.com")).toBe("PORTAL");
+    expect(mailboxPurpose("cs.datadesh@gmail.com")).toBe("PORTAL");
     expect(mailboxPurpose("OrderData@pixofix.test")).toBe("PORTAL");
     expect(mailboxPurpose("support@pixofix.com")).toBe("CLIENT");
     expect(mailboxPurpose("support@pixofix.test")).toBe("CLIENT");
+  });
+
+  it("stores support mail as CLIENT_SUPPORT and portal mail as ORDER_DESK", () => {
+    expect(workstreamForMailbox("support@pixofix.test")).toBe("CLIENT_SUPPORT");
+    expect(workstreamForMailbox("cs.datadesh@gmail.com")).toBe("ORDER_DESK");
+    expect(workstreamForMailbox("orderdata@pixofix.test")).toBe("ORDER_DESK");
   });
 });
 
@@ -113,15 +121,18 @@ describe("classifyInboundEmail", () => {
     });
   });
 
-  it("keeps Frame.io comments and monday.com assignments as work", () => {
+  it("marks unmatched platform notifications as noise", () => {
     expect(
       classifyInboundEmail({
         ...client,
         fromAddress: "no-reply@frame.io",
         subject: "New comment",
         textBody: "left a comment on https://app.frame.io/reviews/abc",
-      }).actionable,
-    ).toBe(true);
+      }),
+    ).toMatchObject({
+      category: "SYSTEM_NOTIFICATION",
+      actionable: false,
+    });
     expect(
       classifyInboundEmail({
         ...client,
@@ -131,6 +142,54 @@ describe("classifyInboundEmail", () => {
       }),
     ).toMatchObject({
       category: "SYSTEM_NOTIFICATION",
+      actionable: false,
+    });
+    expect(
+      classifyInboundEmail({
+        ...client,
+        fromAddress: "noreply@microsoft.com",
+        subject: "SharePoint",
+        textBody: "A file was shared with you",
+      }).actionable,
+    ).toBe(false);
+  });
+
+  it("keeps platform mail as work when it matches a registered client", () => {
+    expect(
+      classifyInboundEmail({
+        ...client,
+        fromAddress: "notifications@monday.com",
+        subject: "You were assigned an item",
+        textBody: "assigned you an item",
+        knownClient: true,
+      }).actionable,
+    ).toBe(true);
+  });
+
+  it("marks unmatched platform mail as noise even on the portal mailbox", () => {
+    expect(
+      classifyInboundEmail({
+        mailboxAddress: "orderdata@pixofix.test",
+        fromAddress: "notifications@monday.com",
+        subject: "You were assigned an item",
+        textBody: "assigned you an item",
+      }),
+    ).toMatchObject({
+      category: "SYSTEM_NOTIFICATION",
+      actionable: false,
+    });
+  });
+
+  it("keeps potential-client mail as work including Frame.io links in the body", () => {
+    expect(
+      classifyInboundEmail({
+        ...client,
+        fromAddress: "ada@outlook.com",
+        subject: "Revision on the review",
+        textBody: "left a comment on https://app.frame.io/reviews/abc",
+      }),
+    ).toMatchObject({
+      category: "REVISION",
       actionable: true,
     });
   });

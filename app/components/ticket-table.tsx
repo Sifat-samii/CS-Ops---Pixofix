@@ -15,53 +15,22 @@ import {
   type TicketActionState,
 } from "../(protected)/tickets/actions";
 import type { SlaDisplayState } from "../../lib/tickets/domain/sla-display";
-import type { TicketCategory } from "../../lib/tickets/domain/category";
 import { priorityLabel, type TicketPriority } from "../../lib/tickets/domain/priority";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
 import { statusLabel } from "../../lib/tickets/domain/status-label";
+import { ticketNumberLabel } from "../../lib/tickets/domain/ticket-number";
 import {
   priorityBadgeTone,
   slaBadgeTone,
   statusBadgeTone,
 } from "../../lib/tickets/domain/status-tone";
-import { ticketNumberLabel } from "../../lib/tickets/domain/ticket-number";
+import type { TicketRow } from "../../lib/tickets/domain/ticket-row";
 import { PersonName } from "./presence-mark";
 import { PendingButton } from "./pending-button";
 import { TicketChromeBadge } from "./ticket-chrome-badge";
 import { TicketOpenLink, ticketTabFromRow } from "./ticket-workspace-tabs";
 
-export type TicketRow = {
-  id: string;
-  number: string;
-  subject: string;
-  customerEmail: string;
-  customerName: string | null;
-  status: TicketStatus;
-  priority: TicketPriority;
-  assigneeName?: string | null;
-  assigneeId?: string | null;
-  createdAt: Date;
-  lastActivityAt: Date;
-  clientId: string | null;
-  clientName: string | null;
-  slaLabel: string;
-  slaBreached: boolean;
-  slaState: SlaDisplayState;
-  mailboxAddress: string;
-  mailboxLabel: string;
-  category: TicketCategory;
-  categoryLabel: string;
-  needsFirstResponse: boolean;
-  projectReference: string | null;
-  clientDueAt: Date | null;
-  clientDueLabel: string | null;
-  actionable: boolean;
-  aiSummary: string | null;
-  unreadInbound: boolean;
-  messageCount: number;
-  tags?: string[];
-  followers: Array<{ id: string; name: string }>;
-};
+export type { TicketRow };
 
 const SLA_TONE: Record<SlaDisplayState, string> = {
   healthy: "border-success/30 bg-success/10 text-success",
@@ -335,9 +304,12 @@ function ViewsTicketList({
                   )}
                 </td>
                 <td className="px-3 py-2.5">
-                  <TicketChromeBadge className={statusBadgeTone(row.status)}>
-                    {statusLabel(row.status)}
-                  </TicketChromeBadge>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <TicketChromeBadge className={statusBadgeTone(row.status)}>
+                      {statusLabel(row.status)}
+                    </TicketChromeBadge>
+                    {!row.actionable ? <ViewsNoiseBadge /> : null}
+                  </div>
                 </td>
                 <td className="px-3 py-2.5">
                   <ViewsPriorityBadge priority={row.priority} />
@@ -399,6 +371,7 @@ function ViewsTicketList({
               <TicketChromeBadge className={statusBadgeTone(row.status)}>
                 {statusLabel(row.status)}
               </TicketChromeBadge>
+              {!row.actionable ? <ViewsNoiseBadge /> : null}
               <ViewsPriorityBadge priority={row.priority} />
               <ViewsSlaBadge label={row.slaLabel} state={row.slaState} />
             </div>
@@ -617,6 +590,14 @@ function ViewsPriorityBadge({ priority }: { priority: TicketPriority }) {
       className={`inline-flex shrink-0 items-center rounded-full px-2 py-px text-[10px] font-semibold uppercase tracking-wide ${priorityBadgeTone(priority)}`}
     >
       {priorityLabel(priority)}
+    </span>
+  );
+}
+
+function ViewsNoiseBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-muted/60 bg-hover-fill px-2 py-px text-[10px] font-semibold uppercase tracking-wide text-muted">
+      Noise
     </span>
   );
 }

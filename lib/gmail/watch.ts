@@ -15,11 +15,20 @@ export function isInvalidHistoryError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return false;
   }
-  const withCode = error as { code?: unknown; response?: { status?: unknown } };
-  if (withCode.code === 404 || withCode.code === "404") {
+  const withCode = error as {
+    code?: unknown;
+    message?: unknown;
+    response?: { status?: unknown };
+  };
+  const status = Number(withCode.code ?? withCode.response?.status);
+  if (status === 404) {
     return true;
   }
-  return withCode.response?.status === 404;
+  if (status !== 400) {
+    return false;
+  }
+  const message = typeof withCode.message === "string" ? withCode.message : "";
+  return /history/i.test(message);
 }
 
 export function watchRenewalDue(

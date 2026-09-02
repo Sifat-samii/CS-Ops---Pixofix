@@ -6,9 +6,11 @@ import type { ReactNode } from "react";
 export function PendingButton({
   "aria-current": ariaCurrent,
   children,
+  pending: pendingOverride,
   pendingLabel,
   className,
   disabled,
+  form,
   name,
   role,
   title,
@@ -16,20 +18,24 @@ export function PendingButton({
 }: {
   "aria-current"?: boolean | "true" | "false";
   children: ReactNode;
+  pending?: boolean;
   pendingLabel: string;
   className?: string;
   disabled?: boolean;
+  form?: string;
   name?: string;
   role?: string;
   title?: string;
   value?: string;
 }) {
-  const { pending } = useFormStatus();
+  const { pending: formPending } = useFormStatus();
+  const pending = pendingOverride ?? formPending;
   return (
     <button
       aria-current={ariaCurrent}
       className={className ?? "ui-btn ui-btn-primary px-3 py-2"}
       disabled={pending || disabled}
+      form={form}
       name={name}
       role={role}
       title={title}

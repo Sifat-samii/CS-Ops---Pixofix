@@ -162,22 +162,26 @@ export function TicketBulkBar({
               </>
             ) : null}
 
-            <button
-              className="ui-btn h-8 px-2.5 text-xs"
-              disabled={pending}
-              onClick={() => onRun({ kind: "take" })}
-              type="button"
-            >
-              Claim
-            </button>
-            <button
-              className="ui-btn h-8 px-2.5 text-xs"
-              disabled={pending}
-              onClick={() => onRun({ kind: "release" })}
-              type="button"
-            >
-              Release
-            </button>
+            {role === "ADMIN" ? (
+              <>
+                <button
+                  className="ui-btn h-8 px-2.5 text-xs"
+                  disabled={pending}
+                  onClick={() => onRun({ kind: "take" })}
+                  type="button"
+                >
+                  Claim
+                </button>
+                <button
+                  className="ui-btn h-8 px-2.5 text-xs"
+                  disabled={pending}
+                  onClick={() => onRun({ kind: "release" })}
+                  type="button"
+                >
+                  Release
+                </button>
+              </>
+            ) : null}
 
             {role === "ADMIN" && agents.length > 0 ? (
               <>

@@ -35,8 +35,8 @@ export async function GET(request: Request) {
       );
     }
     return NextResponse.json(
-      { error: message },
-      { status: 400, headers: NO_STORE },
+      { error: "The request could not be completed." },
+      { status: 500, headers: NO_STORE },
     );
   }
 }

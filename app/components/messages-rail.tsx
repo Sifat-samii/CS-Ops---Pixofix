@@ -167,18 +167,11 @@ export function MessagesRail({
 
   return (
     <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-border/80 bg-elevated/25">
-      <div className="shrink-0 border-b border-border/80 px-3 py-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
-          Workspace
-        </p>
-        <h1
-          className="mt-0.5 truncate text-[15px] font-bold tracking-tight text-text-primary"
-          id="page-title"
-        >
-          Messages
-        </h1>
-        {search ? <div className="mt-2.5">{search}</div> : null}
-      </div>
+      {search ? (
+        <div className="shrink-0 border-b border-border/80 px-3 py-3">
+          {search}
+        </div>
+      ) : null}
       {error ? <MessagesErrorBanner message={error} onRetry={onRetry} /> : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-3">
         {loading && rail.length === 0 ? (

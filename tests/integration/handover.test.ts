@@ -14,6 +14,7 @@ import {
   cancelHandover,
   createHandover,
   declineHandover,
+  listHandoverRecipients,
 } from "../../lib/handover/server/handover-service";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 import { reassignTicket } from "../../lib/tickets/server/assignment-service";
@@ -180,13 +181,103 @@ describe("shift ticket handover", () => {
     );
   });
 
-  it("rejects a recipient who is not rostered on the incoming shift", async () => {
+  it("lists every active CS executive with their published shift tag", async () => {
+    const scenario = await seedScenario(prisma);
+    const morning = await createUser(prisma, "CS_EXECUTIVE", "9005");
+    await prisma.rosterSlot.create({
+      data: {
+        rosterWeekId: scenario.week.id,
+        userId: morning.id,
+        shiftId: "shift-morning",
+        workDate: WORK_DATE,
+      },
+    });
+
+    const recipients = await listHandoverRecipients(prisma, {
+      excludeUserId: scenario.outgoing.id,
+      now: NOW,
+    });
+
+    expect(recipients.map((row) => row.id)).toEqual([
+      morning.id,
+      scenario.incoming.id,
+      scenario.outsider.id,
+    ]);
+    expect(recipients.find((row) => row.id === morning.id)).toMatchObject({
+      shiftId: "shift-morning",
+      shiftName: "Morning",
+    });
+    expect(recipients.find((row) => row.id === scenario.incoming.id)).toMatchObject({
+      shiftId: "shift-evening",
+      shiftName: "Evening",
+      present: true,
+    });
+    expect(recipients.find((row) => row.id === scenario.outsider.id)).toMatchObject({
+      shiftId: null,
+      shiftName: null,
+    });
+    expect(recipients.some((row) => row.id === scenario.admin.id)).toBe(false);
+    expect(recipients.some((row) => row.id === scenario.outgoing.id)).toBe(false);
+  });
+
+  it("lets the sender hand over to an executive who is not rostered on the next shift", async () => {
+    const scenario = await seedScenario(prisma);
+
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.outsider.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    });
+
+    expect(handover).toMatchObject({
+      toUserId: scenario.outsider.id,
+      shiftId: "shift-evening",
+      workDate: WORK_DATE,
+      status: "PENDING",
+    });
+    await expect(
+      prisma.ticketAssignment.findUniqueOrThrow({
+        where: { ticketId: scenario.ticket.id },
+      }),
+    ).resolves.toMatchObject({ assigneeId: scenario.outgoing.id });
+  });
+
+  it("stores the recipient's published shift when they are on the current window", async () => {
+    const scenario = await seedScenario(prisma);
+    const morning = await createUser(prisma, "CS_EXECUTIVE", "9005");
+    await prisma.rosterSlot.create({
+      data: {
+        rosterWeekId: scenario.week.id,
+        userId: morning.id,
+        shiftId: "shift-morning",
+        workDate: WORK_DATE,
+      },
+    });
+
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: morning.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Cover until evening.",
+      now: NOW,
+    });
+
+    expect(handover).toMatchObject({
+      toUserId: morning.id,
+      shiftId: "shift-morning",
+      workDate: WORK_DATE,
+    });
+  });
+
+  it("rejects a recipient who is not an active CS executive", async () => {
     const scenario = await seedScenario(prisma);
 
     await expect(
       createHandover(prisma, {
         actor: scenario.outgoing,
-        toUserId: scenario.outsider.id,
+        toUserId: scenario.admin.id,
         ticketIds: [scenario.ticket.id],
         summary: "Still needs a client update.",
         now: NOW,
@@ -217,6 +308,31 @@ describe("shift ticket handover", () => {
     ]);
     expect(cancelled.status).toBe("CANCELLED");
     expect(assignment.assigneeId).toBe(scenario.outgoing.id);
+  });
+
+  it("lets Admin cancel a stuck pending batch without changing ownership", async () => {
+    const scenario = await seedScenario(prisma);
+    const handover = await createHandover(prisma, {
+      actor: scenario.outgoing,
+      toUserId: scenario.incoming.id,
+      ticketIds: [scenario.ticket.id],
+      summary: "Still needs a client update.",
+      now: NOW,
+    });
+
+    await cancelHandover(prisma, {
+      actor: scenario.admin,
+      handoverId: handover.id,
+    });
+
+    await expect(
+      prisma.ticketHandover.findUniqueOrThrow({ where: { id: handover.id } }),
+    ).resolves.toMatchObject({ status: "CANCELLED" });
+    await expect(
+      prisma.ticketAssignment.findUniqueOrThrow({
+        where: { ticketId: scenario.ticket.id },
+      }),
+    ).resolves.toMatchObject({ assigneeId: scenario.outgoing.id });
   });
 
   it("lets Admin cancel a stuck pending batch by reassigning its ticket", async () => {
@@ -310,7 +426,7 @@ async function seedScenario(
       source: "SELF",
     },
   });
-  return { admin, outgoing, incoming, outsider, ticket };
+  return { admin, outgoing, incoming, outsider, ticket, week };
 }
 
 async function createUser(

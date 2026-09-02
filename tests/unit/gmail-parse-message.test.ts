@@ -32,6 +32,7 @@ describe("parseGmailApiMessage", () => {
       subject: "VPN access",
       from: { name: "Ada Lovelace", email: "ada@client.com" },
       to: ["support@pixofix.com"],
+      cc: [],
       textBody: "I cannot connect.",
       htmlBody: undefined,
       inReplyTo: "<prev@mail>",
@@ -81,6 +82,7 @@ describe("parseGmailApiMessage", () => {
     expect(parsed.htmlBody).toBe("<p>See attached.</p>");
     expect(parsed.from).toEqual({ email: "ada@client.com" });
     expect(parsed.to).toEqual(["support@pixofix.com", "cc@studio.com"]);
+    expect(parsed.cc).toEqual([]);
     expect(parsed.attachments).toEqual([
       {
         filename: "brief.pdf",
@@ -89,5 +91,26 @@ describe("parseGmailApiMessage", () => {
         data: Buffer.from("pdf-bytes"),
       },
     ]);
+  });
+
+  it("parses the Cc header separately from To", () => {
+    const message: GmailApiMessage = {
+      id: "m-3",
+      threadId: "th-3",
+      internalDate: "1700000002000",
+      payload: {
+        mimeType: "text/plain",
+        headers: [
+          { name: "Subject", value: "Recolor" },
+          { name: "From", value: "Travis.Dorn@barcouniforms.com" },
+          { name: "To", value: "support@pixofix.com, production@pixofix.com" },
+          { name: "Cc", value: "studio@client.com, art@client.com" },
+        ],
+        body: { data: b64url("Please recolor.") },
+      },
+    };
+    const parsed = parseGmailApiMessage(message);
+    expect(parsed.to).toEqual(["support@pixofix.com", "production@pixofix.com"]);
+    expect(parsed.cc).toEqual(["studio@client.com", "art@client.com"]);
   });
 });

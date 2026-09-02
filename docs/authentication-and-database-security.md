@@ -1,6 +1,6 @@
 # Authentication and database security
 
-Last updated: 2026-08-22
+Last updated: 2026-09-02
 
 Task 3 uses Auth.js Credentials with encrypted, signed JWT session cookies.
 A `UserSession` row is created at sign-in, `lastActiveAt` is refreshed while
@@ -52,12 +52,19 @@ Internal Messages (`Conversation*`) now
 reference `User`, but there are still no row-level security policies. This
 document does **not** claim RLS protection for `User`, `Credential`,
 `UserSession`, `AuditLog`, `LoginThrottle`, ticket models (`TicketAssignment`,
-`TicketPresence`), availability (`AvailabilityInterval`), Messages models
+`TicketPresence`, `TicketFollower`, `TicketReadCursor`), availability (`AvailabilityInterval`), Messages models
 (`Conversation`, `ConversationMember`, `DirectPair`, `ConversationMessage`,
 `ConversationMention`, `ConversationReaction`, `ConversationAttachment`), or HR models
 (`Shift`, `RosterWeek`, `RosterSlot`, `LeaveRequest`, `LeaveEntitlement`,
 `AttendanceDay`, `CompanyHoliday`, `WeeklyHolidayWorkingDay`, `OvertimeEntry`); policies must be
 introduced and tested with the models they protect.
+
+Postgres does enforce application-layer duplicates that previously lived only
+in TypeScript: at most one non-Closed ticket per Gmail thread, at most one
+open `AvailabilityInterval` per user, non-overlapping PENDING/APPROVED leave
+windows, unique `lower(ClientContact.email)` for POC and CC contacts, and `AuditLog.ticketId` for
+ticket Activity. `lib/prisma.ts` sizes the runtime pool with `DATABASE_POOL_MAX`
+(default 10).
 
 `pnpm test:e2e` starts an isolated, loopback-only PGlite PostgreSQL server,
 applies the checked-in migrations, creates two test-only users with Argon2id

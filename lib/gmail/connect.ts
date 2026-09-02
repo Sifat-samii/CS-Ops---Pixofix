@@ -46,10 +46,16 @@ export async function connectMailbox(
       mailboxId: mailbox.id,
       historyId: cursor.historyId,
       watchExpiry: cursor.watchExpiry,
+      lastSuccessfulSyncAt: new Date(),
+      lastAttemptAt: new Date(),
     },
     update: {
       historyId: cursor.historyId,
       watchExpiry: cursor.watchExpiry,
+      lastSuccessfulSyncAt: new Date(),
+      lastAttemptAt: new Date(),
+      lastError: null,
+      consecutiveFailureCount: 0,
     },
   });
   return {

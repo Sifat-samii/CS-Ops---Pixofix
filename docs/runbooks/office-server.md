@@ -1,13 +1,13 @@
 # Office-server deployment
 
-Last updated: 2026-08-24
+Last updated: 2026-09-02
 
 TUUO CS Ops runs on the office server. Cloudflare Tunnel is the only public ingress. 99.9% availability is an operations SLO for this host, not an in-app dashboard.
 
 ## Topology
 
 - `app` serves HTTPS through Cloudflare Tunnel on port 3000 inside the compose network.
-- `worker` polls queued Gmail events, renews Gmail watches, runs the `history.list` fallback, processes advisory AI jobs and SLA checks, and records `worker.lastTickAt`.
+- `worker` polls queued Gmail events, renews Gmail watches, runs the `history.list` fallback, processes advisory AI jobs and SLA checks, auto-closes Solved tickets older than four days (`closeResolvedTickets`; never Gmail), and records `worker.lastTickAt`.
 - PostgreSQL, Redis, MinIO, ClamAV, and Ollama stay on the private network. Do not publish their ports.
 
 ## Start
@@ -30,11 +30,11 @@ pnpm db:migrate
 docker compose -f infra/compose.prod.yml up -d
 ```
 
-6. Confirm `/api/health` returns `{ "ready": true }`. Verify `checks.database`, both Gmail watch rows, `checks.queues.bullmqEnabled`, and a current `checks.workerLastTickAt`. AI may report `degraded` without making the app unready.
+6. Confirm `/api/health` returns `{ "ready": true }`. Verify `checks.database`, both Gmail mailbox rows (credentials, watch, last sync), `checks.emailEvents`, `checks.queues.bullmqEnabled`, and a current `checks.workerLastTickAt`. AI may report `degraded` without making the app unready.
 
 ## Stop and update
 
-After pulling schema changes, apply migrations before rolling the app (`pnpm db:migrate` with `MIGRATION_DATABASE_URL` in the Prisma CLI environment and `TEST_DATABASE_URL` unset). Runtime `APP_DATABASE_URL` does not apply migrations; a missing-table error means the app database is behind the repo.
+After pulling schema changes, apply migrations before rolling the app (`pnpm db:migrate` with `MIGRATION_DATABASE_URL` in the Prisma CLI environment and `TEST_DATABASE_URL` unset). Runtime `APP_DATABASE_URL` does not apply migrations; a missing-table or missing-column error means the app database is behind the repo. Migration `20260902040000_database_integrity_and_indexes` adds `AuditLog.ticketId`, uniqueness and CHECK constraints, and hot-path indexes; it will refuse to apply if duplicate POC/CC client-contact emails or overlapping open availability/leave rows already exist. Repeated INTERNAL staff addresses (for example `danielle@pixofix.com` on many accounts) are expected and must not be deleted to “fix” the unique index. The SQL is idempotent (`IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` / constraint `DO` blocks), so a partial apply can be marked rolled back and retried.
 
 ```bash
 docker compose -f infra/compose.prod.yml pull

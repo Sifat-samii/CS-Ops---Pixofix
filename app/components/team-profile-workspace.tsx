@@ -50,15 +50,15 @@ export function TeamProfileWorkspace({
   }
 
   return (
-    <section>
+    <section className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         kicker="Team"
         subtitle="Browse team profiles and manage personal information in one focused workspace."
         title="Profiles"
       />
       {topContent}
-      <div className="grid items-stretch gap-5 xl:grid-cols-[290px_minmax(0,1fr)]">
-        <aside className="ui-panel flex h-[570px] min-h-0 self-start flex-col overflow-hidden p-0">
+      <div className="grid min-h-0 flex-1 items-stretch gap-5 xl:grid-cols-[290px_minmax(0,1fr)]">
+        <aside className="ui-panel flex h-full min-h-0 self-stretch flex-col overflow-hidden p-0">
           <div className="border-b border-border bg-white/[0.02] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -128,7 +128,7 @@ export function TeamProfileWorkspace({
           </div>
         </aside>
 
-        <div className="min-w-0 self-stretch">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col self-stretch">
           {selected ? (
             <TeamProfileView
               key={selected.id}

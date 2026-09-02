@@ -56,13 +56,6 @@ export function AttendanceRecord({ record }: { record: MonthlyAttendanceRecord }
   return (
     <section>
       <PageHeader
-        actions={
-          <div className="flex items-center gap-2">
-            <Link aria-label="Previous month" className="ui-icon-btn" href={`/attendance/history?month=${previousMonth}`}><ChevronLeft aria-hidden size={16} /></Link>
-            <Link aria-label="Next month" className="ui-icon-btn" href={`/attendance/history?month=${nextMonth}`}><ChevronRight aria-hidden size={16} /></Link>
-            <AttendanceDayPicker initialDate={dhakaDate()} />
-          </div>
-        }
         kicker="Attendance"
         subtitle="Monthly attendance record for payroll review. Attendance rate excludes approved leave days."
         title="Attendance Record"
@@ -77,7 +70,12 @@ export function AttendanceRecord({ record }: { record: MonthlyAttendanceRecord }
               <p className="mt-1 text-xs text-muted">{formatDateRange(record.from, record.to)}</p>
             </div>
           </div>
-          {!hasCurrentMonth ? <Link className="ui-btn px-3 py-2 text-xs" href={`/attendance/history?month=${currentMonth}`}>Current month</Link> : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {!hasCurrentMonth ? <Link className="ui-btn px-3 py-2 text-xs" href={`/attendance/history?month=${currentMonth}`}>Current month</Link> : null}
+            <Link aria-label="Previous month" className="ui-icon-btn" href={`/attendance/history?month=${previousMonth}`}><ChevronLeft aria-hidden size={16} /></Link>
+            <Link aria-label="Next month" className="ui-icon-btn" href={`/attendance/history?month=${nextMonth}`}><ChevronRight aria-hidden size={16} /></Link>
+            <AttendanceDayPicker initialDate={dhakaDate()} />
+          </div>
         </div>
         <div className="grid divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
           <Metric icon={UserCheck} label="Present days" tone="text-success" value={record.totals.present} />

@@ -1,11 +1,7 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import type { AppRole } from "../../auth/authorization";
 import { AuthorizationError } from "../../auth/guards";
-import {
-  addUtcDays,
-  calendarDateInTimeZone,
-  clockTimeInTimeZone,
-} from "../../hr/calendar";
+import { addUtcDays, calendarDateInTimeZone, dateKey } from "../../hr/calendar";
 import { notifyUser } from "../../notifications/server/notification-service";
 import {
   handoverAcceptedKey,
@@ -13,66 +9,123 @@ import {
   handoverReceivedKey,
 } from "../../notifications/domain/dedupe-keys";
 import {
-  isShiftRunningAt,
-  liveShiftWorkDate,
+  liveShiftWindows,
+  type LiveShiftWindow,
 } from "../../roster/domain/shift-clock";
 import { isOpenAssignedWork } from "../domain/open-work";
 import { HANDOVER_ERRORS } from "../domain/errors";
-import { incomingShiftId } from "../domain/incoming-shift";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type HandoverActor = { id: string; role: AppRole };
 
-type IncomingContext = {
+export type HandoverRecipient = {
+  id: string;
+  name: string;
+  employeeId: string;
+  present: boolean;
+  shiftId: string | null;
+  shiftName: string | null;
+  workDate: Date | null;
+};
+
+type ShiftContext = {
   shiftId: string;
   workDate: Date;
 };
 
-export async function listIncomingShiftExecutives(
+export async function listHandoverRecipients(
   prisma: PrismaClient,
   input: { now?: Date; excludeUserId: string },
-): Promise<
-  Array<{ id: string; name: string; employeeId: string; present: boolean }>
-> {
-  const context = await incomingShiftContext(prisma, input.now ?? new Date());
-  if (!context) return [];
-
-  const slots = await prisma.rosterSlot.findMany({
+): Promise<HandoverRecipient[]> {
+  const now = input.now ?? new Date();
+  const executives = await prisma.user.findMany({
     where: {
-      shiftId: context.shiftId,
-      workDate: context.workDate,
-      week: { status: "PUBLISHED" },
-      userId: { not: input.excludeUserId },
-      user: { role: "CS_EXECUTIVE", accountStatus: "ACTIVE" },
+      role: "CS_EXECUTIVE",
+      accountStatus: "ACTIVE",
+      id: { not: input.excludeUserId },
     },
     select: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          employeeId: true,
-          availabilityIntervals: {
-            where: { endedAt: null },
-            select: { id: true },
-            take: 1,
-          },
-        },
+      id: true,
+      name: true,
+      employeeId: true,
+      availabilityIntervals: {
+        where: { endedAt: null },
+        select: { id: true },
+        take: 1,
       },
     },
+    orderBy: { name: "asc" },
   });
+  if (executives.length === 0) return [];
 
-  return slots
-    .map(({ user }) => ({
-      id: user.id,
-      name: user.name,
-      employeeId: user.employeeId,
-      present: user.availabilityIntervals.length > 0,
-    }))
-    .sort(
-      (left, right) =>
-        Number(right.present) - Number(left.present) ||
-        left.name.localeCompare(right.name),
-    );
+  const shifts = await prisma.shift.findMany({
+    where: { active: true },
+    select: { id: true, startTime: true, endTime: true },
+  });
+  const live = liveShiftWindows(shifts, now);
+  const today = calendarDateInTimeZone(now);
+  const slots = await prisma.rosterSlot.findMany({
+    where: {
+      userId: { in: executives.map((executive) => executive.id) },
+      workDate: {
+        gte: addUtcDays(today, -1),
+        lte: today,
+      },
+      week: { status: "PUBLISHED" },
+    },
+    select: {
+      userId: true,
+      shiftId: true,
+      workDate: true,
+      shift: { select: { name: true } },
+    },
+  });
+  const currentKeys = windowKeys(live.current);
+  const nextKeys = windowKeys(live.next);
+  const previousKeys = windowKeys(live.previous);
+  const shiftByUserId = new Map<
+    string,
+    { shiftId: string; shiftName: string; workDate: Date; rank: number }
+  >();
+  for (const slot of slots) {
+    const key = `${slot.shiftId}:${dateKey(slot.workDate)}`;
+    const rank = currentKeys.has(key)
+      ? 0
+      : nextKeys.has(key)
+        ? 1
+        : previousKeys.has(key)
+          ? 2
+          : 3;
+    const existing = shiftByUserId.get(slot.userId);
+    if (existing && existing.rank <= rank) {
+      continue;
+    }
+    shiftByUserId.set(slot.userId, {
+      shiftId: slot.shiftId,
+      shiftName: slot.shift.name,
+      workDate: slot.workDate,
+      rank,
+    });
+  }
+
+  return executives
+    .map((executive) => {
+      const rostered = shiftByUserId.get(executive.id);
+      return {
+        id: executive.id,
+        name: executive.name,
+        employeeId: executive.employeeId,
+        present: executive.availabilityIntervals.length > 0,
+        shiftId: rostered?.shiftId ?? null,
+        shiftName: rostered?.shiftName ?? null,
+        workDate: rostered?.workDate ?? null,
+      };
+    })
+    .sort((left, right) => {
+      const leftRank = shiftByUserId.get(left.id)?.rank ?? 4;
+      const rightRank = shiftByUserId.get(right.id)?.rank ?? 4;
+      return leftRank - rightRank || left.name.localeCompare(right.name);
+    });
 }
 
 export async function listHandoverEligibleTickets(
@@ -136,6 +189,45 @@ export async function listHandoversForWorkspace(
   });
 }
 
+export type AutoSignOffReturn = {
+  id: string;
+  ticketId: string;
+  ticketNumber: string;
+  subject: string;
+  releasedByName: string;
+  createdAt: Date;
+};
+
+export async function listTodayAutoSignOffReturns(
+  prisma: PrismaClient,
+  input: { now?: Date } = {},
+): Promise<AutoSignOffReturn[]> {
+  const now = input.now ?? new Date();
+  const dayStart = new Date(
+    `${dateKey(calendarDateInTimeZone(now))}T00:00:00+06:00`,
+  );
+  const rows = await prisma.ticketRelease.findMany({
+    where: { cause: "AUTO_SIGN_OFF", createdAt: { gte: dayStart } },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+    select: {
+      id: true,
+      ticketId: true,
+      createdAt: true,
+      releasedBy: { select: { name: true } },
+      ticket: { select: { number: true, subject: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    ticketId: row.ticketId,
+    ticketNumber: row.ticket.number,
+    subject: row.ticket.subject,
+    releasedByName: row.releasedBy.name,
+    createdAt: row.createdAt,
+  }));
+}
+
 export function blocksSignOff(input: {
   openAssignedCount: number;
   pendingHandoverCount: number;
@@ -165,17 +257,14 @@ export async function createHandover(
   }
 
   const now = input.now ?? new Date();
-  const [context, recipients] = await Promise.all([
-    incomingShiftContext(prisma, now),
-    listIncomingShiftExecutives(prisma, {
-      now,
-      excludeUserId: input.actor.id,
-    }),
-  ]);
+  const recipients = await listHandoverRecipients(prisma, {
+    now,
+    excludeUserId: input.actor.id,
+  });
+  const recipient = recipients.find((person) => person.id === input.toUserId);
+  if (!recipient) throw new Error(HANDOVER_ERRORS.NOT_INCOMING);
+  const context = await handoverShiftContext(prisma, now, recipient);
   if (!context) throw new Error(HANDOVER_ERRORS.NO_RECIPIENT);
-  if (!recipients.some((recipient) => recipient.id === input.toUserId)) {
-    throw new Error(HANDOVER_ERRORS.NOT_INCOMING);
-  }
 
   return prisma.$transaction(async (transaction) => {
     const tickets = await transaction.ticket.findMany({
@@ -269,6 +358,7 @@ export async function acceptHandover(
         data: {
           actorId: input.actor.id,
           targetId: handover.toUserId,
+          ticketId: item.ticketId,
           action: "TICKET_HANDED_OVER",
           details: {
             ticketId: item.ticketId,
@@ -348,9 +438,6 @@ export async function cancelHandover(
   prisma: PrismaClient,
   input: { actor: HandoverActor; handoverId: string },
 ): Promise<void> {
-  if (input.actor.role !== "CS_EXECUTIVE") {
-    throw new AuthorizationError("FORBIDDEN");
-  }
   await prisma.$transaction(async (transaction) => {
     const handover = await transaction.ticketHandover.findUniqueOrThrow({
       where: { id: input.handoverId },
@@ -379,36 +466,24 @@ export async function cancelHandover(
   });
 }
 
-async function incomingShiftContext(
+async function handoverShiftContext(
   db: Db,
   now: Date,
-): Promise<IncomingContext | null> {
+  recipient: HandoverRecipient,
+): Promise<ShiftContext | null> {
+  if (recipient.shiftId && recipient.workDate) {
+    return { shiftId: recipient.shiftId, workDate: recipient.workDate };
+  }
   const shifts = await db.shift.findMany({
     where: { active: true },
     select: { id: true, startTime: true, endTime: true },
   });
-  const clock = clockTimeInTimeZone(now);
-  const shiftId = incomingShiftId(shifts, clock);
-  if (!shiftId) return null;
-  const current = shifts.find((shift) =>
-    isShiftRunningAt(shift.startTime, shift.endTime, clock),
-  );
-  const incoming = shifts.find((shift) => shift.id === shiftId);
-  if (!current || !incoming) return null;
+  const live = liveShiftWindows(shifts, now);
+  return live.next[0] ?? live.current[0] ?? null;
+}
 
-  const today = calendarDateInTimeZone(now);
-  const currentWorkDate = liveShiftWorkDate(
-    today,
-    current.startTime,
-    current.endTime,
-    clock,
+function windowKeys(windows: readonly LiveShiftWindow[]): Set<string> {
+  return new Set(
+    windows.map((window) => `${window.shiftId}:${dateKey(window.workDate)}`),
   );
-  if (!currentWorkDate) return null;
-  const wrapsToNextWorkDate = incoming.startTime < current.startTime;
-  return {
-    shiftId,
-    workDate: wrapsToNextWorkDate
-      ? addUtcDays(currentWorkDate, 1)
-      : currentWorkDate,
-  };
 }

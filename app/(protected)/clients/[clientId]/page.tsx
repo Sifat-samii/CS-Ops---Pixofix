@@ -40,11 +40,8 @@ async function loadClient(clientId: string): Promise<ClientRecord | null> {
 function MissingClient() {
   return (
     <section>
-      <PageHeader
-        kicker="Clients"
-        subtitle="This client could not be found."
-        title="Client unavailable"
-      />
+      <PageHeader kicker="Clients" title="Client unavailable" />
+      <p className="mb-4 text-sm text-muted">This client could not be found.</p>
       <Link className="ui-btn ui-btn-primary px-4 py-2.5" href="/clients">
         Back to clients
       </Link>

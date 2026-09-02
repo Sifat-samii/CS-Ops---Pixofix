@@ -9,6 +9,7 @@ import { getPrismaClient } from "../../../lib/prisma";
 import {
   removeOwnProfilePicture,
   updateOwnProfilePicture,
+  validateProfilePictureMeta,
 } from "../../../lib/profile/server/profile-picture-service";
 import { getObjectStore } from "../../../lib/storage/factory";
 
@@ -30,6 +31,10 @@ export async function uploadProfilePictureAction(
     if (!(picture instanceof File) || picture.size === 0) {
       throw new Error("Choose a profile picture to upload.");
     }
+    validateProfilePictureMeta({
+      mimeType: picture.type,
+      sizeBytes: picture.size,
+    });
     await updateOwnProfilePicture(
       getPrismaClient(),
       getObjectStore(),

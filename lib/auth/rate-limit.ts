@@ -40,36 +40,32 @@ export async function recordLoginFailure(
   key: string,
   now: Date,
 ): Promise<void> {
-  await prisma.$transaction(async (transaction) => {
-    const throttle = await transaction.loginThrottle.findUnique({
-      where: { key },
-    });
-    const windowExpired =
-      !throttle ||
-      now.getTime() - throttle.windowStartedAt.getTime() >= WINDOW_MS;
-    const failedAttempts = windowExpired ? 1 : throttle.failedAttempts + 1;
+  const windowStart = new Date(now.getTime() - WINDOW_MS);
+  const lockedUntil = new Date(now.getTime() + WINDOW_MS);
 
-    await transaction.loginThrottle.upsert({
-      where: { key },
-      create: {
-        key,
-        failedAttempts,
-        windowStartedAt: now,
-        lockedUntil:
-          failedAttempts >= MAX_FAILURES
-            ? new Date(now.getTime() + WINDOW_MS)
-            : null,
-      },
-      update: {
-        failedAttempts,
-        windowStartedAt: windowExpired ? now : throttle.windowStartedAt,
-        lockedUntil:
-          failedAttempts >= MAX_FAILURES
-            ? new Date(now.getTime() + WINDOW_MS)
-            : (throttle?.lockedUntil ?? null),
-      },
-    });
-  });
+  // A single PostgreSQL upsert serializes concurrent failures for this key.
+  // A read followed by an ORM upsert can lose increments under concurrency.
+  await prisma.$executeRaw`
+    INSERT INTO "LoginThrottle"
+      ("key", "failedAttempts", "windowStartedAt", "lockedUntil", "updatedAt")
+    VALUES (${key}, 1, ${now}, NULL, ${now})
+    ON CONFLICT ("key") DO UPDATE SET
+      "failedAttempts" = CASE
+        WHEN "LoginThrottle"."windowStartedAt" <= ${windowStart} THEN 1
+        ELSE "LoginThrottle"."failedAttempts" + 1
+      END,
+      "windowStartedAt" = CASE
+        WHEN "LoginThrottle"."windowStartedAt" <= ${windowStart} THEN ${now}
+        ELSE "LoginThrottle"."windowStartedAt"
+      END,
+      "lockedUntil" = CASE
+        WHEN "LoginThrottle"."windowStartedAt" <= ${windowStart} THEN NULL
+        WHEN "LoginThrottle"."failedAttempts" + 1 >= ${MAX_FAILURES}
+          THEN ${lockedUntil}
+        ELSE "LoginThrottle"."lockedUntil"
+      END,
+      "updatedAt" = ${now}
+  `;
 }
 
 export async function clearLoginFailures(

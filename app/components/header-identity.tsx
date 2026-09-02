@@ -15,6 +15,7 @@ import {
 import {
   clockInAction,
   signOffAction,
+  startOvertimeAction,
   type AttendanceClockState,
 } from "../(protected)/attendance/actions";
 import type { ClockMenuState } from "../../lib/attendance/server/attendance-service";
@@ -97,7 +98,7 @@ function ClockChip({
         aria-haspopup="menu"
         aria-label={label}
         className={`flex min-w-0 max-w-64 shrink-0 items-center gap-2.5 rounded-xl border py-1.5 pr-2.5 pl-1.5 text-left shadow-sm transition hover:border-accent/25 hover:bg-hover-fill ${
-          clockMenu.action === "present"
+          clockMenu.action === "present" || clockMenu.action === "shiftEnd"
             ? "border-accent/45 bg-accent/8 ring-2 ring-accent/20"
             : "border-border bg-white/[0.03]"
         }`}
@@ -115,6 +116,18 @@ function ClockChip({
       </button>
       {clockMenu.action === "present" && !open ? (
         <PresentAttendanceReminder
+          onOpenMenu={() => setOpen(true)}
+          shiftName={clockMenu.shiftName}
+        />
+      ) : null}
+      {clockMenu.action === "shiftEnd" && !open ? (
+        <ShiftEndReminder clockMenu={clockMenu} />
+      ) : null}
+      {clockMenu.overtimeNotice === "started" && !open ? (
+        <OvertimeStartedReminder shiftName={clockMenu.shiftName} />
+      ) : null}
+      {clockMenu.overtimeNotice === "ended" && !open ? (
+        <SignOffAttendanceReminder
           onOpenMenu={() => setOpen(true)}
           shiftName={clockMenu.shiftName}
         />
@@ -177,6 +190,236 @@ function PresentAttendanceReminder({
   );
 }
 
+function reminderCardClass() {
+  return "absolute top-[calc(100%+8px)] right-0 z-40 w-56 rounded-xl border border-accent/30 bg-elevated px-3 py-2.5 text-left shadow-[0_12px_32px_rgb(0_0_0_/_0.35)]";
+}
+
+function ReminderCaret() {
+  return (
+    <>
+      <span
+        aria-hidden
+        className="absolute -top-1.5 right-8 h-0 w-0 border-r-[7px] border-b-[7px] border-l-[7px] border-r-transparent border-b-accent/30 border-l-transparent"
+      />
+      <span
+        aria-hidden
+        className="absolute -top-[5px] right-8 h-0 w-0 border-r-[6px] border-b-[6px] border-l-[6px] border-r-transparent border-b-elevated border-l-transparent"
+      />
+    </>
+  );
+}
+
+function SignOffAttendanceReminder({
+  onOpenMenu,
+  shiftName,
+}: {
+  onOpenMenu: () => void;
+  shiftName: string | null;
+}) {
+  return (
+    <button
+      aria-labelledby="signoff-reminder-title"
+      className={`${reminderCardClass()} transition hover:border-accent/45 hover:bg-elevated/95`}
+      onClick={onOpenMenu}
+      type="button"
+    >
+      <ReminderCaret />
+      <p
+        className="text-[12px] font-semibold tracking-tight text-text-primary"
+        id="signoff-reminder-title"
+      >
+        Shift ended
+      </p>
+      <p className="mt-0.5 text-[11px] leading-5 text-muted">
+        Open your profile and tap{" "}
+        <span className="font-medium text-text-primary">Sign off</span>.
+      </p>
+      {shiftName ? (
+        <p className="mt-1 text-[10px] font-medium tracking-wide text-accent uppercase">
+          {shiftName} shift
+        </p>
+      ) : null}
+    </button>
+  );
+}
+
+function OvertimeStartedReminder({ shiftName }: { shiftName: string | null }) {
+  return (
+    <div className={reminderCardClass()} role="status">
+      <ReminderCaret />
+      <p className="text-[12px] font-semibold tracking-tight text-text-primary">
+        Your overtime has started
+      </p>
+      <p className="mt-0.5 text-[11px] leading-5 text-muted">
+        Extra hours are counting until you sign off. Admin still has to approve
+        self-started overtime.
+      </p>
+      {shiftName ? (
+        <p className="mt-1 text-[10px] font-medium tracking-wide text-accent uppercase">
+          {shiftName} shift
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ShiftEndReminder({ clockMenu }: { clockMenu: ClockMenuState }) {
+  return (
+    <div className={`${reminderCardClass()} w-60 space-y-2`} role="group">
+      <ReminderCaret />
+      <p className="text-[12px] font-semibold tracking-tight text-text-primary">
+        Shift ended
+      </p>
+      <p className="text-[11px] leading-5 text-muted">
+        Sign off, or start overtime if you are still working.
+      </p>
+      {clockMenu.shiftName ? (
+        <p className="text-[10px] font-medium tracking-wide text-accent uppercase">
+          {clockMenu.shiftName} shift
+        </p>
+      ) : null}
+      <ShiftEndControls clockMenu={clockMenu} compact />
+    </div>
+  );
+}
+
+function ShiftEndControls({
+  clockMenu,
+  compact = false,
+}: {
+  clockMenu: ClockMenuState;
+  compact?: boolean;
+}) {
+  return (
+    <div className={compact ? "space-y-2" : "space-y-2"}>
+      <SignOffControl
+        assignedTicketCount={clockMenu.assignedTicketCount}
+        blocksSignOff={clockMenu.blocksSignOff}
+      />
+      <StartOvertimeControl />
+    </div>
+  );
+}
+
+function StartOvertimeControl() {
+  const router = useRouter();
+  const refreshPresence = usePresenceRefresh();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [state, formAction] = useActionState(
+    async (previous: AttendanceClockState) => {
+      const result = await startOvertimeAction(previous);
+      if (!result.error) {
+        await refreshPresence();
+        router.refresh();
+        setConfirmOpen(false);
+      }
+      return result;
+    },
+    clockInitialState,
+  );
+
+  return (
+    <>
+      <button
+        className="ui-btn w-full border border-accent/35 bg-accent/10 px-3 py-2 text-[13px] font-medium text-text-primary hover:bg-accent/15"
+        onClick={() => setConfirmOpen(true)}
+        role="menuitem"
+        type="button"
+      >
+        Start Overtime
+      </button>
+      {confirmOpen ? (
+        <StartOvertimeConfirmDialog
+          error={state.error}
+          formAction={formAction}
+          onClose={() => setConfirmOpen(false)}
+        />
+      ) : null}
+      <p aria-live="polite" className="min-h-4 px-1 text-xs text-danger">
+        {state.error ?? ""}
+      </p>
+    </>
+  );
+}
+
+function StartOvertimeConfirmDialog({
+  error,
+  formAction,
+  onClose,
+}: {
+  error?: string;
+  formAction: (payload: FormData) => void;
+  onClose: () => void;
+}) {
+  const titleId = useId();
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4"
+      onClick={onClose}
+    >
+      <div
+        aria-labelledby={titleId}
+        aria-modal="true"
+        className="ui-panel w-full max-w-md p-5 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight" id={titleId}>
+              Start overtime?
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-muted">
+              Extra time starts now and stays Online until you sign off. Admin
+              must approve these hours on Overtime before they count.
+            </p>
+          </div>
+          <button
+            aria-label="Close"
+            className="rounded-lg p-1 text-muted transition hover:bg-hover-fill"
+            onClick={onClose}
+            type="button"
+          >
+            <X aria-hidden size={18} />
+          </button>
+        </div>
+        <form
+          action={formAction}
+          className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+        >
+          <button
+            className="ui-btn px-4 py-2 text-[13px]"
+            onClick={onClose}
+            type="button"
+          >
+            Cancel
+          </button>
+          <PendingButton
+            className="ui-btn border-transparent bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-accent/85"
+            pendingLabel="Starting…"
+          >
+            Start Overtime
+          </PendingButton>
+        </form>
+        <p aria-live="polite" className="mt-3 min-h-4 text-xs text-danger">
+          {error ?? ""}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function IdentityMenuBody({
   availabilityStatus,
   clockMenu,
@@ -186,7 +429,9 @@ function IdentityMenuBody({
 }) {
   const showStatus = availabilityStatus !== null;
   const showAttendance =
-    clockMenu.action === "present" || clockMenu.action === "signOff";
+    clockMenu.action === "present" ||
+    clockMenu.action === "signOff" ||
+    clockMenu.action === "shiftEnd";
 
   if (!showStatus && !showAttendance) {
     return (
@@ -230,6 +475,9 @@ function MenuDivider() {
 function ClockMenuBody({ clockMenu }: { clockMenu: ClockMenuState }) {
   if (clockMenu.action === "present") {
     return <PresentControl />;
+  }
+  if (clockMenu.action === "shiftEnd") {
+    return <ShiftEndControls clockMenu={clockMenu} />;
   }
   if (clockMenu.action === "signOff") {
     return (

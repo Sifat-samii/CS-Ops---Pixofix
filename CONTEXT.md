@@ -1,13 +1,13 @@
 ﻿# TUUO CS Ops
 
-Last updated: 2026-09-01
+Last updated: 2026-09-02
 
 Customer-support operations for TUUO. Roles are `ADMIN` and `CS_EXECUTIVE`.
 
 ## Language
 
 **Clock-in**:
-The moment a CS executive presses **Present**. It sets attendance status to Present and is the start of Worked Hours. Only a rostered CS executive who is not on approved leave and has not signed off may clock in. Admins do not clock in.
+The moment a CS executive presses **Present**. It sets attendance status to Present and is the start of Worked Hours. Only a rostered CS executive who is not on approved leave and has not already signed off **that shift** may clock in. Login before Present is Idle. Every assigned shift needs its own Present. Admins do not clock in.
 _Avoid_: Login, sign-in, auto-present
 
 **Login** (attendance):
@@ -15,7 +15,11 @@ The first sign-in during that shift. Later sign-ins in the same shift do not cha
 _Avoid_: Clock-in, last active, session touch
 
 **Sign-off**:
-The moment a CS executive presses **Sign off**. It is clock-out and the end of Worked Hours. One Present and one Sign off per shift; the day is then closed.
+The moment a CS executive presses **Sign off**, or the server auto-signs them off 30 minutes after the shift (or after assigned overtime hours) with no overtime running. It is clock-out and the end of Worked Hours. One Present and one Sign off per shift; the day is then closed. Manual Sign off still blocks while they hold assigned tickets or a pending handover. Auto Sign off returns leftover tickets to the Queue.
+
+**Overtime**:
+Extra time after an assigned shift, one run per shift. Admin-assigned overtime auto-starts at shift end and stops when the assigned hours elapse. Self-started overtime is **Start Overtime** after the shift (`AUTO` / `PENDING` until Admin approves); minutes are written when the run ends. Running overtime for that shift keeps the executive Online and in the auto-assign pool. After assigned hours end, they become Idle and the 30-minute auto Sign off clock starts — there is no second Start Overtime on that shift.
+_Avoid_: Treating Idle as overtime, carrying a run into the next assigned shift, requiring a second Start Overtime after assigned hours elapse
 
 **Late**:
 A flag after clock-in when Present is more than 15 minutes after shift start. The Late column stores the clock-in time. The tag includes duration (for example `Late 22m`). Until they clock in they stay Absent, not Late.
@@ -67,19 +71,35 @@ Mailbox `orderdatadesh@gmail.com` (tests `orderdata@pixofix.test`). Pixofix port
 _Avoid_: Mixing portal senders into Client mail
 
 **Work / Noise**:
-Work is actionable tickets. Noise is auto-closed OOO, bounces, and empty receipts. Share/delivery mail is Work.
-_Avoid_: Auto-closing Dropbox share mail
+Work is actionable tickets. Noise is auto-closed OOO, bounces, empty receipts, and **platform notifications** (monday.com, Frame.io, Microsoft, Dropbox noreply, and similar) that do **not** match a registered client POC/CC. Mail from a registered client or another potential client (a non-platform From address) stays Work, including share/delivery links in that mail. `gmail.com`, `outlook.com`, and `*.onmicrosoft.com` are not platforms.
+_Avoid_: Auto-closing Dropbox share mail, treating gmail/outlook/onmicrosoft senders as platform Noise
 
 **Workstream**:
-Which desk a ticket belongs to. **Client support** is the `support@` client conversation and the only workstream on Support Desk Shift Play and Ticket Views. **Order desk** is the internal `cs.datadesh` production stream and has no producer yet. Stored as `Ticket.workstream`; it is not a status, a category, or a mailbox.
-_Avoid_: Using mailbox or category to mean workstream, showing order-desk tickets on Shift Play or Views
+Which desk a ticket belongs to. **Client support** is the `support@` client conversation. **Order desk** is the internal `cs.datadesh` / portal stream. Both appear on Support Desk and Ticket Views. Admin has **Client mail** and **Portal mail** views. Present / Online auto-assign stays client-support only. Stored as `Ticket.workstream`; it is not a status, a category, or a mailbox.
+_Avoid_: Using mailbox or category to mean workstream, auto-assigning order-desk tickets into the Present load cap
 
 **View**:
-A named, saved filter and sort of tickets on Ticket Management (`/workspace/tickets`). Prebuilt views live in code; Admins create shared custom views. Rail counts describe the saved view; the table total includes extra URL filters. Executives only see assignment-scoped views.
-_Avoid_: Calling Support Desk My Tickets or Claim queue a View, treating `view=mine` as a saved View
+A named, saved filter and sort of tickets on Ticket Management (`/workspace/tickets`). Prebuilt views live in code; Admins create shared custom views from a name (the URL is generated). Rail counts describe the saved view; the table total includes extra URL filters. Executives only see assignment-scoped views. The left-rail heading is **Ticket Views** (no **Views** kicker). Admin also has a separate **Noise** section after every Ticket View.
+_Avoid_: Calling Support Desk My Tickets or Claim queue a View, treating `view=mine` as a saved View, showing a Views kicker above Ticket Views, a **New tickets** system view (retired; slug `new-tickets` reserved)
+
+**New Clients** (view):
+The matched Client’s first work ticket, only while that Client account is at most 30 days old. Executives see only tickets assigned to them. Unmatched mail is not New Clients.
+_Avoid_: Treating unmatched senders as new clients, using Client created-at without the first-ticket rule
+
+**My Resolved** / **Resolved** (views):
+Rows in status Solved (`RESOLVED`) or Closed. **My Resolved** is assigned to me (both roles). **Resolved** is team-wide and Admin-only. Table badges still say Solved / Closed.
+_Avoid_: Naming these views Solved, hiding Closed from them
+
+**Released** (view):
+Admin-only. Currently unassigned live work that an executive returned with a release reason (`TicketRelease`). Leaves the view on Claim. Admin one-click Release does not appear here.
+_Avoid_: Treating Admin Unassigned as Released, keeping claimed tickets in this view
+
+**Noise emails** (view):
+Admin-only section after Ticket Views. Ingest noise (`Ticket.actionable === false`) so it can be read and, when needed, answered on ticket detail. Still a ticket row for Gmail. Not work, not a `Ticket.tags` value, not excluded-sender skips, not unmatched-but-actionable mail.
+_Avoid_: A second noise mailbox, writing noise into tags, dumping unmatched work into Noise
 
 **Shift Play**:
-The Support Desk home (`/workspace/support-desk`): shift blockers, then Recommended and Up next from live **My Tickets**, then **Claim** Unassigned only when My Tickets has no live New/Open. Admin also sees a floor strip and queue peek. Not Ticket Views and not the retired grouped dashboard.
+The Support Desk home (`/workspace/support-desk`): shift blockers, then Recommended and Up next from live **My Tickets**, with an always-on right-hand **Claim** rail of unassigned live tickets. My Tickets and the Admin floor mix client-support and portal mail. The Claim rail uses Assignment’s Client / Portal switch (default Client). Admin also sees a floor strip that lists every active CS executive (including **Offline** when they have no live presence; Admins, disabled, and pending-activation stay off), **Recent releases**, and queue peek. Offline is desk-coverage only — not Messages or sidebar presence. Not Ticket Views and not the retired grouped dashboard.
 _Avoid_: Dashboard, Views, grouped table, Live queue
 
 **My Tickets**:
@@ -106,9 +126,13 @@ _Avoid_: Take as the button label, calling Admin assignment a Claim, self-assign
 Executives may see Unassigned rows in order to Claim them; number and subject are not links. `assertTicketAccess` still denies an unclaimed ticket at detail.
 _Avoid_: Take-first, linking unclaimed rows, treating Claim-first as a change to `assertTicketAccess`
 
+**Claim rail**:
+The right-hand Support Desk list of unassigned live tickets. Always shown, including while My Tickets is present. Uses Assignment’s Client / Portal switch (default Client; combined heading count). The executive heading is **Queue**; Admin copy is **Queue peek**. Claim-first and Present-gated stay.
+_Avoid_: Hiding the rail when My Tickets is present, treating the rail as a saved View, pinning the rail to client-support only
+
 **Release**:
-Returning an assigned ticket to the unassigned queue. The current owner or any Admin may Release. It cancels that ticket's pending handover and tells the previous owner when an Admin did it. It never emails the Client. On ticket detail, Admin Release is **Unassigned** in the assignee dropdown; executives Release from a Support Desk Play card or from Views bulk actions.
-_Avoid_: Unassign, transfer, treating Release as a handover
+Returning an assigned ticket to the unassigned queue. The current owner or any Admin may Release. It cancels that ticket's pending handover and tells the previous owner when an Admin did it. It never emails the Client. A CS executive must write a short reason (8–280 characters); that reason is stored as `TicketRelease` and shown on Activity, Admin notifications, and the Admin Support Desk **Recent releases** strip. Admin Release is one-click and writes no reason row. On ticket detail, Admin Release is **Unassigned** in the assignee dropdown. On Assignment, Admin returns a ticket by dropping it onto Queue (chrome **Drop to unassign**; no Release button; same one-click Admin path, no reason). Executives Release only from a Support Desk Play card — not from Ticket Views bulk actions or Assignment.
+_Avoid_: Unassign as the operator name (Assignment drop hint is the exception), transfer, treating Release as a handover
 
 **Follower**:
 An explicit `TicketFollower` row. Only Admin add or remove, including themselves (Admin or CS executive). Admins see every ticket without being implicit followers. A follower-only executive may open, read, and add internal notes — not Claim, public reply, or field edits.
@@ -171,8 +195,8 @@ A 1:1 Messages conversation between two people. Not a group DM.
 _Avoid_: Group DM, Slack Connect
 
 **Presence status**:
-The shared current operational state for a person: **Online**, **Busy**, **On Break**, **Absent** when rostered but not present, or **Idle** in blue when an executive is signed in outside their running assigned shift. Messages, handover, assignment, roster, attendance, and team surfaces all read this same state; modules do not keep separate chat/workspace statuses. Idle presence never creates attendance or makes the executive eligible for ticket assignment.
-_Avoid_: A Messages-only online flag, deriving Busy from message activity
+The shared current operational state for a person: **Online**, **Busy**, **On Break**, **Absent** when rostered but not present, or **Idle** in blue when an executive is signed in outside their running assigned shift (or after Sign off). Overtime for that shift keeps them Online. Not signed in is Offline. Messages, handover, assignment, roster, attendance, and team surfaces all read this same state; modules do not keep separate chat/workspace statuses. Idle presence never creates attendance or makes the executive eligible for ticket assignment. Running overtime is Online and stays in the auto-assign pool. Support Desk **Desk coverage** may also show **Offline** when an active CS executive has no live presence; that label is floor-only and is not part of the shared presence set.
+_Avoid_: A Messages-only online flag, deriving Busy from message activity, putting Offline on Messages or the sidebar
 
 **Thread**:
 Nested replies under one channel message. The channel timeline stays a list of root messages.
@@ -191,7 +215,7 @@ _Avoid_: Quote, Gmail forward
 _Avoid_: @channel, @here, @everyone as UI labels
 
 **Handover**:
-A batch of actionable assigned tickets offered by the outgoing executive to an executive rostered on a next live shift window (base Morning / Evening / Night or an extra published type in that window). Ownership changes only when the incoming executive presses **Accept**. A pending sent handover blocks Sign-off.
+A batch of actionable assigned tickets offered by the outgoing executive to any other active CS executive. The compose dropdown shows each recipient with their published shift tag when they have one; unrostered people appear without a tag and stay selectable. Ownership changes only when the incoming executive presses **Accept**. A pending sent handover blocks manual Sign-off. Auto Sign off skips that block and returns leftover tickets to the Queue.
 _Avoid_: Transfer on send, auto-accept, emailing the Client
 
 **SOP**:

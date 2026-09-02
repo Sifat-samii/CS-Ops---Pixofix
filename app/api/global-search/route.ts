@@ -9,6 +9,11 @@ type Result = {
   title: string;
   subtitle: string;
   href: string;
+  status?: string;
+  number?: string;
+  subject?: string;
+  clientName?: string | null;
+  requesterName?: string | null;
 };
 
 const PAGES = [
@@ -40,10 +45,25 @@ export async function GET(request: Request) {
   const [tickets, clients, sops, messages, people] = await Promise.all([
     prisma.ticket.findMany({
       where: {
-        ...(actor.role === "CS_EXECUTIVE" ? { assignment: { assigneeId: actor.id } } : {}),
+        ...(actor.role === "CS_EXECUTIVE"
+          ? {
+              OR: [
+                { assignment: { assigneeId: actor.id } },
+                { followers: { some: { userId: actor.id } } },
+              ],
+            }
+          : {}),
         OR: [{ number: match }, { subject: match }, { customerEmail: match }, { customerName: match }],
       },
-      select: { id: true, number: true, subject: true, customerEmail: true, status: true },
+      select: {
+        id: true,
+        number: true,
+        subject: true,
+        customerEmail: true,
+        customerName: true,
+        status: true,
+        client: { select: { internalName: true } },
+      },
       orderBy: { updatedAt: "desc" },
       take: 5,
     }),
@@ -125,6 +145,11 @@ export async function GET(request: Request) {
       title: ticket.number + " - " + ticket.subject,
       subtitle: ticket.customerEmail + " - " + ticket.status.replaceAll("_", " "),
       href: "/workspace/tickets/" + ticket.id,
+      status: ticket.status,
+      number: ticket.number,
+      subject: ticket.subject,
+      clientName: ticket.client?.internalName ?? null,
+      requesterName: ticket.customerName?.trim() || ticket.customerEmail,
     })),
     ...clients.map((client) => ({
       id: "client:" + client.id,

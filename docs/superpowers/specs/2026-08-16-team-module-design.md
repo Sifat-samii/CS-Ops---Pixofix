@@ -1,21 +1,21 @@
 # TUUO CS Ops Team Module Design
 
 Date: 2026-08-16  
-Last updated: 2026-08-17  
+Last updated: 2026-08-31  
 Status: Implemented (directory, member profile, user management)  
 Figma Make reference: `x8pDw9mNuPxwLMCwKIhX0D` (Admin Employee group: Profile + User Management)
 
-This spec is the contract for the Admin Team module. It does not cover Roster, Leave, or Attendance (see [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md)), or Analytics, Clients, Notice, Notifications, or SOP. CS Executive `/profile` is a separate read-only self view.
+This spec is the contract for the Admin Team module. It does not cover Roster, Leave, or Attendance (see [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md)), or Analytics, Clients, Notice, Notifications, or SOP. CS Executive `/profile` is a separate self view whose fields are read-only (own-photo upload is the one mutation).
 
-## Implementation status (2026-08-17)
+## Implementation status (2026-08-26)
 
 Shipped: Admin-only `/team` routes and nested nav, optional `User.email` / `User.phone`, directory / member profile / user-management screens, server actions, legacy `/employee` redirects, and the unit / integration / e2e coverage listed below.
 
-Member profile follows the Figma Make layout (avatar, contact, permissions, personal information, performance summary). Unavailable fields are left blank for later edit (`displayBlank` returns `""`; performance StatCards are empty strings). Security Settings is not shown. Optional profile extras: `department`, `teamLabel`, `managerName`, `timeZone`, `location`. First/last name are edited on the profile and stored as `User.name`. Performance shows a real resolved-ticket count; handle time, CSAT, and SLA stay blank until those metrics exist. The directory email column already shows `Not set`. User Management lists active session count and last active time from `UserSession`.
+Member profile follows the Figma Make layout (avatar, contact, permissions, personal information, performance summary). View-mode polish is shipped ([2026-08-17-team-profile-view-polish-design.md](./2026-08-17-team-profile-view-polish-design.md)): optional fields render `Not set`; missing metrics render `Not available yet`. Security Settings is not shown. Optional profile extras: `department`, `teamLabel`, `managerName`, `timeZone`, `location`. First/last name are edited on the profile and stored as `User.name`. Performance shows a real resolved-ticket count; handle time, CSAT, and SLA stay `Not available yet`. The directory email column already shows `Not set`. User Management lists active session count and last active time from `UserSession`.
 
-Upcoming (not shipped): [2026-08-17-team-profile-view-polish-design.md](./2026-08-17-team-profile-view-polish-design.md) — view-mode **Not set** / **Not available yet** plus tighter density. Until that spec is implemented, this contract’s blank-field rules remain current.
+Profile photos: `User.avatarKey` is served from `/api/profile-picture`. An Admin can upload their own photo on Team profile when viewing themselves. CS Executive `/profile` also shows own-photo upload (`canManageAvatar`).
 
-Not in this slice: CSV extra columns, user delete, 2FA, RLS, profile photos. CS Executive `/profile` is a read-only own-profile page that reuses `TeamProfileView` (`canManage={false}`); it is not the Team directory.
+Not in the original slice: CSV extra columns, user delete, 2FA, RLS. CS Executive `/profile` reuses `TeamProfileView` (`canManage={false}`) so every profile field stays read-only; it is not the Team directory. The one exception is own-photo upload / remove (`canManageAvatar`), whose actions take the user id from the session and never from the form. There is no executive profile-edit-request flow.
 
 ## Goal
 
@@ -26,15 +26,15 @@ Replace the Admin **Employee** coming-later shell with a live **Team** module so
 - `ADMIN` is the only role that may load Team routes or run Team mutations.
 - `CS_EXECUTIVE` hitting any `/team` or legacy `/employee` path is redirected to `/workspace/support-desk?notice=forbidden` by the existing proxy + `userCanAccessPath` path. Server actions still call `requireRole(["ADMIN"])`.
 - Hiding Team links in the executive sidebar is not authorization.
-- CS Executive `/profile` is a read-only view of the signed-in person only. Team routes stay Admin-only. Server actions still call `requireRole(["ADMIN"])`.
+- CS Executive `/profile` shows the signed-in person only, with read-only fields; the sole permitted mutation is their own profile photo (`requireUser()` plus a session-scoped user id). Team routes stay Admin-only. Team server actions still call `requireRole(["ADMIN"])`.
 
 ## Routes
 
 | Path | Screen |
 |------|--------|
 | `/team` | Redirect to `/team/profile` |
-| `/team/profile` | Directory: every `User`, click through |
-| `/team/profile/[employeeId]` | That person’s profile (`employeeId` is the login identifier, not the cuid) |
+| `/team/profile` | Split directory + profile (`team-profile-workspace.tsx`); `?member=` selects the person |
+| `/team/profile/[employeeId]` | Redirects to `/team/profile?member=` (`employeeId` is the login identifier, not the cuid) |
 | `/team/user-management` | Account admin |
 
 Legacy redirects live in `next.config.ts` (preserve bookmarks):
@@ -91,12 +91,12 @@ Every Team screen has a loading state that preserves layout, an empty state, a r
 - Search query `q` filters by name (case-insensitive contains) or employee ID (normalized digits; contains).
 - Empty (no users at all): “No team members yet” with a link to `/team/user-management`.
 - Empty search: “No team members match this search.”
-- Row click navigates to `/team/profile/[employeeId]`.
+- Row select sets `?member=` on `/team/profile` (split workspace). `/team/profile/[employeeId]` redirects there.
 
 ### Team / Profile / [employeeId]
 
-- Figma Make layout: page title Profile, Edit Profile, two-column avatar/contact/permissions plus personal information and performance summary. No Security Settings section.
-- Header actions: back to the directory; Edit Profile toggles an in-page form.
+- Figma Make layout: page title Profile in the sticky shell header, Edit Profile as a header action, two-column avatar/contact/permissions plus personal information and performance summary. No Security Settings section.
+- Header actions: back to the directory; Edit Profile toggles an in-page form. Those sit in the slim right-aligned `PageHeader` actions row (no in-page title block).
 - Avatar: initials, name, designation, account status.
 - Contact: email, phone, location, joining date. Blank when unset.
 - Permissions: derived from `ADMIN` / `CS_EXECUTIVE`, not stored or invented module access.
@@ -157,7 +157,9 @@ Follow the ticket module shape:
 - `app/(protected)/team/profile/[employeeId]/loading.tsx`
 - `app/(protected)/team/user-management/page.tsx`
 - `app/(protected)/team/page.tsx` — redirect to profile
-- Client components under `app/components/` for the directory table, profile form, and user-management table/modal
+- `app/components/team-profile-workspace.tsx` — Admin directory + split profile
+- `app/components/team-profile.tsx` — member profile view (`TeamProfileView`)
+- Client components under `app/components/` for user-management table/modal
 
 `app/(protected)/[section]/page.tsx` stops advertising `employee` as a coming-later title once Team pages exist.
 

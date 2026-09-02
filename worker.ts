@@ -1,10 +1,13 @@
 import { registerJobHandlers, processQueuedEmailEvents } from "./lib/jobs/processors";
-import { isBullMQEnabled } from "./lib/jobs/queue";
 import { maintainGmailMailboxes } from "./lib/gmail/maintain";
 import { recordWorkerHeartbeat } from "./lib/health/worker-heartbeat";
+import { prepareQueueBackend } from "./lib/jobs/queue-backend";
 import { getPrismaClient } from "./lib/prisma";
 import { processSlaBreaches } from "./lib/tickets/server/sla-worker";
+import { closeResolvedTickets } from "./lib/tickets/server/auto-close-worker";
+import { reconcileShiftBoundaries } from "./lib/attendance/server/shift-boundary-service";
 
+await prepareQueueBackend();
 registerJobHandlers({ enableWorkers: true });
 
 const intervalMs = Number(process.env.WORKER_POLL_MS ?? 5_000);
@@ -18,11 +21,15 @@ let lastGmailMaintainAt = 0;
 
 async function tick() {
   try {
-    if (!isBullMQEnabled()) {
-      await processQueuedEmailEvents();
-    }
+    await processQueuedEmailEvents();
   } catch {
     process.stderr.write("worker_tick_failed\n");
+  }
+
+  try {
+    await reconcileShiftBoundaries(getPrismaClient());
+  } catch {
+    process.stderr.write("worker_shift_boundary_failed\n");
   }
 
   const now = Date.now();
@@ -30,6 +37,7 @@ async function tick() {
     lastSlaRunAt = now;
     try {
       await processSlaBreaches(getPrismaClient());
+      await closeResolvedTickets(getPrismaClient());
     } catch {
       process.stderr.write("worker_sla_tick_failed\n");
     }

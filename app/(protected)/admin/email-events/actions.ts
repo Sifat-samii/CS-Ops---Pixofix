@@ -31,12 +31,9 @@ export async function replayFailedEmailEventsAction(
           ? "No failed events were queued for replay."
           : `Queued ${replayed} failed event${replayed === 1 ? "" : "s"} for replay.`,
     };
-  } catch (error) {
+  } catch {
     return {
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not replay failed email events.",
+      error: "Could not replay failed email events.",
     };
   }
 }
@@ -55,12 +52,9 @@ export async function updateExcludedSendersAction(
     await setExcludedSenders(getPrismaClient(), senders);
     revalidatePath("/admin/email-events");
     return { success: "Excluded senders updated." };
-  } catch (error) {
+  } catch {
     return {
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not update excluded senders.",
+      error: "Could not update excluded senders.",
     };
   }
 }
@@ -70,10 +64,20 @@ export async function listEmailEventRows() {
   const prisma = getPrismaClient();
   const [events, excludedSenders] = await Promise.all([
     prisma.emailEvent.findMany({
-      where: { status: { in: ["FAILED", "NEEDS_FULL_SYNC", "QUEUED"] } },
+      where: {
+        status: { in: ["FAILED", "NEEDS_FULL_SYNC", "PROCESSING", "QUEUED"] },
+      },
       orderBy: { createdAt: "desc" },
       take: 100,
-      include: {
+      select: {
+        id: true,
+        status: true,
+        providerEventId: true,
+        attemptCount: true,
+        lastError: true,
+        nextAttemptAt: true,
+        createdAt: true,
+        updatedAt: true,
         mailbox: {
           select: { address: true },
         },

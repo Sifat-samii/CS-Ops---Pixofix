@@ -20,13 +20,14 @@ const morningEnd = new Date("2026-08-17T09:00:00.000Z");
 const overnight = new Date("2026-08-17T19:00:00.000Z");
 
 describe("resolvePresenceIndicator", () => {
-  it("shows Online, Busy, or On Break from the open availability interval", () => {
+  it("shows Online, Busy, or On Break from the open availability interval while signed in", () => {
     expect(
       resolvePresenceIndicator({
         openAvailability: "ONLINE",
         assignedShiftRunning: true,
         onApprovedLeave: false,
         signedOff: false,
+        hasActiveSession: true,
       }),
     ).toBe("ONLINE");
     expect(
@@ -35,14 +36,16 @@ describe("resolvePresenceIndicator", () => {
         assignedShiftRunning: true,
         onApprovedLeave: false,
         signedOff: false,
+        hasActiveSession: true,
       }),
     ).toBe("BUSY");
     expect(
       resolvePresenceIndicator({
         openAvailability: "ON_BREAK",
-        assignedShiftRunning: false,
+        assignedShiftRunning: true,
         onApprovedLeave: false,
         signedOff: false,
+        hasActiveSession: true,
       }),
     ).toBe("ON_BREAK");
   });
@@ -54,6 +57,7 @@ describe("resolvePresenceIndicator", () => {
         assignedShiftRunning: true,
         onApprovedLeave: false,
         signedOff: false,
+        hasActiveSession: true,
       }),
     ).toBe("ABSENT");
   });
@@ -70,21 +74,37 @@ describe("resolvePresenceIndicator", () => {
     ).toBe("IDLE");
   });
 
-  it("hides the icon off shift, after sign-off, and on approved leave", () => {
+  it("keeps Online after the shift only while overtime for that shift is running", () => {
     expect(
       resolvePresenceIndicator({
-        openAvailability: null,
+        openAvailability: "ONLINE",
         assignedShiftRunning: false,
         onApprovedLeave: false,
         signedOff: false,
+        hasActiveSession: true,
+        overtimeRunning: true,
       }),
-    ).toBeNull();
+    ).toBe("ONLINE");
     expect(
       resolvePresenceIndicator({
-        openAvailability: null,
+        openAvailability: "ONLINE",
+        assignedShiftRunning: false,
+        onApprovedLeave: false,
+        signedOff: false,
+        hasActiveSession: true,
+        overtimeRunning: false,
+      }),
+    ).toBe("IDLE");
+  });
+
+  it("hides the icon when they are not logged in, and on approved leave", () => {
+    expect(
+      resolvePresenceIndicator({
+        openAvailability: "ONLINE",
         assignedShiftRunning: true,
         onApprovedLeave: false,
-        signedOff: true,
+        signedOff: false,
+        clockedIn: true,
       }),
     ).toBeNull();
     expect(
@@ -93,8 +113,21 @@ describe("resolvePresenceIndicator", () => {
         assignedShiftRunning: true,
         onApprovedLeave: true,
         signedOff: false,
+        hasActiveSession: true,
       }),
     ).toBeNull();
+  });
+
+  it("shows Idle after sign-off while they remain logged in during the shift", () => {
+    expect(
+      resolvePresenceIndicator({
+        openAvailability: null,
+        assignedShiftRunning: true,
+        onApprovedLeave: false,
+        signedOff: true,
+        hasActiveSession: true,
+      }),
+    ).toBe("IDLE");
   });
 
   it("keeps a clocked-in executive Online if the availability interval is missing", () => {
@@ -105,6 +138,7 @@ describe("resolvePresenceIndicator", () => {
         onApprovedLeave: false,
         signedOff: false,
         clockedIn: true,
+        hasActiveSession: true,
       }),
     ).toBe("ONLINE");
   });

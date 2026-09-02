@@ -42,6 +42,10 @@ describe("gmailCredentialsForAddress", () => {
       BASE_ENV,
     );
     expect(portal?.refreshToken).toBe("refresh-portal");
+    expect(
+      gmailCredentialsForAddress("cs.datadesh@gmail.com", BASE_ENV)
+        ?.refreshToken,
+    ).toBe("refresh-portal");
   });
 
   it("does not use production tokens for test mailbox addresses", () => {

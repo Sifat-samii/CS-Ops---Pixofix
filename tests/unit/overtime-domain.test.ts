@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { OVERTIME_ERRORS } from "../../lib/overtime/domain/errors";
 import {
+  elapsedToExtraMinutes,
   formatOvertimeHours,
   hoursToExtraMinutes,
   overtimePersonDayKey,
@@ -18,6 +19,13 @@ describe("overtime extra hours", () => {
     expect(formatOvertimeHours(30)).toBe("0.5");
     expect(formatOvertimeHours(120)).toBe("2");
     expect(formatOvertimeHours(150)).toBe("2.5");
+  });
+
+  it("rounds elapsed overtime down to 0.5-hour steps with a 0.5-hour minimum", () => {
+    expect(elapsedToExtraMinutes(5 * 60_000)).toBe(30);
+    expect(elapsedToExtraMinutes(29 * 60_000)).toBe(30);
+    expect(elapsedToExtraMinutes(80 * 60_000)).toBe(60);
+    expect(elapsedToExtraMinutes(90 * 60_000)).toBe(90);
   });
 
   it("rejects hours outside the 0.5 to 12 range or off the 0.5 step", () => {

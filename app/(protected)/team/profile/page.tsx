@@ -3,7 +3,10 @@ import { ProfileEditRequestReview } from "../../../components/profile-edit-reque
 import { requireRole } from "../../../../lib/auth/guards";
 import { getPrismaClient } from "../../../../lib/prisma";
 import { listPendingProfileEditRequests } from "../../../../lib/team/server/profile-edit-request-service";
-import { getTeamProfileStats, listTeamMembers } from "../../../../lib/team/server/team-service";
+import {
+  getTeamProfileStatsByUserIds,
+  listTeamMembers,
+} from "../../../../lib/team/server/team-service";
 
 export default async function TeamProfilePage({
   searchParams,
@@ -12,16 +15,19 @@ export default async function TeamProfilePage({
 }) {
   const viewer = await requireRole(["ADMIN"]);
   const members = await listTeamMembers(getPrismaClient());
-  const [query, requests, stats] = await Promise.all([
+  const [query, requests, statsByUserId] = await Promise.all([
     searchParams,
     listPendingProfileEditRequests(getPrismaClient()),
-    Promise.all(members.map(async (member) => ({
-      userId: member.id,
-      stats: await getTeamProfileStats(getPrismaClient(), member.id),
-    }))),
+    getTeamProfileStatsByUserIds(
+      getPrismaClient(),
+      members.map((member) => member.id),
+    ),
   ]);
   const ticketsResolvedByUserId = Object.fromEntries(
-    stats.map(({ userId, stats: profileStats }) => [userId, profileStats.ticketsResolved]),
+    Object.entries(statsByUserId).map(([userId, profileStats]) => [
+      userId,
+      profileStats.ticketsResolved,
+    ]),
   );
 
   return (

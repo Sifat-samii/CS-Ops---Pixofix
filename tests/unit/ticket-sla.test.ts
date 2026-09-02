@@ -30,14 +30,14 @@ describe("ticket SLA clocks", () => {
     const clock = createSlaClock("HIGH", startedAt);
     const paused = applySlaStatusChange(
       clock,
-      "IN_PROGRESS",
+      "OPEN",
       "PENDING_CUSTOMER",
       new Date("2026-08-16T01:00:00.000Z"),
     );
     const resumed = applySlaStatusChange(
       paused,
       "PENDING_CUSTOMER",
-      "IN_PROGRESS",
+      "OPEN",
       new Date("2026-08-16T03:00:00.000Z"),
     );
 
@@ -57,7 +57,7 @@ describe("ticket SLA clocks", () => {
     );
     const resolved = applySlaStatusChange(
       clock,
-      "IN_PROGRESS",
+      "OPEN",
       "RESOLVED",
       new Date("2026-08-16T05:00:00.000Z"),
     );

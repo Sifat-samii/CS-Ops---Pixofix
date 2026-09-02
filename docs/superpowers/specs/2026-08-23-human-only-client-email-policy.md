@@ -1,6 +1,7 @@
 # Human-only client email policy
 
 Date: 2026-08-23  
+Last updated: 2026-08-29  
 Status: Approved, shipped Phase 1
 
 ## Rule
@@ -16,6 +17,7 @@ Outbound email to a customer (`customerEmail`) may **only** be sent when:
 - Reply template chips that copy text into the reply draft.
 - Internal notes (`INTERNAL` direction) — never Gmail.
 - In-app notifications to staff.
+- Desk bulk editing (`bulkTicketAction`): status, priority, Take, Release and Admin assign are internal state only. Bulk-resolving a ticket does not notify the customer.
 
 ## Forbidden
 

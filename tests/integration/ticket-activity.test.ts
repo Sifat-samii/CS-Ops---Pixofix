@@ -58,6 +58,7 @@ describe("listTicketActivity", () => {
       data: {
         actorId: admin.id,
         targetId: executive.id,
+        ticketId: ticket.id,
         action: "TICKET_ASSIGNED",
         details: { ticketId: ticket.id, source: "ADMIN" },
       },

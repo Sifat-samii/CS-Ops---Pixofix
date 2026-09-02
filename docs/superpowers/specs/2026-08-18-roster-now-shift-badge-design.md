@@ -1,7 +1,7 @@
 # Current Roster Now Shift Badge
 
 Date: 2026-08-18  
-Last updated: 2026-08-24
+Last updated: 2026-09-01
 Status: Implemented
 
 Adds a current-state card on Current Roster this-week shift column headers when that shift type is running in `Asia/Dhaka` and its start date is inside the displayed week, matching the **Today** weekday card (border, fill, colored title, **Now** pill). The assignment cell on the shift’s start-date row gets the same shift-color highlight. Idle shift headers keep their existing tint; the live header and cell use that same shift color, not the date-card accent. Morning is accent, Evening cyan, Night warning, extra Admin types success — keyed by shift id, not column index, so inserting Early Evening does not recolor Night.
@@ -19,7 +19,7 @@ Adds a current-state card on Current Roster this-week shift column headers when 
 
 ## Implementation
 
-- Domain: `isShiftRunningAt` and `liveShiftWorkDate` in `lib/roster/domain/shift-clock.ts`. Column color role: `shiftColumnTone` in `lib/roster/domain/base-shifts.ts`.
+- Domain: `liveShiftWindows` in `lib/roster/domain/shift-clock.ts` (this-week **Now** uses Current = every covering shift). Assignment Next/Previous and handover incoming use the same helper’s other windows (extras that start mid-shift are included on Next). Column color role: `shiftColumnTone` in `lib/roster/domain/base-shifts.ts`.
 - Dhaka clock of day: `clockTimeInTimeZone` in `lib/hr/calendar.ts`.
 - UI: `app/components/roster-board.tsx` `PublishedBoard` when `view === "current"`.
 - No schema or API change.

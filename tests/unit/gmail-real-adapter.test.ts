@@ -45,6 +45,9 @@ function createApi(overrides: Partial<GmailApi> = {}): GmailApi & {
     async listHistory() {
       return { history: [], historyId: "1" };
     },
+    async listMessages() {
+      return { messages: [] };
+    },
     async getMessage(messageId) {
       return message(messageId, "th-1");
     },
@@ -104,10 +107,52 @@ describe("RealGmailAdapter", () => {
     });
   });
 
+  it("lists all messages since a recovery timestamp across pages", async () => {
+    const calls: Array<{ query: string; pageToken?: string }> = [];
+    const api = createApi({
+      async listMessages(input) {
+        calls.push(input);
+        if (!input.pageToken) {
+          return {
+            messages: [{ id: "m-1", threadId: "th-1" }],
+            nextPageToken: "p2",
+          };
+        }
+        return { messages: [{ id: "m-2", threadId: "th-2" }] };
+      },
+    });
+    const adapter = new RealGmailAdapter({ credentials, api });
+
+    await expect(
+      adapter.listMessagesSince(new Date("2026-08-24T10:00:00.000Z")),
+    ).resolves.toEqual([
+      { messageId: "m-1", threadId: "th-1" },
+      { messageId: "m-2", threadId: "th-2" },
+    ]);
+    expect(calls).toEqual([
+      { query: "after:1787565600 in:anywhere", pageToken: undefined },
+      { query: "after:1787565600 in:anywhere", pageToken: "p2" },
+    ]);
+  });
+
   it("maps invalid history 404 to requiresFullSync", async () => {
     const api = createApi({
       async listHistory() {
         throw { code: 404 };
+      },
+    });
+    const adapter = new RealGmailAdapter({ credentials, api });
+    await expect(adapter.listHistory("stale")).resolves.toEqual({
+      records: [],
+      latestHistoryId: "stale",
+      requiresFullSync: true,
+    });
+  });
+
+  it("maps expired-history HTTP 400 to requiresFullSync", async () => {
+    const api = createApi({
+      async listHistory() {
+        throw { code: 400, message: "Start history id is too old" };
       },
     });
     const adapter = new RealGmailAdapter({ credentials, api });
@@ -173,15 +218,37 @@ describe("RealGmailAdapter", () => {
         threadId: "th-1",
         subject: "Re: Hello",
         to: ["ada@client.com"],
+        cc: ["studio@client.com"],
         textBody: "Working on it.",
         inReplyTo: "m-1",
         references: "m-1",
       }),
     ).resolves.toEqual({ messageId: "out-1", threadId: "th-1" });
     expect(api.sent[0]?.threadId).toBe("th-1");
-    expect(Buffer.from(api.sent[0]?.raw ?? "", "base64url").toString()).toContain(
-      "Working on it.",
-    );
+    const raw = Buffer.from(api.sent[0]?.raw ?? "", "base64url").toString();
+    expect(raw).toContain("Working on it.");
+    expect(raw).toContain("Cc: studio@client.com");
+
+    await expect(
+      adapter.sendReply({
+        threadId: "th-1",
+        subject: "Re: Hello",
+        to: ["ada@client.com"],
+        textBody: "*Done.*",
+        htmlBody: "<p><strong>Done.</strong></p>",
+        attachments: [
+          {
+            filename: "proof.pdf",
+            mimeType: "application/pdf",
+            data: Buffer.from("%PDF-1.4"),
+          },
+        ],
+      }),
+    ).resolves.toEqual({ messageId: "out-1", threadId: "th-1" });
+    const mixed = Buffer.from(api.sent[1]?.raw ?? "", "base64url").toString();
+    expect(mixed).toContain("multipart/mixed");
+    expect(mixed).toContain("<p><strong>Done.</strong></p>");
+    expect(mixed).toContain('filename="proof.pdf"');
 
     await expect(adapter.renewWatch()).resolves.toEqual({
       historyId: "50",

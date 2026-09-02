@@ -11,11 +11,14 @@ import { ASSIGNMENT_ERRORS } from "../../lib/tickets/domain/assignment";
 import {
   assignTicket,
   ingestInboundEmail,
+  takeTicket,
 } from "../../lib/tickets/server/ticket-service";
+import { drainQueue } from "../../lib/tickets/server/assignment-service";
 
 const tempPassword = "TempPassw0rd12";
 const onTime = new Date("2026-08-17T01:05:00.000Z");
 const midShift = new Date("2026-08-17T04:00:00.000Z");
+const afterMorning = new Date("2026-08-17T09:30:00.000Z");
 const signOffAt = new Date("2026-08-17T09:00:00.000Z");
 
 function assignRosterSlot(
@@ -46,6 +49,39 @@ describe("availability auto-assign and manual queue assign", () => {
     await bridge.close();
   });
 
+  it("auto-assigns client-support tickets and leaves older portal tickets queued", async () => {
+    const { executive } = await seedRosteredMorning(prisma);
+    const clientMailbox = await createMailbox(prisma);
+    const portalMailbox = await createMailbox(prisma, "orderdata@pixofix.test");
+    const portal = await ingestInboundEmail(prisma, {
+      ...inbound(portalMailbox.id, "th-portal", "m-portal"),
+      toAddresses: ["orderdata@pixofix.test"],
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+    });
+    const client = await ingestInboundEmail(
+      prisma,
+      inbound(clientMailbox.id, "th-client", "m-client"),
+    );
+    expect(portal.ticket.workstream).toBe("ORDER_DESK");
+    expect(client.ticket.workstream).toBe("CLIENT_SUPPORT");
+
+    await clockIn(prisma, { actorId: executive.id, now: onTime });
+
+    await expect(
+      prisma.ticketAssignment.findUnique({
+        where: { ticketId: client.ticket.id },
+      }),
+    ).resolves.toMatchObject({
+      assigneeId: executive.id,
+      source: "AUTO",
+    });
+    await expect(
+      prisma.ticketAssignment.findUnique({
+        where: { ticketId: portal.ticket.id },
+      }),
+    ).resolves.toBeNull();
+  });
+
   it("clocks in as Online and drains the queue", async () => {
     const { executive } = await seedRosteredMorning(prisma);
     const mailbox = await createMailbox(prisma);
@@ -74,6 +110,29 @@ describe("availability auto-assign and manual queue assign", () => {
     expect(open?.status).toBe("ONLINE");
   });
 
+  it("does not auto-assign an Online leftover who is Idle after their shift ends", async () => {
+    const { executive } = await seedRosteredMorning(prisma);
+    const mailbox = await createMailbox(prisma);
+    await clockIn(prisma, { actorId: executive.id, now: onTime });
+    const queued = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-idle", "m-idle"),
+    );
+
+    await drainQueue(prisma, { now: afterMorning });
+
+    await expect(
+      prisma.ticketAssignment.findUnique({
+        where: { ticketId: queued.ticket.id },
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      prisma.availabilityInterval.findFirst({
+        where: { userId: executive.id, endedAt: null },
+      }),
+    ).resolves.toMatchObject({ status: "ONLINE" });
+  });
+
   it("does not auto-assign while Busy, and keeps tickets queued until someone is Online", async () => {
     const { executive } = await seedRosteredMorning(prisma);
     await clockIn(prisma, { actorId: executive.id, now: onTime });
@@ -94,7 +153,7 @@ describe("availability auto-assign and manual queue assign", () => {
     ).resolves.toBeNull();
   });
 
-  it("allows Admin to assign a queued ticket to On Break and rejects Online", async () => {
+  it("allows Admin to assign a queued ticket to On Break or Online", async () => {
     const { admin, executive } = await seedRosteredMorning(prisma);
     await clockIn(prisma, { actorId: executive.id, now: onTime });
     await setAvailability(prisma, {
@@ -133,13 +192,133 @@ describe("availability auto-assign and manual queue assign", () => {
         startedAt: new Date("2026-08-17T05:00:00.000Z"),
       },
     });
+    const onlineAssigned = await assignTicket(prisma, {
+      ticketId: leftover.ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+    expect(onlineAssigned.assignment).toMatchObject({
+      assigneeId: executive.id,
+      source: "ADMIN",
+    });
+  });
+
+  it("rejects Admin assign to an Absent executive", async () => {
+    const { admin, executive } = await seedRosteredMorning(prisma);
+    const mailbox = await createMailbox(prisma);
+    const queued = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-absent", "m-absent"),
+    );
     await expect(
       assignTicket(prisma, {
-        ticketId: leftover.ticket.id,
+        ticketId: queued.ticket.id,
         assigneeId: executive.id,
         actor: admin,
       }),
-    ).rejects.toThrow(ASSIGNMENT_ERRORS.ONLINE);
+    ).rejects.toThrow(ASSIGNMENT_ERRORS.NOT_ASSIGNABLE);
+  });
+
+  it("stops auto-assign at 10 tickets but still allows Admin assign and Claim", async () => {
+    const { admin, executive } = await seedRosteredMorning(prisma);
+    const mailbox = await createMailbox(prisma);
+    for (let index = 0; index < 10; index += 1) {
+      await ingestInboundEmail(
+        prisma,
+        inbound(mailbox.id, `th-cap-${index}`, `m-cap-${index}`),
+      );
+    }
+    await clockIn(prisma, { actorId: executive.id, now: onTime });
+    expect(
+      await prisma.ticketAssignment.count({ where: { assigneeId: executive.id } }),
+    ).toBe(10);
+
+    const eleventh = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-cap-10", "m-cap-10"),
+    );
+    await drainQueue(prisma);
+    await expect(
+      prisma.ticketAssignment.findUnique({
+        where: { ticketId: eleventh.ticket.id },
+      }),
+    ).resolves.toBeNull();
+
+    const adminAssigned = await assignTicket(prisma, {
+      ticketId: eleventh.ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+    expect(adminAssigned.assignment).toMatchObject({
+      assigneeId: executive.id,
+      source: "ADMIN",
+    });
+
+    const twelfth = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "th-cap-11", "m-cap-11"),
+    );
+    await drainQueue(prisma);
+    await expect(
+      prisma.ticketAssignment.findUnique({
+        where: { ticketId: twelfth.ticket.id },
+      }),
+    ).resolves.toBeNull();
+
+    const claimed = await takeTicket(prisma, {
+      ticketId: twelfth.ticket.id,
+      actor: { id: executive.id, role: "CS_EXECUTIVE" },
+    });
+    expect(claimed.assignment).toMatchObject({
+      assigneeId: executive.id,
+      source: "SELF",
+    });
+  });
+
+  it("auto-assigns the highest-priority queued ticket first", async () => {
+    const { executive } = await seedRosteredMorning(prisma);
+    const mailbox = await createMailbox(prisma);
+    for (let index = 0; index < 9; index += 1) {
+      await ingestInboundEmail(
+        prisma,
+        inbound(mailbox.id, `th-pri-${index}`, `m-pri-${index}`),
+      );
+    }
+    await clockIn(prisma, { actorId: executive.id, now: onTime });
+    await setAvailability(prisma, {
+      actorId: executive.id,
+      status: "BUSY",
+      now: midShift,
+    });
+    const olderLow = await ingestInboundEmail(prisma, {
+      ...inbound(mailbox.id, "th-pri-low", "m-pri-low"),
+      priority: "LOW",
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+    });
+    const newerCritical = await ingestInboundEmail(prisma, {
+      ...inbound(mailbox.id, "th-pri-crit", "m-pri-crit"),
+      priority: "CRITICAL",
+      sentAt: new Date("2026-08-16T02:00:00.000Z"),
+    });
+    await setAvailability(prisma, {
+      actorId: executive.id,
+      status: "ONLINE",
+      now: new Date("2026-08-17T05:00:00.000Z"),
+    });
+
+    await expect(
+      prisma.ticketAssignment.findUnique({
+        where: { ticketId: newerCritical.ticket.id },
+      }),
+    ).resolves.toMatchObject({
+      assigneeId: executive.id,
+      source: "AUTO",
+    });
+    await expect(
+      prisma.ticketAssignment.findUnique({
+        where: { ticketId: olderLow.ticket.id },
+      }),
+    ).resolves.toBeNull();
   });
 
   it("requires closed work before Sign off, then stops auto-assign", async () => {
@@ -249,11 +428,14 @@ async function seedRosteredMorning(prisma: PrismaClient) {
   return { admin, executive };
 }
 
-async function createMailbox(prisma: PrismaClient) {
+async function createMailbox(
+  prisma: PrismaClient,
+  address = "support@pixofix.test",
+) {
   return prisma.emailMailbox.create({
     data: {
-      address: "support@pixofix.test",
-      googleUserId: "google-support",
+      address,
+      googleUserId: `google-${address}`,
     },
   });
 }

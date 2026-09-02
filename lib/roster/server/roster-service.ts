@@ -627,6 +627,7 @@ async function listApprovedOvertime(
       where: {
         userId: { in: peopleIds },
         status: { in: ["APPROVED", "PENDING"] },
+        extraMinutes: { gt: 0 },
         workDate: { gte: start, lte: end },
         shiftId: { not: null },
       },

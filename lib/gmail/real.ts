@@ -6,7 +6,11 @@ import {
   type GmailApiMessage,
   type GmailApiPart,
 } from "./parse-message";
-import type { GmailAdapter, GmailHistoryRecord } from "./types";
+import type {
+  GmailAdapter,
+  GmailHistoryRecord,
+  GmailOutboundAttachment,
+} from "./types";
 import { isInvalidHistoryError } from "./watch";
 
 export type GmailHistoryPage = {
@@ -24,6 +28,13 @@ export type GmailApi = {
     startHistoryId: string;
     pageToken?: string;
   }): Promise<GmailHistoryPage>;
+  listMessages(input: {
+    query: string;
+    pageToken?: string;
+  }): Promise<{
+    messages?: Array<{ id?: string | null; threadId?: string | null }>;
+    nextPageToken?: string | null;
+  }>;
   getMessage(messageId: string): Promise<GmailApiMessage>;
   getAttachment(messageId: string, attachmentId: string): Promise<string>;
   sendRaw(
@@ -54,6 +65,19 @@ export function createGmailApi(credentials: GmailOAuthCredentials): GmailApi {
       return {
         history: response.data.history,
         historyId: response.data.historyId,
+        nextPageToken: response.data.nextPageToken,
+      };
+    },
+    async listMessages({ query, pageToken }) {
+      const response = await gmail.users.messages.list({
+        userId: "me",
+        q: query,
+        pageToken,
+        maxResults: 500,
+        includeSpamTrash: true,
+      });
+      return {
+        messages: response.data.messages,
         nextPageToken: response.data.nextPageToken,
       };
     },
@@ -121,15 +145,48 @@ async function hydrateAttachments(
   return message;
 }
 
+function encodeBase64Rfc(data: Buffer): string {
+  return data.toString("base64").replace(/(.{76})/g, "$1\r\n");
+}
+
+function sanitizeMimeFilename(filename: string): string {
+  return filename.replace(/[\r\n"]/g, "_").slice(0, 200) || "attachment";
+}
+
+function buildTextPart(textBody: string): string {
+  return `Content-Type: text/plain; charset="UTF-8"\r\n\r\n${textBody}`;
+}
+
+function buildHtmlPart(htmlBody: string): string {
+  return `Content-Type: text/html; charset="UTF-8"\r\n\r\n${htmlBody}`;
+}
+
+function buildAttachmentPart(attachment: GmailOutboundAttachment): string {
+  const filename = sanitizeMimeFilename(attachment.filename);
+  const mimeType = attachment.mimeType.replace(/[\r\n]/g, "");
+  return [
+    `Content-Type: ${mimeType}; name="${filename}"`,
+    "Content-Transfer-Encoding: base64",
+    `Content-Disposition: attachment; filename="${filename}"`,
+    "",
+    encodeBase64Rfc(attachment.data),
+  ].join("\r\n");
+}
+
 function buildRfc822(input: {
   to: string[];
+  cc?: string[];
   subject: string;
   textBody: string;
   htmlBody?: string;
   inReplyTo?: string;
   references?: string;
+  attachments?: GmailOutboundAttachment[];
 }): string {
   const headers = [`To: ${input.to.join(", ")}`, `Subject: ${input.subject}`];
+  if (input.cc && input.cc.length > 0) {
+    headers.push(`Cc: ${input.cc.join(", ")}`);
+  }
   if (input.inReplyTo) {
     headers.push(`In-Reply-To: ${input.inReplyTo}`);
   }
@@ -137,15 +194,32 @@ function buildRfc822(input: {
     headers.push(`References: ${input.references}`);
   }
   headers.push("MIME-Version: 1.0");
-  if (input.htmlBody) {
-    const boundary = "tuuo_cs_ops_alt";
-    headers.push(
-      `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    );
-    return `${headers.join("\r\n")}\r\n\r\n--${boundary}\r\nContent-Type: text/plain; charset="UTF-8"\r\n\r\n${input.textBody}\r\n--${boundary}\r\nContent-Type: text/html; charset="UTF-8"\r\n\r\n${input.htmlBody}\r\n--${boundary}--\r\n`;
+  const attachments = input.attachments ?? [];
+  const alternative = input.htmlBody
+    ? `Content-Type: multipart/alternative; boundary="tuuo_cs_ops_alt"\r\n\r\n--tuuo_cs_ops_alt\r\n${buildTextPart(input.textBody)}\r\n--tuuo_cs_ops_alt\r\n${buildHtmlPart(input.htmlBody)}\r\n--tuuo_cs_ops_alt--`
+    : `Content-Type: text/plain; charset="UTF-8"\r\n\r\n${input.textBody}`;
+
+  if (attachments.length === 0) {
+    if (input.htmlBody) {
+      headers.push(
+        'Content-Type: multipart/alternative; boundary="tuuo_cs_ops_alt"',
+      );
+      return `${headers.join("\r\n")}\r\n\r\n--tuuo_cs_ops_alt\r\n${buildTextPart(input.textBody)}\r\n--tuuo_cs_ops_alt\r\n${buildHtmlPart(input.htmlBody)}\r\n--tuuo_cs_ops_alt--\r\n`;
+    }
+    headers.push('Content-Type: text/plain; charset="UTF-8"');
+    return `${headers.join("\r\n")}\r\n\r\n${input.textBody}`;
   }
-  headers.push('Content-Type: text/plain; charset="UTF-8"');
-  return `${headers.join("\r\n")}\r\n\r\n${input.textBody}`;
+
+  const mixed = "tuuo_cs_ops_mixed";
+  headers.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
+  const parts = [
+    `--${mixed}\r\n${alternative}`,
+    ...attachments.map(
+      (attachment) => `--${mixed}\r\n${buildAttachmentPart(attachment)}`,
+    ),
+    `--${mixed}--`,
+  ];
+  return `${headers.join("\r\n")}\r\n\r\n${parts.join("\r\n")}\r\n`;
 }
 
 export class RealGmailAdapter implements GmailAdapter {
@@ -208,6 +282,32 @@ export class RealGmailAdapter implements GmailAdapter {
     return { records, latestHistoryId, requiresFullSync: false };
   }
 
+  async listMessagesSince(since: Date) {
+    const records: GmailHistoryRecord[] = [];
+    const seen = new Set<string>();
+    let pageToken: string | undefined;
+    const afterEpochSeconds = Math.max(0, Math.floor(since.getTime() / 1000));
+
+    do {
+      const page = await this.api.listMessages({
+        query: `after:${afterEpochSeconds} in:anywhere`,
+        pageToken,
+      });
+      for (const message of page.messages ?? []) {
+        const messageId = message.id;
+        const threadId = message.threadId;
+        if (!messageId || !threadId || seen.has(messageId)) {
+          continue;
+        }
+        seen.add(messageId);
+        records.push({ messageId, threadId });
+      }
+      pageToken = page.nextPageToken ?? undefined;
+    } while (pageToken);
+
+    return records;
+  }
+
   async getMessage(messageId: string) {
     const raw = await this.api.getMessage(messageId);
     const hydrated = await hydrateAttachments(raw, this.api);
@@ -218,10 +318,12 @@ export class RealGmailAdapter implements GmailAdapter {
     threadId: string;
     subject: string;
     to: string[];
+    cc?: string[];
     textBody: string;
     htmlBody?: string;
     inReplyTo?: string;
     references?: string;
+    attachments?: GmailOutboundAttachment[];
   }) {
     const raw = Buffer.from(buildRfc822(input)).toString("base64url");
     const sent = await this.api.sendRaw(raw, input.threadId);

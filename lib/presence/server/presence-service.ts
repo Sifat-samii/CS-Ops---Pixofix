@@ -6,6 +6,7 @@ import {
   isDateInRange,
 } from "../../hr/calendar";
 import { loadWorkingCalendar } from "../../hr/working-calendar";
+import { isOvertimeRunActive } from "../../attendance/domain/shift-boundary";
 import {
   assignedShiftCoversNow,
   resolveAdminPresenceIndicator,
@@ -14,6 +15,93 @@ import {
 } from "../domain/indicator";
 
 type Db = PrismaClient | Prisma.TransactionClient;
+
+export async function listUserIdsWithRunningAssignedShift(
+  db: Db,
+  userIds: readonly string[],
+  now: Date = new Date(),
+): Promise<Set<string>> {
+  if (userIds.length === 0) {
+    return new Set();
+  }
+  const today = calendarDateInTimeZone(now);
+  const yesterday = addUtcDays(today, -1);
+  const [slots, calendar] = await Promise.all([
+    db.rosterSlot.findMany({
+      where: {
+        userId: { in: [...userIds] },
+        workDate: { gte: yesterday, lte: today },
+      },
+      select: {
+        userId: true,
+        workDate: true,
+        shift: { select: { startTime: true, endTime: true } },
+      },
+    }),
+    loadWorkingCalendar(db, yesterday, today),
+  ]);
+  const running = new Set<string>();
+  for (const slot of slots) {
+    if (
+      assignedShiftCoversNow(
+        [
+          {
+            workDate: slot.workDate,
+            startTime: slot.shift.startTime,
+            endTime: slot.shift.endTime,
+            closed: calendar.isClosed(slot.workDate),
+          },
+        ],
+        now,
+      )
+    ) {
+      running.add(slot.userId);
+    }
+  }
+  return running;
+}
+
+export async function listUserIdsWithRunningOvertime(
+  db: Db,
+  userIds: readonly string[],
+  now: Date = new Date(),
+): Promise<Set<string>> {
+  if (userIds.length === 0) {
+    return new Set();
+  }
+  const rows = await db.overtimeEntry.findMany({
+    where: {
+      userId: { in: [...userIds] },
+      startedAt: { not: null },
+      endedAt: null,
+      status: { not: "REJECTED" },
+    },
+    select: {
+      userId: true,
+      source: true,
+      startedAt: true,
+      endedAt: true,
+      extraMinutes: true,
+    },
+  });
+  const running = new Set<string>();
+  for (const row of rows) {
+    if (
+      isOvertimeRunActive(
+        {
+          source: row.source,
+          startedAt: row.startedAt,
+          endedAt: row.endedAt,
+          extraMinutes: row.extraMinutes,
+        },
+        now,
+      )
+    ) {
+      running.add(row.userId);
+    }
+  }
+  return running;
+}
 
 export async function listPresenceStatuses(
   db: Db,
@@ -35,7 +123,7 @@ export async function listPresenceStatuses(
   const statuses: Record<string, PresenceIndicator> = {};
 
   if (userIds.length > 0) {
-    const [openRows, slots, leaves, attendanceRows, calendar, activeSessions] = await Promise.all([
+    const [openRows, slots, leaves, attendanceRows, calendar, activeSessions, overtimeRows] = await Promise.all([
       db.availabilityInterval.findMany({
         where: { endedAt: null, userId: { in: userIds } },
         select: { userId: true, status: true, startedAt: true },
@@ -76,6 +164,21 @@ export async function listPresenceStatuses(
         },
         select: { userId: true },
       }),
+      db.overtimeEntry.findMany({
+        where: {
+          userId: { in: userIds },
+          startedAt: { not: null },
+          endedAt: null,
+          status: { not: "REJECTED" },
+        },
+        select: {
+          userId: true,
+          source: true,
+          startedAt: true,
+          endedAt: true,
+          extraMinutes: true,
+        },
+      }),
     ]);
 
     const openByUser = new Map<string, (typeof openRows)[number]["status"]>();
@@ -104,12 +207,28 @@ export async function listPresenceStatuses(
         .filter((row) => row.signOffAt)
         .map((row) => `${row.userId}:${dateKey(row.workDate)}`),
     );
-    const clockedInUsers = new Set(
+    const clockedInKeys = new Set(
       attendanceRows
         .filter((row) => row.clockInAt && !row.signOffAt)
-        .map((row) => row.userId),
+        .map((row) => `${row.userId}:${dateKey(row.workDate)}`),
     );
     const onlineExecutives = new Set(activeSessions.map((row) => row.userId));
+    const overtimeRunningUsers = new Set<string>();
+    for (const row of overtimeRows) {
+      if (
+        isOvertimeRunActive(
+          {
+            source: row.source,
+            startedAt: row.startedAt,
+            endedAt: row.endedAt,
+            extraMinutes: row.extraMinutes,
+          },
+          now,
+        )
+      ) {
+        overtimeRunningUsers.add(row.userId);
+      }
+    }
 
     for (const userId of userIds) {
       const mapped = (slotsByUser.get(userId) ?? []).map((slot) => ({
@@ -134,7 +253,10 @@ export async function listPresenceStatuses(
           ? signedOffKeys.has(`${userId}:${dateKey(runningSlot.workDate)}`)
           : false,
         hasActiveSession: onlineExecutives.has(userId),
-        clockedIn: clockedInUsers.has(userId),
+        clockedIn: runningSlot
+          ? clockedInKeys.has(`${userId}:${dateKey(runningSlot.workDate)}`)
+          : false,
+        overtimeRunning: overtimeRunningUsers.has(userId),
       });
       if (status) {
         statuses[userId] = status;

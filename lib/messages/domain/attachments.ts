@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENT_BYTES } from "../../storage/types";
+import { validateAttachmentMeta } from "../../storage/attachment-policy";
 
 export function messageAttachmentUrl(attachmentId: string, download = false) {
   const base = `/api/messages/attachments/${attachmentId}`;
@@ -44,10 +44,11 @@ export function normalizeAttachmentMimeType(fileName: string, mimeType: string) 
   return EXTENSION_MIME_TYPES[extension] ?? "application/octet-stream";
 }
 
-export function validateMessageAttachmentMeta(input: { sizeBytes: number }) {
-  if (input.sizeBytes <= 0 || input.sizeBytes > MAX_ATTACHMENT_BYTES) {
-    throw new Error("Attachment exceeds the allowed size");
-  }
+export function validateMessageAttachmentMeta(input: {
+  mimeType: string;
+  sizeBytes: number;
+}) {
+  validateAttachmentMeta(input);
 }
 
 export function isImageAttachmentMimeType(mimeType: string, fileName?: string) {

@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 
-import { isNextBestActionKind } from "../../lib/tickets/domain/next-best-action";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
 import {
   setTicketRailPanelOpen,
@@ -35,7 +34,6 @@ export function TicketCustomerPanel({
   ai,
   attachments,
   currentTicketId,
-  nba,
   ticket,
   client,
   history,
@@ -45,7 +43,6 @@ export function TicketCustomerPanel({
   ai: ReactNode;
   attachments: ReactNode;
   currentTicketId: string;
-  nba?: string;
   ticket: {
     customerEmail: string;
     customerName: string | null;
@@ -83,16 +80,7 @@ export function TicketCustomerPanel({
     getDrawerSnapshot,
     ticketRailPanelOpenServerSnapshot,
   );
-  const [activeApp, setActiveApp] = useState<TicketContextRailAppId>(() =>
-    nba && isNextBestActionKind(nba) ? "ai" : "client",
-  );
-
-  useEffect(() => {
-    if (!nba || !isNextBestActionKind(nba)) {
-      return;
-    }
-    setTicketRailPanelOpen(TICKET_CONTEXT_DRAWER_KEY, true);
-  }, [nba]);
+  const [activeApp, setActiveApp] = useState<TicketContextRailAppId>("client");
 
   function selectApp(id: TicketContextRailAppId) {
     if (drawerOpen && activeApp === id) {

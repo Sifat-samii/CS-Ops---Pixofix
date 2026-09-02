@@ -1,12 +1,16 @@
+import { AUTO_ASSIGN_LOAD_CAP } from "../../tickets/domain/auto-assign";
 import type { OnlineAssigneeCandidate } from "./status";
 
 export function pickOnlineAssignee(
   candidates: OnlineAssigneeCandidate[],
 ): OnlineAssigneeCandidate | null {
-  if (candidates.length === 0) {
+  const eligible = candidates.filter(
+    (candidate) => candidate.openCount < AUTO_ASSIGN_LOAD_CAP,
+  );
+  if (eligible.length === 0) {
     return null;
   }
-  return [...candidates].sort((left, right) => {
+  return [...eligible].sort((left, right) => {
     if (left.openCount !== right.openCount) {
       return left.openCount - right.openCount;
     }

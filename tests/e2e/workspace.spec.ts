@@ -21,7 +21,12 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
   const invoice = page.getByRole("article").filter({ hasText: "Invoice copy" });
   await expect(invoice).toBeVisible();
-  await expect(page.getByText("VPN access request")).toHaveCount(0);
+  await expect(invoice.getByRole("link", { name: "Open ticket" })).toBeVisible();
+  const queue = page.getByRole("region", { name: "Queue" });
+  await expect(queue).toBeVisible();
+  await expect(queue.getByRole("article").first()).toBeVisible();
+  await expect(queue.getByRole("link")).toHaveCount(0);
+  await expect(queue.getByRole("button", { name: "Claim" }).first()).toBeVisible();
 
   await invoice.getByRole("link", { name: "Open ticket" }).click();
   await expect(page.getByText("Please send the latest invoice.")).toBeVisible();
@@ -43,7 +48,6 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
     page.getByText("Nothing is sent automatically."),
   ).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("link", { name: "BG" }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Client details", exact: true }).click();
   await expect(
     page.locator("#ticket-customer-context").getByRole("link", { name: "BG" }),
   ).toBeVisible();
@@ -147,10 +151,20 @@ test("Admin Support Desk shows Assignment and coverage, not grouped tables", asy
   await expect(page.getByRole("link", { name: "Assignment" }).first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Desk coverage" })).toBeVisible();
   await expect(page.getByText("Queue", { exact: false }).first()).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Desk coverage" }).getByText("No active executives to show."),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Desk coverage" }).locator("li").first(),
+  ).toBeVisible();
 
   await expect(page.getByText("New and open")).toHaveCount(0);
   await expect(page.getByText("Live queue")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Portal", exact: true })).toHaveCount(0);
+  const peek = page.getByRole("region", { name: "Queue peek" });
+  await expect(peek.getByRole("tab", { name: /Client mail/ })).toBeVisible();
+  await expect(peek.getByRole("tab", { name: /Portal mail/ })).toBeVisible();
+  await peek.getByRole("tab", { name: /Portal mail/ }).click();
+  await expect(peek.getByText("Order desk seed ticket")).toBeVisible();
   await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
 });
 
@@ -192,11 +206,13 @@ test("Admin bulk-edits a selected ticket and sees per-ticket failures", async ({
   ).toBeVisible();
 });
 
-test("Executive Support Desk is Shift Play without Portal or grouped tables", async ({ page }) => {
+test("Executive Support Desk is Shift Play with Claim mailbox tabs, not grouped tables", async ({ page }) => {
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
 
   await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Portal", exact: true })).toHaveCount(0);
+  const queue = page.getByRole("region", { name: "Queue" });
+  await expect(queue.getByRole("tab", { name: /Client mail/ })).toBeVisible();
+  await expect(queue.getByRole("tab", { name: /Portal mail/ })).toBeVisible();
   await expect(page.getByText("Live queue")).toHaveCount(0);
   await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
 });
@@ -207,7 +223,7 @@ test("Executive peek shows unassigned tickets as Claim-first, not as dead links"
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
   await page.goto("/workspace/support-desk?view=unassigned");
 
-  const queue = page.getByRole("region", { name: "Claim queue" });
+  const queue = page.getByRole("region", { name: "Queue" });
   await expect(queue).toBeVisible();
   const peek = queue.getByRole("article").first();
   await expect(peek.getByText("Claim this ticket to open it").first()).toBeVisible();
@@ -216,6 +232,7 @@ test("Executive peek shows unassigned tickets as Claim-first, not as dead links"
 
   await page.goto("/workspace/support-desk");
   await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Queue" })).toBeVisible();
   await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
 });
 
@@ -225,7 +242,7 @@ test("Admin sees email-created tickets and can assign one", async ({ page }) => 
   const peek = page.getByRole("region", { name: "Queue peek" });
   await expect(peek).toBeVisible();
   await expect(peek.getByRole("link", { name: "Open ticket" }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Portal", exact: true })).toHaveCount(0);
+  await expect(peek.getByRole("tab", { name: /Portal mail/ })).toBeVisible();
   await expect(
     page.getByLabel("Primary navigation").getByRole("link", { name: "Assignment" }),
   ).toBeVisible();

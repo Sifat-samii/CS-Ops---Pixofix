@@ -71,7 +71,10 @@ function matchRank(
       : null;
   }
   if (procedure.code === "SOP-CS-02") {
-    return input.category === "REVISION" || input.hasClientDue ? 1 : null;
+    return input.category === "REVISION" ||
+      (input.category === "NEW_ORDER" && input.hasClientDue)
+      ? 1
+      : null;
   }
   if (procedure.code === "SOP-CS-03") {
     return input.hasFiles ? 1 : null;

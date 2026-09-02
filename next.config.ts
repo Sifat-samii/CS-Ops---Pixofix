@@ -4,6 +4,15 @@ import { resolveAllowedDevOrigins } from "./lib/dev-origins";
 
 const allowedDevOrigins = resolveAllowedDevOrigins();
 const playwrightDistDir = `.next-e2e-${process.env.E2E_PORT ?? "3000"}`;
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "same-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+  },
+];
 
 const nextConfig: NextConfig = {
   allowedDevOrigins,
@@ -16,6 +25,12 @@ const nextConfig: NextConfig = {
         : { allowedOrigins: allowedDevOrigins }),
     },
   },
+  headers: async () => [
+    {
+      source: "/:path*",
+      headers: securityHeaders,
+    },
+  ],
   redirects: async () => [
     { source: "/employee", destination: "/team/profile", permanent: false },
     {

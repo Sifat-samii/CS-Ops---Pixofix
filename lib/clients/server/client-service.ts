@@ -63,21 +63,63 @@ const contactInclude = {
   contacts: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
 } satisfies Prisma.ClientInclude;
 
+function isPrismaUniqueViolation(
+  error: unknown,
+): error is { code: "P2002"; meta?: { target?: unknown } } {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2002"
+  );
+}
+
 function isUniqueViolation(error: unknown, field: string): boolean {
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    !("code" in error) ||
-    error.code !== "P2002" ||
-    !("meta" in error) ||
-    typeof error.meta !== "object" ||
-    error.meta === null ||
-    !("target" in error.meta)
-  ) {
+  if (!isPrismaUniqueViolation(error)) {
     return false;
   }
-  const target = error.meta.target;
+  const target = error.meta?.target;
   return Array.isArray(target) && target.includes(field);
+}
+
+function contactEmails(
+  contacts: Array<{ email: string | null }>,
+): string[] {
+  return contacts
+    .map((contact) => contact.email)
+    .filter((email): email is string => Boolean(email));
+}
+
+function assertUniqueContactEmailsInPayload(
+  contacts: Array<{ email: string | null }>,
+): void {
+  const emails = contactEmails(contacts);
+  if (new Set(emails).size !== emails.length) {
+    throw new Error(CLIENT_ERRORS.DUPLICATE_CONTACT_EMAIL);
+  }
+}
+
+async function assertContactEmailsAvailable(
+  db: Db,
+  contacts: Array<{ email: string | null; kind: ClientContactKind }>,
+  excludeClientId?: string,
+): Promise<void> {
+  assertUniqueContactEmailsInPayload(contacts);
+  for (const email of contactEmails(
+    contacts.filter((contact) => contact.kind === "POC" || contact.kind === "CC"),
+  )) {
+    const existing = await db.clientContact.findFirst({
+      where: {
+        email: { equals: email, mode: "insensitive" },
+        kind: { in: ["POC", "CC"] },
+        ...(excludeClientId ? { clientId: { not: excludeClientId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new Error(CLIENT_ERRORS.DUPLICATE_CONTACT_EMAIL);
+    }
+  }
 }
 
 function normalizeContacts(
@@ -275,6 +317,7 @@ export async function createClient(
     if (duplicate) {
       throw new Error(CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME);
     }
+    await assertContactEmailsAvailable(prisma, contacts);
     const client = await prisma.client.create({
       data: {
         ...fields,
@@ -286,12 +329,16 @@ export async function createClient(
   } catch (error) {
     if (
       error instanceof Error &&
-      error.message === CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME
+      (error.message === CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME ||
+        error.message === CLIENT_ERRORS.DUPLICATE_CONTACT_EMAIL)
     ) {
       throw error;
     }
     if (isUniqueViolation(error, "internalName")) {
       throw new Error(CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME);
+    }
+    if (isPrismaUniqueViolation(error)) {
+      throw new Error(CLIENT_ERRORS.DUPLICATE_CONTACT_EMAIL);
     }
     throw error;
   }
@@ -324,6 +371,7 @@ export async function updateClient(
       await transaction.clientContact.deleteMany({
         where: { clientId: input.id },
       });
+      await assertContactEmailsAvailable(transaction, contacts);
       return toRecord(
         await transaction.client.update({
           where: { id: input.id },
@@ -339,12 +387,16 @@ export async function updateClient(
     if (
       error instanceof Error &&
       (error.message === CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME ||
-        error.message === CLIENT_ERRORS.NOT_FOUND)
+        error.message === CLIENT_ERRORS.NOT_FOUND ||
+        error.message === CLIENT_ERRORS.DUPLICATE_CONTACT_EMAIL)
     ) {
       throw error;
     }
     if (isUniqueViolation(error, "internalName")) {
       throw new Error(CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME);
+    }
+    if (isPrismaUniqueViolation(error)) {
+      throw new Error(CLIENT_ERRORS.DUPLICATE_CONTACT_EMAIL);
     }
     throw error;
   }

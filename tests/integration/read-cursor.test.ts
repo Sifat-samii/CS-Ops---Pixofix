@@ -5,6 +5,7 @@ import { PrismaClient } from "../../generated/prisma/client";
 import { hasUnreadInbound } from "../../lib/tickets/domain/read-cursor";
 import {
   ingestInboundEmail,
+  listUnreadInboundByTicketIds,
   markTicketRead,
 } from "../../lib/tickets/server/ticket-service";
 
@@ -72,6 +73,31 @@ describe("markTicketRead", () => {
       }),
     ).toBe(false);
   });
+
+  it("reports unread inbound per ticket the actor can see", async () => {
+    const mailbox = await createMailbox(prisma);
+    const owner = await createUser(prisma, "1348");
+    const stranger = await createUser(prisma, "1349");
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "unread-list", "unread-msg"),
+    );
+    await prisma.ticketAssignment.create({
+      data: { ticketId: ticket.id, assigneeId: owner.id, source: "SELF" },
+    });
+
+    const asOwner = await listUnreadInboundByTicketIds(prisma, {
+      actor: owner,
+      ticketIds: [ticket.id],
+    });
+    expect(asOwner[ticket.id]).toBe(true);
+
+    const asStranger = await listUnreadInboundByTicketIds(prisma, {
+      actor: stranger,
+      ticketIds: [ticket.id],
+    });
+    expect(asStranger[ticket.id]).toBeUndefined();
+  });
 });
 
 async function createMailbox(prisma: PrismaClient) {
@@ -83,11 +109,11 @@ async function createMailbox(prisma: PrismaClient) {
   });
 }
 
-async function createUser(prisma: PrismaClient) {
+async function createUser(prisma: PrismaClient, employeeId = "1348") {
   return prisma.user.create({
     data: {
-      employeeId: "1348",
-      name: "Executive",
+      employeeId,
+      name: `Executive ${employeeId}`,
       designation: "CS Executive",
       role: "CS_EXECUTIVE",
       accountStatus: "ACTIVE",

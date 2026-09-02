@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
-import { splitMessageBodyBlocks } from "../../lib/messages/domain/formatting";
+import {
+  isSafeMessageLink,
+  splitMessageBodyBlocks,
+} from "../../lib/messages/domain/formatting";
 
 const INLINE_TOKEN =
   /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|\+[^+\n]+\+|<[^|>\s]+\|[^>]+>|https?:\/\/\S+|@[a-zA-Z0-9._-]+)/g;
@@ -38,15 +41,19 @@ function parseInline(text: string, keyPrefix: string): ReactNode[] {
       const url = token.slice(1, pipe);
       const label = token.slice(pipe + 1, -1);
       nodes.push(
-        <a
-          className="font-medium text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-          href={url}
-          key={`${keyPrefix}-l-${key}`}
-          rel="noreferrer"
-          target="_blank"
-        >
-          {label}
-        </a>,
+        isSafeMessageLink(url) ? (
+          <a
+            className="font-medium text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+            href={url}
+            key={`${keyPrefix}-l-${key}`}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {label}
+          </a>
+        ) : (
+          label
+        ),
       );
     } else if (token.startsWith("@")) {
       nodes.push(
@@ -79,10 +86,16 @@ function parseInline(text: string, keyPrefix: string): ReactNode[] {
   return nodes.length > 0 ? nodes : [text];
 }
 
-export function MessagesFormattedBody({ body }: { body: string }) {
+export function MessagesFormattedBody({
+  body,
+  className = "space-y-2 text-[15px] leading-relaxed text-text-primary/95",
+}: {
+  body: string;
+  className?: string;
+}) {
   const blocks = splitMessageBodyBlocks(body);
   return (
-    <div className="space-y-2 text-[15px] leading-relaxed text-text-primary/95">
+    <div className={className}>
       {blocks.map((block, blockIndex) => {
         const key = `block-${blockIndex}`;
         if (block.type === "quote") {

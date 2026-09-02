@@ -315,7 +315,7 @@ export function MessagesWorkspace({
   return (
     <section
       aria-labelledby="page-title"
-      className="-m-4 flex h-[calc(100vh-3.5rem)] min-h-[32rem] flex-col sm:-m-5"
+      className="-m-4 flex min-h-0 flex-1 flex-col sm:-m-5"
     >
       <div
         className={`grid min-h-0 flex-1 overflow-hidden rounded-xl border border-border/80 bg-card shadow-[0_8px_30px_rgb(0_0_0_/_0.06)] ${

@@ -35,13 +35,18 @@ import {
 } from "../domain/status";
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { netWorkingMinutes, sumStatusMinutes } from "../../availability/domain/intervals";
-import { drainQueue } from "../../tickets/server/auto-assign";
+import { drainQueue } from "../../tickets/server/assignment-service";
 import { countAssignedWorkTickets } from "../../tickets/server/assignment-service";
 import { blocksSignOff } from "../../handover/server/handover-service";
 import {
   closeOpenIntervals,
   openOnlineOnClockIn,
 } from "../../availability/server/availability-service";
+import {
+  endOpenOvertimeRun,
+  loadOpenShiftBoundary,
+  reconcileShiftBoundaries,
+} from "./shift-boundary-service";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -101,12 +106,15 @@ export type AttendanceHistoryDay = {
   leave: number;
 };
 
+export type ClockOvertimeNotice = "none" | "started" | "ended";
+
 export type ClockMenuState = {
-  action: "hidden" | "present" | "signOff" | "signedOff" | "unavailable";
+  action: "hidden" | "present" | "signOff" | "signedOff" | "unavailable" | "shiftEnd";
   assignedTicketCount: number;
   blocksSignOff: boolean;
   shiftName: string | null;
   message: string | null;
+  overtimeNotice: ClockOvertimeNotice;
 };
 
 export type AttendanceDayRecord = {
@@ -561,6 +569,7 @@ export async function clockIn(
   input: { actorId: string; now?: Date },
 ): Promise<AttendanceDayRecord> {
   const now = input.now ?? new Date();
+  await reconcileShiftBoundaries(db as PrismaClient, now);
   const actor = await requireExecutive(db, input.actorId);
   const open = await findOpenAttendance(db, actor.id);
   if (open) {
@@ -615,7 +624,7 @@ export async function clockIn(
     workDate: candidate.workDate,
     now,
   });
-  await drainQueue(db as PrismaClient);
+  await drainQueue(db as PrismaClient, { now });
   return toDayRecord(row);
 }
 
@@ -624,6 +633,7 @@ export async function signOff(
   input: { actorId: string; now?: Date },
 ): Promise<AttendanceDayRecord> {
   const now = input.now ?? new Date();
+  await reconcileShiftBoundaries(db as PrismaClient, now);
   const actor = await requireExecutive(db, input.actorId);
   const latest = await db.attendanceDay.findFirst({
     where: { userId: actor.id, clockInAt: { not: null } },
@@ -644,6 +654,11 @@ export async function signOff(
   if (blocksSignOff({ openAssignedCount, pendingHandoverCount })) {
     throw new Error(ATTENDANCE_ERRORS.OPEN_WORK);
   }
+  await endOpenOvertimeRun(db, {
+    userId: actor.id,
+    workDate: latest.workDate,
+    now,
+  });
   const row = await db.attendanceDay.update({
     where: { id: latest.id },
     data: { signOffAt: now, updatedById: actor.id },
@@ -716,26 +731,47 @@ export async function getClockMenuState(
       blocksSignOff: false,
       shiftName: null,
       message: null,
+      overtimeNotice: "none",
     };
   }
   const now = input.now ?? new Date();
-  const open = await findOpenAttendance(db, user.id);
-  if (open) {
+  await reconcileShiftBoundaries(db as PrismaClient, now);
+  const boundary = await loadOpenShiftBoundary(db, user.id, now);
+  if (boundary.open) {
     const [assignedTicketCount, pendingHandoverCount] = await Promise.all([
       countAssignedWorkTickets(db, user.id),
       db.ticketHandover.count({
         where: { fromUserId: user.id, status: "PENDING" },
       }),
     ]);
+    const blocks = blocksSignOff({
+      openAssignedCount: assignedTicketCount,
+      pendingHandoverCount,
+    });
+    if (
+      boundary.shiftEnded &&
+      !boundary.overtimeRunning &&
+      boundary.overtimeNotice !== "ended"
+    ) {
+      return {
+        action: "shiftEnd",
+        assignedTicketCount,
+        blocksSignOff: blocks,
+        shiftName: boundary.slot?.shiftName ?? null,
+        message: null,
+        overtimeNotice: "none",
+      };
+    }
     return {
       action: "signOff",
       assignedTicketCount,
-      blocksSignOff: blocksSignOff({
-        openAssignedCount: assignedTicketCount,
-        pendingHandoverCount,
-      }),
-      shiftName: null,
-      message: null,
+      blocksSignOff: blocks,
+      shiftName: boundary.slot?.shiftName ?? null,
+      message:
+        boundary.overtimeNotice === "started"
+          ? "Your overtime has started"
+          : null,
+      overtimeNotice: boundary.overtimeNotice,
     };
   }
   const candidate = await resolveClockCandidate(db, user.id, now);
@@ -752,6 +788,7 @@ export async function getClockMenuState(
         blocksSignOff: false,
         shiftName: candidate.shiftName,
         message: "Signed off",
+        overtimeNotice: "none",
       };
     }
     return {
@@ -760,6 +797,7 @@ export async function getClockMenuState(
       blocksSignOff: false,
       shiftName: candidate.shiftName,
       message: null,
+      overtimeNotice: "none",
     };
   }
   return {
@@ -768,6 +806,7 @@ export async function getClockMenuState(
     blocksSignOff: false,
     shiftName: null,
     message: "No shift to clock in.",
+    overtimeNotice: "none",
   };
 }
 

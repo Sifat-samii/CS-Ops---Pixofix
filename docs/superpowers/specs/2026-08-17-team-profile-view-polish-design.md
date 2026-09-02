@@ -1,12 +1,16 @@
 # TUUO CS Ops Team Profile View Polish
 
 Date: 2026-08-17  
-Last updated: 2026-08-17  
-Status: Approved (not implemented)
+Last updated: 2026-08-31  
+Status: Implemented
 
 Related: [2026-08-16-team-module-design.md](./2026-08-16-team-module-design.md).
 
-This spec is a view-mode polish of Admin `/team/profile/[employeeId]`. It does not add fields, metrics, photos, Security Settings, or CS Executive `/profile`.
+This spec is a view-mode polish of Admin `/team/profile/[employeeId]`. It does not add fields, metrics, Security Settings, or CS Executive `/profile`. Profile photos landed later (`User.avatarKey`) and are outside this polish contract.
+
+## Implementation status (2026-08-25)
+
+Shipped: view-mode `Not set` / `Not available yet` copy and tighter density on Admin Team member profile. Photos are a later addition, not part of this polish.
 
 ## Goal
 
@@ -41,8 +45,7 @@ Keep identity, contact, and permissions as three left cards. Keep personal infor
 
 - Personal information grid: tighter pair and label-to-value spacing so filled rows are not sparse.
 - Performance: four columns stay aligned. Every stat has a value line (count or `Not available yet`).
-- Header: **Edit Profile** uses `ui-btn-primary`. **Back to list** stays the secondary `ui-btn`.
-- Subtitle: `Personal information. Missing values can be filled in later.`
+- Header: **Edit Profile** uses `ui-btn-primary`. **Back to list** stays the secondary `ui-btn`. Those controls are the slim right-aligned `PageHeader` actions row; the **Profile** title lives in the sticky shell header (kicker Team). Decorative page subtitles are not shown.
 - Loading skeleton, missing-member error, and the in-page edit form stay as they are.
 
 ## Data and mutations

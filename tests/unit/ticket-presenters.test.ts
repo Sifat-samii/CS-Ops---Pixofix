@@ -18,6 +18,9 @@ describe("toTicketRow", () => {
     slaPausedAt: null,
     slaPausedMs: 0,
     createdAt: new Date("2026-08-23T10:00:00.000Z"),
+    updatedAt: new Date("2026-08-23T10:15:00.000Z"),
+    customerName: "Alex Rivera",
+    client: { id: "c1", internalName: "BG" },
     category: "COMMUNICATION" as const,
     projectReference: "PR-42",
     clientDueAt: null,
@@ -50,5 +53,66 @@ describe("toTicketRow", () => {
     });
 
     expect(row.unreadInbound).toBe(false);
+  });
+
+  it("emits requester and client identity for the dashboard", () => {
+    const row = toTicketRow(baseTicket, { now });
+
+    expect(row.customerName).toBe("Alex Rivera");
+    expect(row.clientId).toBe("c1");
+    expect(row.clientName).toBe("BG");
+  });
+
+  it("falls back to nulls when the ticket has no name or client", () => {
+    const row = toTicketRow(
+      { ...baseTicket, customerName: null, client: null },
+      { now },
+    );
+
+    expect(row.customerName).toBeNull();
+    expect(row.clientId).toBeNull();
+    expect(row.clientName).toBeNull();
+  });
+
+  it("takes last activity from the newest inbound mail when it leads", () => {
+    const row = toTicketRow(baseTicket, { now });
+
+    expect(row.lastActivityAt.toISOString()).toBe("2026-08-23T11:00:00.000Z");
+  });
+
+  it("takes last activity from the ticket mutation when it leads", () => {
+    const row = toTicketRow(
+      {
+        ...baseTicket,
+        updatedAt: new Date("2026-08-23T13:00:00.000Z"),
+      },
+      { now },
+    );
+
+    expect(row.lastActivityAt.toISOString()).toBe("2026-08-23T13:00:00.000Z");
+  });
+
+  it("maps ticket followers onto the list row for canOpen", () => {
+    const row = toTicketRow(
+      {
+        ...baseTicket,
+        followers: [
+          { user: { id: "u1", name: "Sam Rivera" } },
+          { user: { id: "u2", name: "Jordan Lee" } },
+        ],
+      },
+      { now },
+    );
+
+    expect(row.followers).toEqual([
+      { id: "u1", name: "Sam Rivera" },
+      { id: "u2", name: "Jordan Lee" },
+    ]);
+  });
+
+  it("defaults followers to an empty list when none are loaded", () => {
+    const row = toTicketRow(baseTicket, { now });
+
+    expect(row.followers).toEqual([]);
   });
 });

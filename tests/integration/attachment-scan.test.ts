@@ -153,7 +153,7 @@ describe("ingest resilience", () => {
       textBody: "Please help",
       sentAt: new Date("2026-08-23T10:00:00.000Z"),
     });
-    expect(first.ticket?.number).toBe("PXC-000001");
+    expect(first.ticket?.number).toBe("S-1");
 
     const followUp = await ingestInboundEmail(prisma, {
       mailboxId: mailbox.id,

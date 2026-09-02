@@ -1,8 +1,9 @@
 # Shift ticket handover — design spec
 
 Date: 2026-08-23  
-Status: Approved for implementation  
-Related: Phase 5 program, attendance clock, assignment board, roster Now badge
+Last updated: 2026-09-02  
+Status: Implemented  
+Related: Phase 5 program, attendance clock, assignment board, roster Now badge, [2026-08-31-handover-workspace-chrome-design.md](./2026-08-31-handover-workspace-chrome-design.md) (authoritative for `/workspace/handover` chrome), [2026-09-02-shift-boundary-attendance-design.md](./2026-09-02-shift-boundary-attendance-design.md) (30-minute auto Sign off skips this block)
 
 ## Problem
 
@@ -10,10 +11,10 @@ CS executives currently own tickets via `TicketAssignment` (create-once). Sign-o
 
 ## Decisions (locked)
 
-1. **Sign-off is blocked** until the executive has zero assigned **actionable** tickets that are not `CLOSED`, **and** zero `PENDING` handovers they submitted.
+1. **Manual Sign-off is blocked** until the executive has zero assigned **actionable** tickets that are not `CLOSED`, **and** zero `PENDING` handovers they submitted. Auto Sign off skips this block, returns leftover tickets to the Queue (`TicketRelease.cause` `AUTO_SIGN_OFF`), and cancels pending handovers that reference those tickets ([shift-boundary attendance](./2026-09-02-shift-boundary-attendance-design.md)).
 2. **RESOLVED still blocks sign-off.** Close the ticket or hand it off; resolved is not done.
 3. **Handover is not complete until the incoming executive Accepts.** Submit creates `PENDING`. Tickets stay assigned to the outgoing executive until Accept.
-4. **Recipients** are CS executives **rostered on the incoming shift** (Morning 07:00–15:00, Evening 15:00–23:00, Night 23:00–07:00, `Asia/Dhaka`). Prefer Present; allow not-yet-clocked-in rostered people (flag in UI).
+4. **Recipients** are every **ACTIVE** CS executive except the sender. The compose dropdown lists each person with their published shift tag (Current, then Next, then Previous, then any other published slot today or last night — same ranking as Assignment **All**). Unrostered executives appear without a tag and can still receive a handover. Prefer Present only as a label; do not hide anyone.
 5. **Decline** returns ownership to the sender (tickets never left). Sign-off stays blocked.
 6. **No client email** from handover. Notifications are in-app only.
 7. **Do not** put the primary flow on Assignment board. Executives cannot open `/workspace/assignment`.
@@ -38,15 +39,15 @@ Same ticket filter as `countAssignedWorkTickets` in `lib/tickets/server/assignme
 
 ### Incoming shift
 
-Use `isShiftRunningAt` / `liveShiftWorkDate` from `lib/roster/domain/shift-clock.ts` and `BASE_SHIFTS` from `lib/roster/domain/base-shifts.ts`.
+Use `liveShiftWindows` from `lib/roster/domain/shift-clock.ts` (same live set as roster **Now** and Assignment). Extra overlapping types are included; do not take the first running match.
 
 At clock `now` in `Asia/Dhaka`:
 
-1. Identify the **current** running shift (start inclusive, end exclusive; Night wraps).
-2. Incoming shift is the next in order Morning → Evening → Night → Morning.
-3. Incoming `workDate` is today, except Night starting at 23:00 uses today’s date; Morning after Night uses the next calendar date.
-4. Load `RosterSlot` for that `workDate` + incoming `shiftId`, `User.role = CS_EXECUTIVE`, `accountStatus = ACTIVE`, exclude the outgoing user.
-5. If the list is empty, handover submit is disabled; show “No executive is rostered on the next shift. Ask Admin.”
+1. **Current** = every shift covering the clock (start inclusive, end exclusive; Night wraps).
+2. **Incoming** = unique non-running shifts that start at or after now and at or before the earliest current-end that has a successor (`liveShiftWindows().next`). Extra types that start mid-shift are included with that handoff; still-running extras stay on Current. Shift tags on the recipient list use Current, then Next, then Previous, then any other published slot today or last night.
+3. Recipients are every `User.role = CS_EXECUTIVE`, `accountStatus = ACTIVE`, excluding the outgoing user — not limited to the next window.
+4. Create stores the recipient’s tagged published `shiftId` / `workDate` when they have one. If they are unrostered, store the next live window, else the current window.
+5. If the list is empty, handover submit is disabled; show “No other executives to hand over to.”
 
 ### Lifecycle
 
@@ -84,7 +85,9 @@ Outgoing cannot sign off while any of their handovers are `PENDING`, even if the
 | Cancel | `fromUserId` while PENDING |
 | Admin view / force-assign stuck tickets | `ADMIN` via existing Assignment board **after** cancel/decline, or later admin override (v1: admin uses Assignment only for unassigned; if tickets still assigned to outgoing, admin needs `reassignTicket` — include admin reassign in handover service) |
 
-**Admin reassign (required for stuck work):** `reassignTicket(prisma, { ticketId, assigneeId, actor })` allowed for ADMIN only. Must cancel any PENDING handover items for that ticket first (or reject if a PENDING handover includes it). Source `ADMIN`. This is the escape hatch when nobody is rostered or a handover is stuck.
+**Release also cancels a batch:** `releaseTicket` (owner or Admin — Support Desk Play card, Admin Views bulk, Admin Unassigned on ticket detail, or Admin drop onto Assignment Queue) returns a ticket to the Queue and cancels every `PENDING` handover that contains it, so a batch never points at unowned work. Because sign-off is blocked by `PENDING` sent handovers, releasing the last handed-over ticket can unblock the sender's sign-off.
+
+**Admin reassign (required for stuck work):** `reassignTicket(prisma, { ticketId, assigneeId, actor })` allowed for ADMIN only. Must cancel any PENDING handover items for that ticket first (or reject if a PENDING handover includes it). Source `ADMIN`. This is the escape hatch when nobody is rostered or a handover is stuck; it has no Present check.
 
 ## Data model
 
@@ -137,25 +140,27 @@ model TicketHandoverItem {
 }
 ```
 
-Wire `User` relations `handoversSent` / `handoversReceived`, `Shift.handovers`, `Ticket.handoverItems`.
+Wire `User` relations `handoversFrom` / `handoversTo`, `Shift.handovers`, `Ticket.handoverItems`.
 
 A ticket may appear in at most **one PENDING** handover at a time.
 
 ## UI
 
+Chrome (flush shell, chips, panes, footer, badges) is [2026-08-31-handover-workspace-chrome-design.md](./2026-08-31-handover-workspace-chrome-design.md). Domain on `/workspace/handover` stays:
+
 ### `/workspace/handover` — both roles
 
-- **Outgoing tab (executive default):** list of open assigned work tickets (checkboxes, default all selected), incoming-shift recipient select, structured summary fields concatenated into `summary`:
+- **Outgoing:** list of open assigned work tickets (checkboxes, default all selected), employee recipient select (every active CS executive except the sender; published shift tag when rostered, none when unrostered), structured summary fields concatenated into `summary`:
   - Completed this shift
   - Still needs action
   - Urgent / at risk
   - Client commitments
 - Submit disabled if no tickets, no recipient, or summary empty.
-- List of my PENDING batches with “Waiting for acknowledgment” and Cancel.
+- List of sent batches with “Waiting for acknowledgment” and Cancel on `PENDING`.
 
-- **Incoming tab:** PENDING batches to me. Ticket preview (number, subject, status, client due). Accept / Decline. Decline requires reason.
+- **Incoming:** `PENDING` batches to me. Ticket preview (number, subject, status, client due). Accept / Decline. Decline requires reason. Default tab is Incoming when any pending batch is addressed to the actor.
 
-- **Admin:** read-only list of PENDING/ACCEPTED/DECLINED for today + link to Assignment. Can cancel a PENDING handover and then reassign.
+- **Admin:** today's PENDING/ACCEPTED/DECLINED batches as a full-width table (tickets hidden until a row is expanded) + toolbar **Open Assignment**. Can cancel a PENDING handover and then reassign.
 
 Loading / empty / error / pending-button on every action.
 

@@ -6,13 +6,23 @@ import type { AntivirusScanner, ObjectStore } from "../../storage/types";
 const MAX_PROFILE_PICTURE_BYTES = 2 * 1024 * 1024;
 const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-function assertImage(input: { mimeType: string; body: Buffer }): void {
+export function validateProfilePictureMeta(input: {
+  mimeType: string;
+  sizeBytes: number;
+}): void {
   if (!IMAGE_MIME_TYPES.has(input.mimeType)) {
     throw new Error("Choose a PNG, JPEG, or WebP image.");
   }
-  if (input.body.byteLength === 0 || input.body.byteLength > MAX_PROFILE_PICTURE_BYTES) {
+  if (input.sizeBytes <= 0 || input.sizeBytes > MAX_PROFILE_PICTURE_BYTES) {
     throw new Error("Profile pictures must be 2 MB or smaller.");
   }
+}
+
+function assertImage(input: { mimeType: string; body: Buffer }): void {
+  validateProfilePictureMeta({
+    mimeType: input.mimeType,
+    sizeBytes: input.body.byteLength,
+  });
 }
 
 export async function updateOwnProfilePicture(
