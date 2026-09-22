@@ -18,6 +18,8 @@ function formatFileSize(sizeBytes: number) {
 
 export function MessageAttachmentChip({
   attachment,
+  viewUrl = messageAttachmentUrl(attachment.id),
+  downloadUrl = messageAttachmentUrl(attachment.id, true),
 }: {
   attachment: {
     id: string;
@@ -25,10 +27,10 @@ export function MessageAttachmentChip({
     mimeType: string;
     sizeBytes: number;
   };
+  viewUrl?: string;
+  downloadUrl?: string;
 }) {
   const isImage = isImageAttachmentMimeType(attachment.mimeType, attachment.fileName);
-  const viewUrl = messageAttachmentUrl(attachment.id);
-  const downloadUrl = messageAttachmentUrl(attachment.id, true);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);

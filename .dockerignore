@@ -1,0 +1,23 @@
+# Keep local secrets and runtime data out of the production image and build context.
+.env
+.env.*
+.git
+.data
+.next
+.next-e2e*
+node_modules
+generated/prisma
+coverage
+playwright-report
+test-results
+.scratch
+.superpowers
+.agents
+.cursor
+.codex
+*.log
+*.tsbuildinfo
+
+# These are not needed by the application or worker at runtime.
+docs
+tests

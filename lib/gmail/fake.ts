@@ -6,6 +6,8 @@ export class FakeGmailAdapter implements GmailAdapter {
   requiresFullSync = false;
   latestHistoryId = "100";
   readonly deletedHistoryRecords: Array<{ messageId: string; threadId: string }> = [];
+  readonly failGetMessageIds = new Set<string>();
+  readonly omitFromHistoryIds = new Set<string>();
 
   seed(message: GmailMessage) {
     this.messages.set(message.id, message);
@@ -25,7 +27,11 @@ export class FakeGmailAdapter implements GmailAdapter {
     }
     const records = [
       ...[...this.messages.values()]
-        .filter((message) => message.id > startHistoryId)
+        .filter(
+          (message) =>
+            message.id > startHistoryId &&
+            !this.omitFromHistoryIds.has(message.id),
+        )
         .map((message) => ({
           messageId: message.id,
           threadId: message.threadId,
@@ -46,6 +52,9 @@ export class FakeGmailAdapter implements GmailAdapter {
   }
 
   async getMessage(messageId: string) {
+    if (this.failGetMessageIds.has(messageId)) {
+      throw new Error("simulated get failure");
+    }
     const message = this.messages.get(messageId);
     if (!message && this.deletedHistoryRecords.some((record) => record.messageId === messageId)) {
       throw Object.assign(new Error("Requested entity was not found."), {

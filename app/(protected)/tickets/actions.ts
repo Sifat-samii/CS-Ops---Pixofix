@@ -8,7 +8,7 @@ import { actionErrorMessage } from "../../../lib/actions/errors";
 import { getAntivirusScanner } from "../../../lib/antivirus/factory";
 import type { AppRole } from "../../../lib/auth/authorization";
 import { requireRole, requireUser } from "../../../lib/auth/guards";
-import { ingestAttachment, signedDownloadUrl } from "../../../lib/attachments/pipeline";
+import { ingestAttachment } from "../../../lib/attachments/pipeline";
 import { normalizeAttachmentMimeType } from "../../../lib/messages/domain";
 import { getPrismaClient } from "../../../lib/prisma";
 import { getObjectStore } from "../../../lib/storage/factory";
@@ -50,7 +50,6 @@ import { reassignTicket } from "../../../lib/tickets/server/assignment-service";
 
 export type TicketActionState = {
   error?: string;
-  downloadUrl?: string;
 };
 
 function fail(error: unknown): TicketActionState {
@@ -715,26 +714,5 @@ export async function applyAiTriageAction(
     return {};
   } catch (error) {
     return fail(error);
-  }
-}
-
-export async function requestAttachmentDownloadAction(
-  _previous: TicketActionState,
-  formData: FormData,
-): Promise<TicketActionState> {
-  try {
-    const actor = await requireUser();
-    const downloadUrl = await signedDownloadUrl(
-      getPrismaClient(),
-      getObjectStore(),
-      {
-        attachmentId: String(formData.get("attachmentId") ?? ""),
-        requesterId: actor.id,
-        role: actor.role,
-      },
-    );
-    return { downloadUrl };
-  } catch {
-    return { error: "Attachment is not available for download" };
   }
 }

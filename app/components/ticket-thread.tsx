@@ -10,6 +10,7 @@ import {
   splitVisibleEmail,
 } from "../../lib/tickets/domain/email-body";
 import { MessagesFormattedBody } from "./messages-formatted-body";
+import { TicketAttachmentChip } from "./ticket-attachment-chip";
 import { TicketReplySignature } from "./ticket-reply-signature";
 
 const INBOX_BODY =
@@ -18,6 +19,14 @@ const INBOUND_LETTER =
   "text-sm leading-5 text-[#222222] [font-family:Arial,Helvetica,sans-serif]";
 const GMAIL_LINK = "text-[#1155cc] underline";
 const GMAIL_SIGNATURE = "text-[#5e5e5e]";
+
+type ThreadAttachment = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  scanStatus: string;
+};
 
 type ThreadMessage = {
   id: string;
@@ -29,7 +38,21 @@ type ThreadMessage = {
   textBody: string;
   sentAt: string;
   createdBy: { name: string; designation: string } | null;
+  attachments: ThreadAttachment[];
 };
+
+function MessageAttachmentList({ attachments }: { attachments: ThreadAttachment[] }) {
+  if (attachments.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col items-start">
+      {attachments.map((attachment) => (
+        <TicketAttachmentChip attachment={attachment} key={attachment.id} />
+      ))}
+    </div>
+  );
+}
 
 function formatSentAt(value: string): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -144,6 +167,7 @@ function MessageBubble({
             className={INBOX_BODY}
           />
         </div>
+        <MessageAttachmentList attachments={message.attachments} />
       </article>
     );
   }
@@ -199,6 +223,7 @@ function MessageBubble({
             />
           )}
         </div>
+        <MessageAttachmentList attachments={message.attachments} />
         {isLong ? (
           <button
             aria-expanded={expanded}

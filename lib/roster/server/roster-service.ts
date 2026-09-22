@@ -24,6 +24,7 @@ import {
   type StandingPatternSlot,
 } from "../domain/standing-plan";
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import { isUniqueConstraintViolation } from "../../prisma-errors";
 import { BASE_SHIFTS, isBaseShiftId } from "../domain/base-shifts";
 import { isShiftEligibleRole } from "../domain/eligibility";
 import { ROSTER_ERRORS } from "../domain/errors";
@@ -121,30 +122,6 @@ export type RosterBoard = {
   weeklyHolidayWorkingDates: string[];
   nextWeekRelation: NextWeekRelation | null;
 };
-
-function isUniqueViolation(error: unknown, field: string): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-  if (
-    "code" in error &&
-    error.code === "P2002" &&
-    "meta" in error &&
-    typeof error.meta === "object" &&
-    error.meta !== null &&
-    "target" in error.meta
-  ) {
-    const target = error.meta.target;
-    if (Array.isArray(target) && target.includes(field)) {
-      return true;
-    }
-  }
-  const message = error instanceof Error ? error.message : "";
-  return (
-    message.includes("Unique constraint failed") &&
-    message.includes(`\`${field}\``)
-  );
-}
 
 function toShift(shift: {
   id: string;
@@ -443,7 +420,7 @@ export async function ensureStandingRoster(
       },
     });
   } catch (error) {
-    if (!isUniqueViolation(error, "weekStart")) {
+    if (!isUniqueConstraintViolation(error, "weekStart")) {
       throw error;
     }
   }
@@ -523,7 +500,7 @@ export async function createShift(
     });
     return ordered.find((row) => row.id === shift.id) ?? toShift(shift);
   } catch (error) {
-    if (isUniqueViolation(error, "name")) {
+    if (isUniqueConstraintViolation(error, "name")) {
       throw new Error(ROSTER_ERRORS.DUPLICATE_SHIFT);
     }
     throw error;

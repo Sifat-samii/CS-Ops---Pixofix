@@ -14,5 +14,5 @@ Do not back up Ollama model caches as system-of-record data.
 2. Restore MinIO buckets to a disposable instance.
 3. Point a stopped worker at the disposable database.
 4. Confirm ticket numbers, assignments, and attachment scan statuses match the backup inventory.
-5. Confirm a signed download works for one `CLEAN` attachment and is denied for `INFECTED`.
+5. Confirm a signed-in agent can download one `CLEAN` ticket file through `GET /api/tickets/attachments/[id]` and is denied for `INFECTED`.
 6. Do not restore onto production until that check passes.

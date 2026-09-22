@@ -227,15 +227,22 @@ export function AppShell({
           ) : (
             <div className="min-w-0 flex-1 px-1 py-0.5">
               {pageTitle.kicker ? (
-                <p className="ui-kicker truncate leading-none">{pageTitle.kicker}</p>
+                <p className="ui-kicker truncate leading-none max-sm:hidden">{pageTitle.kicker}</p>
               ) : null}
               <h1
                 className={`truncate text-[15px] font-semibold tracking-[-0.02em] text-text-primary ${
-                  pageTitle.kicker ? "mt-0.5" : ""
+                  pageTitle.kicker ? "sm:mt-0.5" : ""
                 }`}
                 id={resolvedTitle.titleId}
               >
-                {pageTitle.title}
+                {isTicketViewsPath(pathname) ? (
+                  <>
+                    <span className="sm:hidden">Ticket Views</span>
+                    <span className="max-sm:hidden">{pageTitle.title}</span>
+                  </>
+                ) : (
+                  pageTitle.title
+                )}
               </h1>
             </div>
           )}

@@ -135,7 +135,14 @@ test("ticket conversation pane is tall and scrolls the message list inside it", 
   expect(forms).toContain("ticket-composer-body");
   expect(forms).toContain("ComposerAttachRow");
   expect(forms).toMatch(/\bTo\b[\s\S]*\bFrom\b[\s\S]*\bCc\b/);
+  expect(forms).not.toContain('name="to"');
   expect(forms).toContain("leading-5");
+  expect(thread).toContain("TicketAttachmentChip");
+  const chip = readFileSync(
+    resolve(process.cwd(), "app/components/ticket-attachment-chip.tsx"),
+    "utf8",
+  );
+  expect(chip).toContain("ticketAttachmentUrl");
   expect(signature).toContain("w-24");
   expect(signature).not.toContain("border-t border-border/80");
   expect(thread).not.toContain("max-xl:max-h-[min(70vh,40rem)]");

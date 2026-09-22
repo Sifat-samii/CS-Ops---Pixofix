@@ -6,6 +6,11 @@ import {
   type ObjectStore,
 } from "../storage/types";
 import { validateAttachmentMeta } from "../storage/attachment-policy";
+import { TICKET_ATTACHMENT_ERRORS, ticketAttachmentUrl } from "../tickets/domain/attachments";
+import {
+  getTicketForUser,
+  isUnavailableTicketError,
+} from "../tickets/server/ticket-service";
 
 export { validateAttachmentMeta } from "../storage/attachment-policy";
 
@@ -57,38 +62,65 @@ export async function ingestAttachment(
   });
 }
 
+export async function loadTicketAttachment(
+  prisma: PrismaClient,
+  store: ObjectStore,
+  input: {
+    attachmentId: string;
+    actor: { id: string; role: "ADMIN" | "CS_EXECUTIVE" };
+  },
+) {
+  const attachment = await prisma.attachment.findUnique({
+    where: { id: input.attachmentId },
+    select: {
+      id: true,
+      ticketId: true,
+      fileName: true,
+      mimeType: true,
+      objectKey: true,
+      scanStatus: true,
+    },
+  });
+  if (!attachment) {
+    throw new Error(TICKET_ATTACHMENT_ERRORS.DOWNLOAD);
+  }
+  try {
+    await getTicketForUser(prisma, attachment.ticketId, input.actor);
+  } catch (error) {
+    if (isUnavailableTicketError(error)) {
+      throw new Error(TICKET_ATTACHMENT_ERRORS.DOWNLOAD);
+    }
+    throw error;
+  }
+  if (attachment.scanStatus !== "CLEAN") {
+    throw new Error(TICKET_ATTACHMENT_ERRORS.DOWNLOAD);
+  }
+  const body = await store.get({
+    bucket: "private",
+    key: attachment.objectKey,
+  });
+  if (!body) {
+    throw new Error(TICKET_ATTACHMENT_ERRORS.DOWNLOAD);
+  }
+  return {
+    attachment: {
+      id: attachment.id,
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      objectKey: attachment.objectKey,
+    },
+    body,
+  };
+}
+
 export async function signedDownloadUrl(
   prisma: PrismaClient,
   store: ObjectStore,
   input: { attachmentId: string; requesterId: string; role: "ADMIN" | "CS_EXECUTIVE" },
 ) {
-  const attachment = await prisma.attachment.findUniqueOrThrow({
-    where: { id: input.attachmentId },
-    include: {
-      ticket: {
-        include: {
-          assignment: true,
-          followers: { select: { userId: true } },
-        },
-      },
-    },
+  await loadTicketAttachment(prisma, store, {
+    attachmentId: input.attachmentId,
+    actor: { id: input.requesterId, role: input.role },
   });
-  if (attachment.scanStatus !== "CLEAN") {
-    throw new Error("Attachment is not available for download");
-  }
-  if (input.role === "CS_EXECUTIVE") {
-    const isAssignee =
-      attachment.ticket.assignment?.assigneeId === input.requesterId;
-    const isFollower = attachment.ticket.followers.some(
-      (follower) => follower.userId === input.requesterId,
-    );
-    if (!isAssignee && !isFollower) {
-      throw new Error("Attachment is not available for download");
-    }
-  }
-  return store.signedUrl({
-    bucket: "private",
-    key: attachment.objectKey,
-    expiresInSeconds: 60,
-  });
+  return ticketAttachmentUrl(input.attachmentId);
 }

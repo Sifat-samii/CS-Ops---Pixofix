@@ -18,10 +18,11 @@ compose templates set that flag. If `AUTH_URL` is set, Auth.js rewrites
 every request to that origin, so it must match the browser origin
 exactly, including scheme, host, and port. Local `pnpm dev` binds
 `0.0.0.0:3002` and leaves `AUTH_URL` unset so the same process works on
-`http://localhost:3002` and `http://<lan-ip>:3002`. `proxy.ts` builds
-redirects from `Host` / `X-Forwarded-Host`, not the rewritten Auth.js
-URL. Production compose still requires `AUTH_URL` for the public HTTPS
-origin. Playwright e2e still binds `127.0.0.1:3000` and sets `AUTH_URL`
+`http://localhost:3002` and `http://<lan-ip>:3002`. For local development,
+`proxy.ts` builds redirects from `Host` / `X-Forwarded-Host`; when `AUTH_URL`
+is set, it uses that canonical origin and ignores forwarded host headers.
+Production compose requires `AUTH_URL` for the public HTTPS origin.
+Playwright e2e still binds `127.0.0.1:3000` and sets `AUTH_URL`
 to that loopback origin. A mismatched origin or missing trust flag
 surfaces as `UntrustedHost`.
 

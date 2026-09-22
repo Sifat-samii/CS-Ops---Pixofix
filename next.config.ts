@@ -12,11 +12,15 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
   },
+  ...(process.env.NODE_ENV === "production"
+    ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }]
+    : []),
 ];
 
 const nextConfig: NextConfig = {
   allowedDevOrigins,
   distDir: process.env.PLAYWRIGHT === "1" ? playwrightDistDir : ".next",
+  outputFileTracingExcludes: { "/*": ["./.data/**/*"] },
   experimental: {
     serverActions: {
       bodySizeLimit: "101mb",
@@ -29,6 +33,10 @@ const nextConfig: NextConfig = {
     {
       source: "/:path*",
       headers: securityHeaders,
+    },
+    {
+      source: "/api/:path*",
+      headers: [{ key: "Cache-Control", value: "private, no-store" }],
     },
   ],
   redirects: async () => [

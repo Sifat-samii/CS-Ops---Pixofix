@@ -1,6 +1,6 @@
 # Production launch checklist
 
-Last updated: 2026-09-02
+Last updated: 2026-09-22
 
 Use this checklist for the initial TUUO CS Ops launch and every production cutover that changes the database, Gmail integration, or worker pipeline. Record the revision, operator, date, and evidence outside the repository.
 
@@ -8,10 +8,12 @@ Use this checklist for the initial TUUO CS Ops launch and every production cutov
 
 - [ ] Pin the exact Git revision and confirm the working tree is clean.
 - [ ] Run `pnpm release:check` on the office server; lint, typecheck, Prisma validation, unit, integration, E2E, and build all pass.
+- [ ] Run `pnpm audit --prod --audit-level moderate` against the locked dependencies and review any new advisories.
 - [ ] Replace every `.env` placeholder with production values. Do not paste secrets into tickets, chat, screenshots, logs, or this checklist.
 - [ ] Set stable, distinct `AUTH_SECRET`, `AUTH_RATE_LIMIT_SECRET`, and `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`; set the canonical HTTPS `AUTH_URL`.
 - [ ] Confirm app, worker, and migration database principals are separate and least-privileged.
-- [ ] Set `DATABASE_POOL_MAX` for both app and worker (default 10 per process). After this revision, `pnpm db:migrate` applies `20260902040000_database_integrity_and_indexes` and `20260902120000_shift_boundary_attendance` (`OvertimeEntry.startedAt` / `endedAt`, `TicketRelease.cause`). Integrity fails if the database already has duplicate POC/CC contact emails, two open availability intervals for one user, overlapping PENDING/APPROVED leave, or overtime `extraMinutes` below 0. After shift-boundary, the overtime CHECK is `>= 0` so a running self-start may store 0 until the run ends. Repeated INTERNAL staff addresses are allowed and are not blockers. The SQL is idempotent, so a partial apply can be retried after Prisma marks the migration rolled back. Fix only true blocking rows before retrying.
+- [ ] Apply `20260922120000_serialize_leave_overlap` with the migration principal; it serializes overlapping leave checks for each employee under concurrent requests.
+- [ ] Set `DATABASE_POOL_MAX` for both app and worker (default 10 per process). After this revision, `pnpm db:migrate` applies `20260902040000_database_integrity_and_indexes`, `20260902120000_shift_boundary_attendance` (`OvertimeEntry.startedAt` / `endedAt`, `TicketRelease.cause`), and `20260908120000_always_on_gmail_ingest` (`GmailIngestRetry`). Integrity fails if the database already has duplicate POC/CC contact emails, two open availability intervals for one user, overlapping PENDING/APPROVED leave, or overtime `extraMinutes` below 0. After shift-boundary, the overtime CHECK is `>= 0` so a running self-start may store 0 until the run ends. Repeated INTERNAL staff addresses are allowed and are not blockers. The SQL is idempotent, so a partial apply can be retried after Prisma marks the migration rolled back. Fix only true blocking rows before retrying.
 
 ## Human-only Client email
 
@@ -22,6 +24,7 @@ Use this checklist for the initial TUUO CS Ops launch and every production cutov
 
 ## Infrastructure and data
 
+- [ ] Complete [edge security and capacity](edge-security-and-capacity.md): canonical HTTPS hostname, tunnel route, WAF managed rules, credential-callback rate limit, and dynamic-response cache bypass. Record Cloudflare rule IDs and test results outside the repository.
 - [ ] PostgreSQL, Redis, MinIO, ClamAV, and Ollama are running inside the production compose network; none of their service ports are publicly exposed.
 - [ ] `REDIS_URL` is set and `/api/health` reports `checks.queues.bullmqEnabled: true`.
 - [ ] MinIO credentials and bucket are set; a clean attachment can be uploaded and downloaded through an authenticated ticket or Messages flow.
@@ -32,10 +35,10 @@ Use this checklist for the initial TUUO CS Ops launch and every production cutov
 ## Gmail and worker
 
 - [ ] Configure the Client mailbox and Portal mailbox OAuth credentials separately, including both refresh tokens, the Pub/Sub topic/audience, and the exact `GMAIL_PUSH_SERVICE_ACCOUNT_EMAIL` selected on the push subscription.
-- [ ] Verify both mailboxes appear in `/api/health` `checks.gmail` with credentials configured, current watch expiry, and advancing `lastSuccessfulSyncAt`. `checks.emailEvents` should not pile up `QUEUED`/`FAILED` rows.
+- [ ] Verify both mailboxes appear in `/api/health` `checks.gmail` with credentials configured, current watch expiry, and advancing `lastSuccessfulSyncAt`. `lastError` and `consecutiveFailureCount` stay clear on a healthy poll. `checks.emailEvents` should not pile up `QUEUED`/`FAILED` rows. The worker poll is the path that must keep ingesting; watch/Pub/Sub is the faster path.
 - [ ] Send one inbound test message to each mailbox and verify each creates or updates the correct ticket without producing outbound Gmail.
-- [ ] Confirm failed Gmail events are visible and replayable at `/admin/email-events` (hidden from the Admin sidebar; open the path directly).
-- [ ] Confirm `checks.workerLastTickAt` advances and worker logs contain no secrets or mail bodies.
+- [ ] Confirm Pub/Sub `EmailEvent` rows are visible and replayable at `/admin/email-events` (hidden from the Admin sidebar; open the path directly). Per-message ingest failures write `GmailIngestRetry` (not that page) and notify Admins after eight retries.
+- [ ] Confirm `checks.workerLastTickAt` advances at the start of each tick and worker logs contain no secrets or mail bodies. Re-auth, if needed, is `pnpm gmail:auth` on the office server only.
 
 ## Product acceptance
 

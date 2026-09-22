@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -39,6 +40,7 @@ export function PresenceProvider({
   const [polled, setPolled] = useState<Record<string, PresenceIndicator> | null>(
     null,
   );
+  const refreshInFlight = useRef(false);
   if (initialKey !== seenKey) {
     setSeenKey(initialKey);
     setPolled(null);
@@ -46,9 +48,10 @@ export function PresenceProvider({
   const statuses = polled ?? initialStatuses;
 
   const refresh = useCallback(async () => {
-    if (document.hidden) {
+    if (document.hidden || refreshInFlight.current) {
       return;
     }
+    refreshInFlight.current = true;
     try {
       const response = await fetch("/api/presence", {
         cache: "no-store",
@@ -63,6 +66,8 @@ export function PresenceProvider({
       }
     } catch {
       // Keep the last known map if the poll fails.
+    } finally {
+      refreshInFlight.current = false;
     }
   }, []);
 

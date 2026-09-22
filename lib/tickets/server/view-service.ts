@@ -157,7 +157,7 @@ export async function listTicketsForView(
 }> {
   const resolved = await resolveTicketView(prisma, input);
   const where = buildTicketListWhere(input.actor, resolved.effectiveFilter);
-  const [total, pageRows] = await prisma.$transaction([
+  const [total, pageRows] = await Promise.all([
     prisma.ticket.count({ where }),
     prisma.ticket.findMany({
       where,

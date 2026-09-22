@@ -27,6 +27,7 @@ function redirectTo(
   request: { headers: Headers; nextUrl: URL },
 ) {
   const origin = requestPublicOrigin({
+    configuredOrigin: process.env.AUTH_URL,
     host: request.headers.get("host"),
     forwardedHost: request.headers.get("x-forwarded-host"),
     forwardedProto: request.headers.get("x-forwarded-proto"),

@@ -1,5 +1,6 @@
 import type { ClientContactKind, Prisma, PrismaClient } from "../../../generated/prisma/client";
 import type { ClientTimeZoneSource } from "../domain/time-zones";
+import { isPrismaUniqueViolation, isUniqueConstraintViolation } from "../../prisma-errors";
 import {
   CLIENT_ERRORS,
   clientIsComplete,
@@ -62,25 +63,6 @@ export type UpdateClientInput = CreateClientInput & { id: string };
 const contactInclude = {
   contacts: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
 } satisfies Prisma.ClientInclude;
-
-function isPrismaUniqueViolation(
-  error: unknown,
-): error is { code: "P2002"; meta?: { target?: unknown } } {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "P2002"
-  );
-}
-
-function isUniqueViolation(error: unknown, field: string): boolean {
-  if (!isPrismaUniqueViolation(error)) {
-    return false;
-  }
-  const target = error.meta?.target;
-  return Array.isArray(target) && target.includes(field);
-}
 
 function contactEmails(
   contacts: Array<{ email: string | null }>,
@@ -334,7 +316,7 @@ export async function createClient(
     ) {
       throw error;
     }
-    if (isUniqueViolation(error, "internalName")) {
+    if (isUniqueConstraintViolation(error, "internalName")) {
       throw new Error(CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME);
     }
     if (isPrismaUniqueViolation(error)) {
@@ -392,7 +374,7 @@ export async function updateClient(
     ) {
       throw error;
     }
-    if (isUniqueViolation(error, "internalName")) {
+    if (isUniqueConstraintViolation(error, "internalName")) {
       throw new Error(CLIENT_ERRORS.DUPLICATE_INTERNAL_NAME);
     }
     if (isPrismaUniqueViolation(error)) {

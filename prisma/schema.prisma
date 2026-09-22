@@ -518,9 +518,27 @@ model EmailMailbox {
   updatedAt    DateTime          @updatedAt
   tickets        Ticket[]
   events         EmailEvent[]
+  ingestRetries  GmailIngestRetry[]
   cursor         EmailSyncCursor?
   attachments    Attachment[]
   replyTemplates ReplyTemplate[]
+}
+
+model GmailIngestRetry {
+  id             String       @id @default(cuid())
+  mailboxId      String
+  gmailMessageId String
+  gmailThreadId  String
+  status         String
+  attemptCount   Int          @default(0)
+  lastError      String?
+  nextAttemptAt  DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  mailbox        EmailMailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+
+  @@unique([mailboxId, gmailMessageId])
+  @@index([status, nextAttemptAt])
 }
 
 model EmailSyncCursor {

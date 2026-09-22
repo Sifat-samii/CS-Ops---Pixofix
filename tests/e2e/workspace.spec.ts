@@ -31,6 +31,9 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   await invoice.getByRole("link", { name: "Open ticket" }).click();
   await expect(page.getByText("Please send the latest invoice.")).toBeVisible();
   const thread = page.getByLabel("Ticket messages");
+  await expect(
+    thread.getByRole("img", { name: "invoice.png" }).or(thread.getByText(/invoice\.png/)),
+  ).toBeVisible();
   await expect(thread.getByText("*Book a meeting")).toHaveCount(0);
   await expect(thread.getByText("<https://calendly.com")).toHaveCount(0);
   const meetingLink = thread.getByRole("link", { name: "Here", exact: true });
@@ -72,9 +75,14 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   ).toBeVisible();
   await page.getByRole("button", { name: "Attachments", exact: true }).click();
   await expect(context.getByRole("heading", { name: "Attachments" })).toBeVisible();
-  await expect(context.getByText("payload.pdf · INFECTED")).toBeVisible();
-  await expect(context.getByText("Download denied until the file is clean.")).toBeVisible();
-  await expect(context.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await expect(context.getByText("payload.pdf")).toBeVisible();
+  await expect(context.getByText("Download blocked until the file is clean.")).toBeVisible();
+  await expect(context.getByRole("link", { name: /payload\.pdf/ })).toHaveCount(0);
+  await expect(context.locator('a[href*="/api/tickets/attachments/"]')).toBeVisible();
+  await expect(
+    page.locator("#ticket-reply-form").getByText("ben@example.com"),
+  ).toBeVisible();
+  await expect(page.locator('input[name="to"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Activity", exact: true }).click();
   await expect(context.getByRole("heading", { name: "Activity" })).toBeVisible();
   await page.getByRole("button", { name: "Client details", exact: true }).click();

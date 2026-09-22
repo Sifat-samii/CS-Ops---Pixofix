@@ -28,3 +28,7 @@ generated/prisma/
 
 # Local object-store files for dev attachment previews
 .data/
+
+# Local agent working files and review snapshots
+.scratch/
+.superpowers/

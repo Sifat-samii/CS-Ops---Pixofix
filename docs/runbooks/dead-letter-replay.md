@@ -1,6 +1,10 @@
 # Dead-letter replay
 
-Failed Gmail events stay in `EmailEvent` with status `FAILED` or `NEEDS_FULL_SYNC`.
+Last updated: 2026-09-08
+
+Pub/Sub webhook rows stay in `EmailEvent`. The worker poll retries due `QUEUED` events with capped backoff. Leftover `FAILED` or `NEEDS_FULL_SYNC` rows (from earlier ingest) can still be replayed here. Current `syncMailbox` is fail-open and no longer writes `NEEDS_FULL_SYNC` for a single bad Gmail record.
+
+Per-message ingest failures are `GmailIngestRetry`, not `EmailEvent`. Those retry eight times, then `DEAD` + Admin notify. Do not replay them with the command below.
 
 ## Replay
 
@@ -16,4 +20,5 @@ The command reprints only a count. It does not print email bodies, tokens, or cu
 
 1. Check `/api/health` and worker logs for `worker_tick_failed`.
 2. Confirm Pub/Sub OIDC audience and mailbox address.
-3. Leave the event in `FAILED` until the dependency is fixed. Do not delete uniqueness keys.
+3. Leave the event until the dependency is fixed. Do not delete uniqueness keys.
+4. If Google returned `invalid_grant`, re-auth with `pnpm gmail:auth` on the office server only (`mailbox-reconnect.md`).

@@ -1,8 +1,8 @@
 # Gmail Pub/Sub and watch renewal
 
-Last updated: 2026-08-28
+Last updated: 2026-09-08
 
-Live ingest uses Gmail `users.watch` → Pub/Sub push → `POST /api/webhooks/gmail` → worker `history.list`. Replies send through the same mailbox OAuth client.
+Live ingest uses Gmail `users.watch` → Pub/Sub push → `POST /api/webhooks/gmail` as a **faster path**. The worker poll (`history.list` / catch-up `messages.list`) is the path that must keep mail moving. Replies send through the same mailbox OAuth client.
 
 ## Google Cloud
 
@@ -18,14 +18,16 @@ Cloudflare Tunnel is the public host on the office server. Do not expose Postgre
 
 ## Connect each mailbox
 
-Copy OAuth client id/secret into `.env`, then run once per mailbox on a machine where a browser can open:
+Never sign into `support@pixofix.com` or `orderdatadesh@gmail.com` / `cs.datadesh@gmail.com` on floor Admin or executive PCs. Refresh tokens live only in the office-server `.env`. Only an Admin on that server may run `pnpm gmail:auth`. A “verify it’s you” prompt on a floor browser cannot repair ingest.
+
+Copy OAuth client id/secret into `.env`, then run once per mailbox **on the office server** where a browser can open:
 
 ```bash
 pnpm gmail:auth client --show-refresh-token
 pnpm gmail:auth portal --show-refresh-token
 ```
 
-Run the one-time commands only in a private terminal: the explicit flag permits the refresh token to be displayed. Paste each token into `.env` (`GMAIL_CLIENT_MAIL_REFRESH_TOKEN` / `GMAIL_PORTAL_MAIL_REFRESH_TOKEN`), then clear any captured terminal logs. Restart **app** and **worker**. The command upserts `EmailMailbox`, starts `users.watch`, and stores the current `historyId`. It does **not** import old threads.
+Run the one-time commands only in a private terminal: the explicit flag permits the refresh token to be displayed. Paste each token into `.env` (`GMAIL_CLIENT_MAIL_REFRESH_TOKEN` / `GMAIL_PORTAL_MAIL_REFRESH_TOKEN`), then clear any captured terminal logs. Restart **app** and **worker**. The command upserts `EmailMailbox`, starts `users.watch`, and stores the current `historyId`. After a healthy token, the worker catch-up lists messages since `lastSuccessfulSyncAt` (24-hour overlap) so mail from a stall is not skipped.
 
 If a refresh token is already in `.env`, omit `--show-refresh-token`; the command skips consent and only renews watch without printing the token.
 
@@ -35,9 +37,9 @@ The worker renews `users.watch` when `EmailSyncCursor.watchExpiry` is missing or
 
 `/api/health` exposes each mailbox’s credential presence, `watchExpiry`, remaining `watchAgeHours`, last attempt/success timestamps, safe error category, and consecutive failure count under `checks.gmail`. It also reports durable event counts under `checks.emailEvents`.
 
-The worker also runs `history.list` at most once per 60 seconds per mailbox (`GMAIL_FALLBACK_SYNC_MS`) so dropped Pub/Sub deliveries still ingest. Confirmed deleted-message 404s cannot block later mail. Other per-message failures leave the cursor in place for retry while valid later records are still persisted.
+The worker also runs `history.list` at most once per 60 seconds per mailbox (`GMAIL_FALLBACK_SYNC_MS`) so dropped Pub/Sub deliveries still ingest. Confirmed deleted-message 404s cannot block later mail. Other per-message failures write `GmailIngestRetry` and do not freeze later mail. The mailbox cursor advances only when every listed id is ingested, confirmed missing, or queued for retry. Active Admins are notified when `lastError` is set and `lastSuccessfulSyncAt` is older than five minutes, or on `InvalidGrant`.
 
-When Gmail expires a history cursor, the worker starts a new watch and reconciles messages since the last successful sync with a 24-hour overlap before advancing the cursor. Ticket and message uniqueness make the overlap idempotent.
+When Gmail expires a history cursor, the worker starts a new watch and reconciles messages since the last successful sync with a 24-hour overlap before advancing the cursor. The same catch-up runs after mailbox-level failures and when `history.list` advances `historyId` with no `messagesAdded` (Gmail can move the cursor without listing a message). Ticket and message uniqueness make the overlap idempotent.
 
 `getGmailAdapter` returns `RealGmailAdapter` when that mailbox’s refresh token is set, otherwise `FakeGmailAdapter` (tests and local without tokens). Production throws if credentials are missing, so live ingest never runs through the fake adapter.
 

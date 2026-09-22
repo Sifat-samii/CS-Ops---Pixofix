@@ -4,9 +4,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "../../generated/prisma/client";
 import { connectMailbox } from "../../lib/gmail/connect";
 import { FakeGmailAdapter } from "../../lib/gmail/fake";
+import { processGmailIngestRetries } from "../../lib/gmail/ingest-retry";
 import { maintainGmailMailboxes } from "../../lib/gmail/maintain";
 import { recoverStaleEmailEvents } from "../../lib/jobs/processors";
-import { syncMailbox } from "../../lib/gmail/sync";
+import { GMAIL_SYNC_RECORD_CHUNK, syncMailbox } from "../../lib/gmail/sync";
 
 describe("Gmail mailbox sync", () => {
   let bridge: PGliteBridge;
@@ -51,7 +52,7 @@ describe("Gmail mailbox sync", () => {
       fullSyncRequired: false,
     });
     await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
-      processed: 1,
+      processed: 0,
       fullSyncRequired: false,
     });
     await expect(prisma.ticket.count()).resolves.toBe(1);
@@ -173,6 +174,88 @@ describe("Gmail mailbox sync", () => {
     });
   });
 
+  it("stores inbound Gmail attachments on the created message", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    const pdf = Buffer.from("%PDF-proof");
+    gmail.seed({
+      id: "m-att",
+      threadId: "th-att",
+      subject: "Proofs",
+      from: { email: "ada@example.com", name: "Ada" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "See attached.",
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+      attachments: [
+        {
+          filename: "proof.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: pdf.byteLength,
+          data: pdf,
+        },
+      ],
+    });
+
+    await syncMailbox(prisma, gmail, mailbox.id);
+    const stored = await prisma.attachment.findFirst({
+      where: { fileName: "proof.pdf" },
+    });
+    expect(stored?.messageId).toBeTruthy();
+    const message = await prisma.ticketMessage.findFirst({
+      where: { gmailMessageId: "m-att" },
+    });
+    expect(stored?.messageId).toBe(message?.id);
+  });
+
+  it("stores mailbox-authored Gmail attachments on the outbound message", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({
+      id: "m-1",
+      threadId: "th-out-att",
+      subject: "VPN access",
+      from: { email: "ada@example.com", name: "Ada" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "I cannot connect.",
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+      attachments: [],
+    });
+    const pdf = Buffer.from("%PDF-reply");
+    gmail.seed({
+      id: "m-2",
+      threadId: "th-out-att",
+      subject: "Re: VPN access",
+      from: { email: "support@pixofix.test" },
+      to: ["ada@example.com"],
+      cc: [],
+      textBody: "We are looking into this.",
+      sentAt: new Date(),
+      attachments: [
+        {
+          filename: "reply.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: pdf.byteLength,
+          data: pdf,
+        },
+      ],
+    });
+
+    await syncMailbox(prisma, gmail, mailbox.id);
+    const stored = await prisma.attachment.findFirst({
+      where: { fileName: "reply.pdf" },
+    });
+    const message = await prisma.ticketMessage.findFirst({
+      where: { gmailMessageId: "m-2" },
+    });
+    expect(stored?.messageId).toBe(message?.id);
+  });
+
   it("records mailbox-authored Gmail as outbound on an existing thread", async () => {
     const mailbox = await prisma.emailMailbox.create({
       data: { address: "support@pixofix.test", googleUserId: "g-1" },
@@ -283,5 +366,192 @@ describe("Gmail mailbox sync", () => {
     expect(cursor.watchExpiry?.getTime()).toBeGreaterThan(
       Date.parse("2026-08-22T00:00:00.000Z"),
     );
+  });
+
+  it("ingests later mail when an earlier getMessage throws", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.failGetMessageIds.add("m-bad");
+    gmail.seed({
+      id: "m-bad",
+      threadId: "th-bad",
+      subject: "Broken payload",
+      from: { email: "ada@example.com", name: "Ada" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "This get fails.",
+      sentAt: new Date("2026-08-16T00:00:00.000Z"),
+      attachments: [],
+    });
+    gmail.seed({
+      id: "m-ok",
+      threadId: "th-ok",
+      subject: "Still ingest me",
+      from: { email: "grace@example.com", name: "Grace" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "Later mail must not wait.",
+      sentAt: new Date("2026-08-16T01:00:00.000Z"),
+      attachments: [],
+    });
+
+    await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
+      processed: 1,
+      remaining: 0,
+    });
+    await expect(prisma.ticket.count()).resolves.toBe(1);
+    const retry = await prisma.gmailIngestRetry.findUniqueOrThrow({
+      where: {
+        mailboxId_gmailMessageId: {
+          mailboxId: mailbox.id,
+          gmailMessageId: "m-bad",
+        },
+      },
+    });
+    expect(retry.status).toBe("QUEUED");
+    const cursor = await prisma.emailSyncCursor.findUniqueOrThrow({
+      where: { mailboxId: mailbox.id },
+    });
+    expect(cursor.historyId).toBe("100");
+    expect(cursor.lastError).toBeNull();
+
+    gmail.failGetMessageIds.delete("m-bad");
+    await processGmailIngestRetries(prisma, { getAdapter: () => gmail });
+    await expect(prisma.ticket.count()).resolves.toBe(2);
+    await expect(
+      prisma.gmailIngestRetry.findUnique({
+        where: {
+          mailboxId_gmailMessageId: {
+            mailboxId: mailbox.id,
+            gmailMessageId: "m-bad",
+          },
+        },
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it("does not advance historyId until a large listing is fully handled", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    const total = GMAIL_SYNC_RECORD_CHUNK + 1;
+    for (let index = 1; index <= total; index += 1) {
+      const id = `m-${String(index).padStart(3, "0")}`;
+      gmail.seed({
+        id,
+        threadId: `th-${id}`,
+        subject: `Request ${index}`,
+        from: { email: `ada${index}@example.com` },
+        to: ["support@pixofix.test"],
+        cc: [],
+        textBody: "Please help.",
+        sentAt: new Date("2026-08-16T00:00:00.000Z"),
+        attachments: [],
+      });
+    }
+
+    await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
+      processed: GMAIL_SYNC_RECORD_CHUNK,
+      remaining: 1,
+    });
+    const mid = await prisma.emailSyncCursor.findUniqueOrThrow({
+      where: { mailboxId: mailbox.id },
+    });
+    expect(mid.historyId).toBe("0");
+    expect(mid.lastSuccessfulSyncAt).toBeNull();
+
+    await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
+      processed: 1,
+      remaining: 0,
+    });
+    const done = await prisma.emailSyncCursor.findUniqueOrThrow({
+      where: { mailboxId: mailbox.id },
+    });
+    expect(done.historyId).toBe("100");
+    expect(done.lastSuccessfulSyncAt).toBeInstanceOf(Date);
+    await expect(prisma.ticket.count()).resolves.toBe(total);
+  });
+
+  it("keeps catch-up armed until a recover listing is fully handled", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    await prisma.emailSyncCursor.create({
+      data: {
+        mailboxId: mailbox.id,
+        historyId: "100",
+        consecutiveFailureCount: 3,
+        lastSuccessfulSyncAt: new Date("2026-08-16T00:00:00.000Z"),
+      },
+    });
+    const gmail = new FakeGmailAdapter();
+    const total = GMAIL_SYNC_RECORD_CHUNK + 1;
+    for (let index = 1; index <= total; index += 1) {
+      const id = `m-${String(index).padStart(3, "0")}`;
+      gmail.seed({
+        id,
+        threadId: `th-${id}`,
+        subject: `Recover ${index}`,
+        from: { email: `ada${index}@example.com` },
+        to: ["support@pixofix.test"],
+        cc: [],
+        textBody: "Catch-up mail.",
+        sentAt: new Date("2026-08-16T00:00:00.000Z"),
+        attachments: [],
+      });
+    }
+
+    await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
+      recoveredHistory: true,
+      remaining: 1,
+    });
+    const mid = await prisma.emailSyncCursor.findUniqueOrThrow({
+      where: { mailboxId: mailbox.id },
+    });
+    expect(mid.consecutiveFailureCount).toBeGreaterThan(0);
+    expect(mid.historyId).toBe("100");
+  });
+
+  it("catch-up lists messages when historyId moves with no messagesAdded", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    await prisma.emailSyncCursor.create({
+      data: {
+        mailboxId: mailbox.id,
+        historyId: "100",
+        consecutiveFailureCount: 0,
+        lastSuccessfulSyncAt: new Date("2026-08-16T00:00:00.000Z"),
+      },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.latestHistoryId = "200";
+    gmail.omitFromHistoryIds.add("m-gap");
+    gmail.seed({
+      id: "m-gap",
+      threadId: "th-gap",
+      subject: "History gap",
+      from: { email: "ada@example.com" },
+      to: ["support@pixofix.test"],
+      cc: [],
+      textBody: "Please help.",
+      sentAt: new Date("2026-08-16T12:00:00.000Z"),
+      attachments: [],
+    });
+
+    await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
+      processed: 1,
+      recoveredHistory: true,
+      remaining: 0,
+    });
+    await expect(prisma.ticket.count()).resolves.toBe(1);
+    const done = await prisma.emailSyncCursor.findUniqueOrThrow({
+      where: { mailboxId: mailbox.id },
+    });
+    expect(done.historyId).toBe("200");
+    expect(done.consecutiveFailureCount).toBe(0);
   });
 });

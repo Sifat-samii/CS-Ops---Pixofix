@@ -972,6 +972,16 @@ const ticketDetailInclude = {
       createdById: true,
       createdAt: true,
       createdBy: { select: { name: true, designation: true } },
+      attachments: {
+        select: {
+          id: true,
+          fileName: true,
+          mimeType: true,
+          sizeBytes: true,
+          scanStatus: true,
+        },
+        orderBy: { createdAt: "asc" as const },
+      },
     },
   },
   statusEvents: { orderBy: { createdAt: "asc" as const } },

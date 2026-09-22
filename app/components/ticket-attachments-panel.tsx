@@ -1,4 +1,4 @@
-import { AttachmentDownloadForm } from "./attachment-download";
+import { TicketAttachmentChip } from "./ticket-attachment-chip";
 
 export function TicketAttachmentsPanel({
   attachments,
@@ -7,6 +7,8 @@ export function TicketAttachmentsPanel({
   attachments: Array<{
     id: string;
     fileName: string;
+    mimeType: string;
+    sizeBytes: number;
     scanStatus: string;
   }>;
   fileLinks: Array<{
@@ -30,16 +32,7 @@ export function TicketAttachmentsPanel({
           <ul className="space-y-3">
             {attachments.map((attachment) => (
               <li key={attachment.id}>
-                <p>
-                  {attachment.fileName} · {attachment.scanStatus}
-                </p>
-                {attachment.scanStatus === "CLEAN" ? (
-                  <AttachmentDownloadForm attachmentId={attachment.id} />
-                ) : (
-                  <p className="mt-1 text-xs text-danger">
-                    Download denied until the file is clean.
-                  </p>
-                )}
+                <TicketAttachmentChip attachment={attachment} />
               </li>
             ))}
           </ul>

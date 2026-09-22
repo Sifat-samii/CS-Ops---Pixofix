@@ -10,10 +10,15 @@ export function DeskRefresh({ paused = false }: { paused?: boolean }) {
     if (paused) {
       return;
     }
-    const timer = window.setInterval(() => {
-      router.refresh();
-    }, 10_000);
-    return () => window.clearInterval(timer);
+    const refreshVisible = () => {
+      if (!document.hidden) router.refresh();
+    };
+    const timer = window.setInterval(refreshVisible, 10_000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
   }, [paused, router]);
 
   return null;

@@ -1,7 +1,7 @@
 # TUUO CS Ops Internal Messages Design
 
 Date: 2026-08-22  
-Last updated: 2026-09-02  
+Last updated: 2026-09-04  
 Status: Shipped
 
 Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md). Slack evidence: [2026-08-22-internal-messages-slack-ux.md](../../research/2026-08-22-internal-messages-slack-ux.md).
@@ -166,7 +166,7 @@ Prisma names use **Conversation\*** so they never collide with `TicketMessage` /
 
 - `messageId`, `fileName`, `mimeType`, `sizeBytes`, `scanStatus`, `objectKey`.
 - No `ticketId`, no `mailboxId`. Object key prefix `messages/{conversationId}/{uuid}`.
-- Download: member of `message.conversation` + `scanStatus === CLEAN` + short-lived signed URL (60s), same pattern as `signedDownloadUrl`.
+- Download: member of `message.conversation` + `scanStatus === CLEAN` via authenticated `GET /api/messages/attachments/[id]` (not a MinIO or `https://files.local/` URL). Do not reuse ticket `Attachment` or ticket `signedDownloadUrl`.
 
 Do not add clock or ticket FKs. Do not change `Ticket`, `TicketMessage`, or email `Attachment`.
 

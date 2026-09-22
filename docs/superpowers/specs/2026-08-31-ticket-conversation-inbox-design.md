@@ -1,12 +1,12 @@
 # TUUO CS Ops Ticket Conversation Inbox Design
 
 Date: 2026-08-31  
-Last updated: 2026-08-31  
+Last updated: 2026-09-03  
 Status: Approved, shipped  
 
-Related: [2026-08-31-zendesk-ticket-workspace-design.md](./2026-08-31-zendesk-ticket-workspace-design.md), [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md), [2026-08-23-human-only-client-email-policy.md](./2026-08-23-human-only-client-email-policy.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
+Related: [2026-08-31-zendesk-ticket-workspace-design.md](./2026-08-31-zendesk-ticket-workspace-design.md), [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md), [2026-08-23-human-only-client-email-policy.md](./2026-08-23-human-only-client-email-policy.md), [2026-09-03-ticket-email-attachments-design.md](./2026-09-03-ticket-email-attachments-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
 
-Where this file disagrees with the 08-31 Zendesk spec on **center thread chrome only**, this file wins. Tabs, left/right rails, footer, followers, Closed-is-final, six statuses, Take/Release, and human-only email stay as in those specs. This file **lifts Conversation CC** out of the 08-31 “CC/BCC out of scope” line. **BCC stays out of scope.**
+Where this file disagrees with the 08-31 Zendesk spec on **center thread chrome only**, this file wins. Tabs, left/right rails, footer, followers, Closed-is-final, six statuses, Take/Release, and human-only email stay as in those specs. This file **lifts Conversation CC** out of the 08-31 “CC/BCC out of scope” line. **BCC stays out of scope.** Email-file chips, the Attachments rail download, and `GET /api/tickets/attachments/[id]` are specified in the 09-03 attachments design.
 
 ## Goal
 
@@ -21,7 +21,7 @@ TUUO shell, session tabs in the header (see the tabs spec), left properties, rig
 - **Outbound** (`OUTBOUND`, from the ticket mailbox such as `support@pixofix.com`): right-aligned bubble.
 - **Internal note:** full-width center card, tan/warning, never a chat bubble, never Gmail, no signature, no To/CC.
 - **Density:** inbox body is `text-sm leading-5` (14px / 20px) with `space-y-2` paragraph gaps — readable Gmail-like type, not 15px/`leading-7`. Bubbles use `px-3 py-2.5`, list `space-y-2.5 px-3 py-3`, `max-w` up to 48rem so more characters fit per line. Outbound bubbles use the compact Pixofix signature. Chrome (sender, time, CC) stays `11px`.
-- **Chrome on a bubble:** one row, sender (address or name) truncated on the left, time (`Asia/Dhaka`, tabular) on the right — same 11px line, no extra padding. Then the visible body, and Conversation CC chips when that message has CC. No To, Subject, or Email N of N on the bubble. Subject stays on the ticket header.
+- **Chrome on a bubble:** one row, sender (address or name) truncated on the left, time (`Asia/Dhaka`, tabular) on the right — same 11px line, no extra padding. Then the visible body, attachment chips for files on that message (`TicketAttachmentChip`; PNG/JPEG preview + download, other types download only, unclean visible and blocked), and Conversation CC chips when that message has CC. No To, Subject, or Email N of N on the bubble. Subject stays on the ticket header. Legacy files with `messageId = null` stay in the Attachments rail only.
 - **Empty:** existing “No messages yet”. **Error:** existing ticket error boundary. Long visible bodies may still collapse after a high character limit; quoted history does not count toward that limit because it is not shown.
 
 ## Visible body (quote stripping)
@@ -103,7 +103,7 @@ If `ccAddresses` is non-empty after dropping the ticket mailbox, show compact ch
 | Gmail parse / send | `cc` on ingest and `Cc:` on `sendReply` |
 | Domain | Quote strip in email-body; `parseReplySignature` in reply-signature (`OUTBOUND` via `splitVisibleEmail`); `gmailDisplayLines` for inbound Gmail plaintext (emphasis, http(s) links, `--` signature; `javascript:`/`data:`/`mailto:` never href); Reply All CC; signature text/HTML from name + designation |
 | Actions | `replyToTicketAction` accepts CC; appends signature on send |
-| UI | `ticket-thread.tsx` inbox (`InboundPlaintext` for inbound; `TicketReplySignature` on outbound only); `ticket-conversation-composer.tsx` composer; `ticket-reply-signature.tsx` on outbound bubbles and composer; CC chips |
+| UI | `ticket-thread.tsx` inbox (`InboundPlaintext` for inbound; `TicketReplySignature` on outbound only; `TicketAttachmentChip` after the body); `ticket-conversation-composer.tsx` composer; `ticket-reply-signature.tsx` on outbound bubbles and composer; CC chips |
 
 Authorization unchanged: public reply still Admin or assignee; notes still view access. Do not weaken guards.
 
@@ -115,4 +115,4 @@ Authorization unchanged: public reply still Admin or assignee; notes still view 
 
 ## Out of scope
 
-BCC, editing To, pronouns field, rewriting stored `textBody`, rendering inbound HTML, Support Desk / Views list layout, auto-send, field-changing macros, cmdk, DOMPurify.
+BCC, editing To, pronouns field, rewriting stored `textBody`, rendering inbound HTML, Support Desk / Views list layout, auto-send, field-changing macros, cmdk, DOMPurify. Email-file download and preview details live in the 09-03 attachments spec; this file does not reopen an editable To.

@@ -1,5 +1,6 @@
 import { registerJobHandlers, processQueuedEmailEvents } from "./lib/jobs/processors";
 import { maintainGmailMailboxes } from "./lib/gmail/maintain";
+import { processGmailIngestRetries } from "./lib/gmail/ingest-retry";
 import { recordWorkerHeartbeat } from "./lib/health/worker-heartbeat";
 import { prepareQueueBackend } from "./lib/jobs/queue-backend";
 import { getPrismaClient } from "./lib/prisma";
@@ -20,6 +21,12 @@ let lastSlaRunAt = 0;
 let lastGmailMaintainAt = 0;
 
 async function tick() {
+  try {
+    await recordWorkerHeartbeat(getPrismaClient(), new Date());
+  } catch {
+    process.stderr.write("worker_heartbeat_failed\n");
+  }
+
   try {
     await processQueuedEmailEvents();
   } catch {
@@ -53,7 +60,13 @@ async function tick() {
   }
 
   try {
-    await recordWorkerHeartbeat(getPrismaClient(), new Date(now));
+    await processGmailIngestRetries(getPrismaClient());
+  } catch {
+    process.stderr.write("worker_gmail_retry_failed\n");
+  }
+
+  try {
+    await recordWorkerHeartbeat(getPrismaClient(), new Date());
   } catch {
     process.stderr.write("worker_heartbeat_failed\n");
   }

@@ -24,6 +24,7 @@ import {
   TEAM_ERRORS,
 } from "../domain/contact";
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
+import { isUniqueConstraintViolation } from "../../prisma-errors";
 import { addActiveUserToOpenChannels } from "../../messages/server/message-service";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -95,23 +96,6 @@ export type UpdateTeamProfileInput = {
   emergencyContact?: string | null;
   gender?: string | null;
 };
-
-function isUniqueViolation(error: unknown, field: string): boolean {
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    !("code" in error) ||
-    error.code !== "P2002" ||
-    !("meta" in error) ||
-    typeof error.meta !== "object" ||
-    error.meta === null ||
-    !("target" in error.meta)
-  ) {
-    return false;
-  }
-  const target = error.meta.target;
-  return Array.isArray(target) && target.includes(field);
-}
 
 function requireEmployeeId(value: string): string {
   const employeeId = normalizeEmployeeId(value);
@@ -319,10 +303,10 @@ export async function createTeamUser(
     if (error instanceof Error && error.message === TEAM_ERRORS.DUPLICATE_EMAIL) {
       throw error;
     }
-    if (isUniqueViolation(error, "employeeId")) {
+    if (isUniqueConstraintViolation(error, "employeeId")) {
       throw new Error(TEAM_ERRORS.DUPLICATE_EMPLOYEE_ID);
     }
-    if (isUniqueViolation(error, "email")) {
+    if (isUniqueConstraintViolation(error, "email")) {
       throw new Error(TEAM_ERRORS.DUPLICATE_EMAIL);
     }
     throw error;
@@ -423,7 +407,7 @@ export async function updateTeamProfile(
     if (error instanceof Error && error.message === TEAM_ERRORS.DUPLICATE_EMAIL) {
       throw error;
     }
-    if (isUniqueViolation(error, "email")) {
+    if (isUniqueConstraintViolation(error, "email")) {
       throw new Error(TEAM_ERRORS.DUPLICATE_EMAIL);
     }
     throw error;

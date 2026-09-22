@@ -223,7 +223,10 @@ const playTicketSelect = {
 type PlayTicket = Prisma.TicketGetPayload<{ select: typeof playTicketSelect }>;
 
 /**
- * Counters, summary chips and the updates feed in a single batched round trip.
+ * Counters, summary chips and the updates feed in one parallel pool round.
+ * Do not wrap these reads in `$transaction([...])`: Prisma 7 pins that batch to
+ * one `pg` client, then runs nested selects concurrently, which `pg@8.20+`
+ * deprecates and `pg@9` will reject.
  * The scope filter (mailbox facet, ownership view, work vs noise, workstream) is
  * shared with the ticket list so every number on the page agrees with the table.
  */
@@ -253,7 +256,7 @@ export async function loadDeskDashboard(
     dueSoon,
     breachCandidates,
     notifications,
-  ] = await prisma.$transaction([
+  ] = await Promise.all([
     prisma.ticket.count({ where: { ...scope, status: { in: OPEN_STATUSES } } }),
     prisma.ticket.count({
       where: { ...scope, status: { in: PENDING_STATUSES } },
@@ -397,7 +400,7 @@ export async function loadDeskPlay(
     claimClientTotal,
     claimPortalTotal,
     hotQueueCount,
-  ] = await prisma.$transaction([
+  ] = await Promise.all([
     prisma.ticket.findMany({
       where: liveWhere,
       select: playTicketSelect,

@@ -6,6 +6,9 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   globalIgnores([
+    ".data/**",
+    ".scratch/**",
+    ".superpowers/**",
     ".next/**",
     ".next-e2e/**",
     ".next-e2e-*/**",

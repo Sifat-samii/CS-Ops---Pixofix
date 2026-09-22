@@ -5,9 +5,11 @@ import { PrismaClient } from "../../generated/prisma/client";
 import { MemoryAntivirus } from "../../lib/antivirus/memory";
 import {
   ingestAttachment,
+  loadTicketAttachment,
   signedDownloadUrl,
 } from "../../lib/attachments/pipeline";
 import { MemoryObjectStore } from "../../lib/storage/memory";
+import { TICKET_ATTACHMENT_ERRORS } from "../../lib/tickets/domain/attachments";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 
 describe("email attachment pipeline", () => {
@@ -31,9 +33,11 @@ describe("email attachment pipeline", () => {
     await bridge.close();
   });
 
-  it("promotes a clean file and denies cross-user download", async () => {
-    const { ticket, mailboxId, executiveId, otherId } = await seedTicket(prisma);
+  it("loads clean bytes for the assignee, a follower, and an Admin", async () => {
+    const { ticket, mailboxId, executiveId, otherId, followerId, adminId } =
+      await seedTicket(prisma);
     const store = new MemoryObjectStore();
+    const body = Buffer.from("%PDF-clean");
     const attachment = await ingestAttachment(
       prisma,
       store,
@@ -43,25 +47,44 @@ describe("email attachment pipeline", () => {
         mailboxId,
         fileName: "error.pdf",
         mimeType: "application/pdf",
-        body: Buffer.from("%PDF-clean"),
+        body,
       },
     );
 
     expect(attachment.scanStatus).toBe("CLEAN");
+    const loaded = await loadTicketAttachment(prisma, store, {
+      attachmentId: attachment.id,
+      actor: { id: executiveId, role: "CS_EXECUTIVE" },
+    });
+    expect(loaded.body.equals(body)).toBe(true);
+    expect(loaded.attachment.id).toBe(attachment.id);
+
+    await expect(
+      loadTicketAttachment(prisma, store, {
+        attachmentId: attachment.id,
+        actor: { id: otherId, role: "CS_EXECUTIVE" },
+      }),
+    ).rejects.toThrow(TICKET_ATTACHMENT_ERRORS.DOWNLOAD);
+
+    const followerLoaded = await loadTicketAttachment(prisma, store, {
+      attachmentId: attachment.id,
+      actor: { id: followerId, role: "CS_EXECUTIVE" },
+    });
+    expect(followerLoaded.body.equals(body)).toBe(true);
+
+    const adminLoaded = await loadTicketAttachment(prisma, store, {
+      attachmentId: attachment.id,
+      actor: { id: adminId, role: "ADMIN" },
+    });
+    expect(adminLoaded.body.equals(body)).toBe(true);
+
     await expect(
       signedDownloadUrl(prisma, store, {
         attachmentId: attachment.id,
         requesterId: executiveId,
         role: "CS_EXECUTIVE",
       }),
-    ).resolves.toContain("https://files.local/");
-    await expect(
-      signedDownloadUrl(prisma, store, {
-        attachmentId: attachment.id,
-        requesterId: otherId,
-        role: "CS_EXECUTIVE",
-      }),
-    ).rejects.toThrow(/not available/);
+    ).resolves.toBe(`/api/tickets/attachments/${attachment.id}`);
   });
 
   it("never exposes an infected file", async () => {
@@ -81,12 +104,11 @@ describe("email attachment pipeline", () => {
     );
     expect(attachment.scanStatus).toBe("INFECTED");
     await expect(
-      signedDownloadUrl(prisma, store, {
+      loadTicketAttachment(prisma, store, {
         attachmentId: attachment.id,
-        requesterId: executiveId,
-        role: "CS_EXECUTIVE",
+        actor: { id: executiveId, role: "CS_EXECUTIVE" },
       }),
-    ).rejects.toThrow(/not available/);
+    ).rejects.toThrow(TICKET_ATTACHMENT_ERRORS.DOWNLOAD);
   });
 });
 
@@ -123,13 +145,40 @@ async function seedTicket(prisma: PrismaClient) {
       accountStatus: "ACTIVE",
     },
   });
+  const follower = await prisma.user.create({
+    data: {
+      employeeId: "1350",
+      name: "Follower",
+      designation: "CS Executive",
+      role: "CS_EXECUTIVE",
+      accountStatus: "ACTIVE",
+    },
+  });
+  const admin = await prisma.user.create({
+    data: {
+      employeeId: "1001",
+      name: "Admin",
+      designation: "Administrator",
+      role: "ADMIN",
+      accountStatus: "ACTIVE",
+    },
+  });
   await prisma.ticketAssignment.create({
     data: { ticketId: ticket.id, assigneeId: executive.id },
+  });
+  await prisma.ticketFollower.create({
+    data: {
+      ticketId: ticket.id,
+      userId: follower.id,
+      createdById: admin.id,
+    },
   });
   return {
     ticket,
     mailboxId: mailbox.id,
     executiveId: executive.id,
     otherId: other.id,
+    followerId: follower.id,
+    adminId: admin.id,
   };
 }

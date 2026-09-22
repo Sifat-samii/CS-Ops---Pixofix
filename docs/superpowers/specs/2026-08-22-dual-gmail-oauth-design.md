@@ -1,11 +1,14 @@
 # Dual real Gmail OAuth and watch
 
 Date: 2026-08-22  
+Last updated: 2026-09-08  
 Status: Implemented
 
 ## Implementation status (2026-08-22)
 
 Shipped: `RealGmailAdapter` behind `getGmailAdapter`, env refresh tokens, `pnpm gmail:auth`, worker `renewWatch` + 60s `history.list` fallback, Pub/Sub OIDC signature verification. Fake adapter remains when tokens are missing.
+
+Implementation status (2026-09-08): fail-open ingest, `listMessagesSince` catch-up, and Admin stale notify live in [2026-09-08-always-on-gmail-ingest-design.md](./2026-09-08-always-on-gmail-ingest-design.md). This file stays authoritative for OAuth, watches, and the adapter factory.
 
 Related: [2026-08-21-support-desk-workspace-design.md](./2026-08-21-support-desk-workspace-design.md) § Gmail, [gmail-pubsub.md](../../runbooks/gmail-pubsub.md), [mailbox-reconnect.md](../../runbooks/mailbox-reconnect.md).
 
@@ -52,6 +55,7 @@ Return `RealGmailAdapter` when client id, client secret, and that mailbox’s re
 `RealGmailAdapter`:
 
 - `listHistory` — `users.history.list` with `historyTypes: ['messageAdded']`, paginate. HTTP 404 → `{ records: [], requiresFullSync: true, latestHistoryId: startHistoryId }`.
+- `listMessagesSince` — `users.messages.list` with `after:<epoch> in:anywhere`, paginate. Used for catch-up after a history 404, a recover after `consecutiveFailureCount > 0`, or a `historyId` advance with no `messagesAdded`.
 - `getMessage` — `users.messages.get` format `full`; parse MIME into `GmailMessage`. Fetch `attachmentId` parts. Skip unnamed parts.
 - `sendReply` — `users.messages.send` with `threadId` and RFC822 `raw` (base64url).
 - `renewWatch` — `users.watch` on `GMAIL_PUBSUB_TOPIC` with no label filter (INBOX and Sent). Expiration is Gmail’s millisecond timestamp.
@@ -75,7 +79,7 @@ Keep claim checks (issuer, audience, expiry, subject). The webhook also verifies
 
 ## Reconnect
 
-`history.list` 404 → worker sets `NEEDS_FULL_SYNC`. Operator runs `pnpm gmail:auth <purpose>` again. New watch `historyId` **replaces** the cursor. Mail in the gap is not imported.
+`history.list` 404, a recover after `consecutiveFailureCount > 0`, or a `historyId` advance with no `messagesAdded` → worker catch-up via `messages.list` since `lastSuccessfulSyncAt` (24-hour overlap). Operator runs `pnpm gmail:auth <purpose>` only when the refresh token is dead. New watch `historyId` does not skip gap mail; catch-up is idempotent. See [2026-09-08-always-on-gmail-ingest-design.md](./2026-09-08-always-on-gmail-ingest-design.md).
 
 ## Out of scope
 

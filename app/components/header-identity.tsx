@@ -723,7 +723,7 @@ function IdentityAvatar({ user }: { user: AuthenticatedUser }) {
 
 function IdentityText({ user }: { user: AuthenticatedUser }) {
   return (
-    <div className="min-w-0 text-left">
+    <div className="min-w-0 text-left max-sm:hidden">
       <p className="truncate text-[13px] leading-5 font-semibold tracking-tight">
         {user.name}
       </p>

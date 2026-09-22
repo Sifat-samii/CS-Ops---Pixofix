@@ -14,7 +14,7 @@ import { createPrismaClient } from "../../lib/prisma";
 import { BASE_SHIFTS } from "../../lib/roster/domain/base-shifts";
 import { liveShiftWindows } from "../../lib/roster/domain/shift-clock";
 import { ensureDefaultShifts } from "../../lib/roster/server/roster-service";
-import { MemoryObjectStore } from "../../lib/storage/memory";
+import { getObjectStore } from "../../lib/storage/factory";
 import { seedSopProcedures } from "../../lib/sop/server/sop-seed";
 import { ingestInboundEmail } from "../../lib/tickets/server/ticket-service";
 import {
@@ -363,9 +363,25 @@ await prisma.aiInsight.create({
     status: "FAILED",
   },
 });
+const inbound = await prisma.ticketMessage.findFirstOrThrow({
+  where: { ticketId: assigned.ticket.id, gmailMessageId: "m-assigned" },
+});
 await ingestAttachment(
   prisma,
-  new MemoryObjectStore(),
+  getObjectStore(),
+  new MemoryAntivirus("CLEAN"),
+  {
+    ticketId: assigned.ticket.id,
+    mailboxId: mailbox.id,
+    messageId: inbound.id,
+    fileName: "invoice.png",
+    mimeType: "image/png",
+    body: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+  },
+);
+await ingestAttachment(
+  prisma,
+  getObjectStore(),
   new MemoryAntivirus("INFECTED"),
   {
     ticketId: assigned.ticket.id,

@@ -148,6 +148,7 @@ export function TicketWorkspaceTabs({ current }: { current: TicketWorkspaceTab }
     const ids = backgroundKey.split(",");
     let cancelled = false;
     async function refreshUnread() {
+      if (document.hidden) return;
       try {
         const response = await fetch(
           `/api/tickets/unread?ids=${encodeURIComponent(ids.join(","))}`,
@@ -190,9 +191,11 @@ export function TicketWorkspaceTabs({ current }: { current: TicketWorkspaceTab }
     const timer = window.setInterval(() => {
       void refreshUnread();
     }, 10_000);
+    document.addEventListener("visibilitychange", refreshUnread);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshUnread);
     };
   }, [backgroundKey, current.id]);
 

@@ -5,6 +5,8 @@ import {
   hasGmailCredentials,
   type GmailMailboxRef,
 } from "./credentials";
+import { safeErrorCategory } from "./errors";
+import { notifyMailboxUnhealthy } from "./stale-notify";
 import { syncMailbox } from "./sync";
 import type { GmailAdapter } from "./types";
 import { nextCursorAfterWatch, watchRenewalDue } from "./watch";
@@ -72,8 +74,18 @@ export async function maintainGmailMailboxes(
         lastFallbackAt.set(mailbox.id, now.getTime());
         await syncMailbox(prisma, adapter, mailbox.id);
       }
-    } catch {
-      process.stderr.write(`gmail_maintain_failed mailbox=${mailbox.id}\n`);
+    } catch (error) {
+      const category = safeErrorCategory(error);
+      process.stderr.write(
+        `gmail_maintain_failed mailbox=${mailbox.id} error=${category}\n`,
+      );
+      await notifyMailboxUnhealthy(prisma, {
+        mailboxId: mailbox.id,
+        address: mailbox.address,
+        lastError: category,
+        lastSuccessfulSyncAt: mailbox.cursor?.lastSuccessfulSyncAt ?? null,
+        now,
+      });
     }
   }
 }

@@ -5,6 +5,7 @@ import { ClamAvScanner, EICAR } from "../../lib/antivirus/clamav";
 import { MemoryAntivirus } from "../../lib/antivirus/memory";
 import {
   ingestAttachment,
+  loadTicketAttachment,
   signedDownloadUrl,
 } from "../../lib/attachments/pipeline";
 import { MinioObjectStore, minioConfigFromEnv } from "../../lib/storage/minio";
@@ -82,12 +83,11 @@ describe("attachment scan adapters", () => {
           body: Buffer.from("%PDF-1.4"),
         },
       );
-      const url = await signedDownloadUrl(prisma, store, {
+      const loaded = await loadTicketAttachment(prisma, store, {
         attachmentId: attachment.id,
-        requesterId: executiveId,
-        role: "CS_EXECUTIVE",
+        actor: { id: executiveId, role: "CS_EXECUTIVE" },
       });
-      expect(url).toMatch(/^https?:\/\//);
+      expect(loaded.body.equals(Buffer.from("%PDF-1.4"))).toBe(true);
     },
   );
 

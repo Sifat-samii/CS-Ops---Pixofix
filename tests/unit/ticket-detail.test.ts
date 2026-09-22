@@ -19,6 +19,13 @@ function sourceTicket(overrides: {
     textBody: string;
     sentAt: Date;
     createdBy: { name: string; designation: string } | null;
+    attachments: Array<{
+      id: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      scanStatus: string;
+    }>;
   }>;
 } = {}) {
   return {
@@ -50,10 +57,17 @@ function sourceTicket(overrides: {
         textBody: "Please send the retouched set.",
         sentAt: openedAt,
         createdBy: null,
+        attachments: [],
       },
     ],
     statusEvents: [] as Array<{ id: string; toStatus: "OPEN"; reason: string }>,
-    attachments: [] as Array<{ id: string; fileName: string; scanStatus: string }>,
+    attachments: [] as Array<{
+      id: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      scanStatus: string;
+    }>,
     fileLinks: [] as Array<{
       id: string;
       url: string;
@@ -186,5 +200,48 @@ describe("toTicketDetailWorkspace", () => {
     expect(workspace.canWork).toBe(false);
     expect(workspace.canAssign).toBe(false);
     expect(workspace.presence.replyBlocked).toBe(false);
+  });
+
+  it("maps a CLEAN pdf attachment onto the first workspace message", () => {
+    const workspace = toTicketDetailWorkspace({
+      user: admin,
+      ticket: sourceTicket({
+        messages: [
+          {
+            id: "m1",
+            direction: "INBOUND",
+            fromAddress: "ada@studio.test",
+            toAddresses: ["support@pixofix.test"],
+            ccAddresses: ["ops@studio.test"],
+            subject: "Need files",
+            textBody: "Please send the retouched set.",
+            sentAt: openedAt,
+            createdBy: null,
+            attachments: [
+              {
+                id: "att-1",
+                fileName: "proof.pdf",
+                mimeType: "application/pdf",
+                sizeBytes: 12_345,
+                scanStatus: "CLEAN",
+              },
+            ],
+          },
+        ],
+      }),
+      related: [],
+      templates: [],
+      presence: [],
+      activity: [],
+      guidance: [],
+      history: [],
+      client: null,
+      followerState: { candidates: [], extras: [] },
+      executives: [],
+    });
+
+    expect(workspace.ticket.messages[0]?.attachments[0]?.fileName).toBe(
+      "proof.pdf",
+    );
   });
 });

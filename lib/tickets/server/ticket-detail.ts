@@ -53,11 +53,20 @@ export type TicketDetailTicket = {
     textBody: string;
     sentAt: Date;
     createdBy: { name: string; designation: string } | null;
+    attachments: Array<{
+      id: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      scanStatus: string;
+    }>;
   }>;
   statusEvents: Array<{ id: string; toStatus: TicketStatus; reason: string }>;
   attachments: Array<{
     id: string;
     fileName: string;
+    mimeType: string;
+    sizeBytes: number;
     scanStatus: string;
   }>;
   fileLinks: Array<{
@@ -315,6 +324,13 @@ export function toTicketDetailWorkspace(input: {
               designation: message.createdBy.designation,
             }
           : null,
+        attachments: message.attachments.map((attachment) => ({
+          id: attachment.id,
+          fileName: attachment.fileName,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          scanStatus: attachment.scanStatus,
+        })),
       })),
       statusEvents: ticket.statusEvents,
       attachments: ticket.attachments,
