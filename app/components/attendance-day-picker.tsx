@@ -30,7 +30,7 @@ export function AttendanceDayPicker({ initialDate }: { initialDate: string }) {
             <button aria-label="Close date picker" className="ui-icon-btn h-7 w-7" onClick={() => setOpen(false)} type="button"><X aria-hidden size={14} /></button>
           </div>
           <label className="mt-4 block text-xs font-semibold text-text-primary" htmlFor="attendance-board-date">Attendance date</label>
-          <input className="mt-2 w-full rounded-xl border border-border bg-elevated px-3 py-2.5 text-sm text-text-primary outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20" id="attendance-board-date" onChange={(event) => chooseDate(event.target.value)} ref={inputRef} type="date" value={selectedDate} />
+          <input className="mt-2 w-full rounded-xl border border-border bg-elevated px-3 py-2.5 text-sm text-text-primary outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20" id="attendance-board-date" max={initialDate} onChange={(event) => chooseDate(event.target.value)} ref={inputRef} type="date" value={selectedDate} />
           <button className="mt-3 text-xs font-semibold text-accent hover:underline" onClick={() => { setSelectedDate(initialDate); chooseDate(initialDate); }} type="button">Go to today</button>
         </div>
       ) : null}

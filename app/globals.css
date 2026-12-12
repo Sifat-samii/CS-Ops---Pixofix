@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root,
 html[data-theme="dark"] {
@@ -11,6 +12,8 @@ html[data-theme="dark"] {
   --text-primary: #eef3ff;
   --text-muted: #8b97b3;
   --accent: #3b82f6;
+  --action-fill: #2563eb;
+  --action-hover: #1d4ed8;
   --accent-soft: rgb(59 130 246 / 0.14);
   --cyan: #38bdf8;
   --success: #34d399;
@@ -41,8 +44,8 @@ html[data-theme="light"] {
   --accent: #2563eb;
   --accent-soft: rgb(37 99 235 / 0.12);
   --cyan: #0284c7;
-  --success: #059669;
-  --warning: #d97706;
+  --success: #047857;
+  --warning: #b45309;
   --danger: #dc2626;
   --hover-fill: rgb(15 23 42 / 0.05);
 }
@@ -113,7 +116,68 @@ html[data-theme="light"] body {
 }
 
 ::placeholder {
-  color: rgb(139 151 179 / 0.72);
+  color: var(--text-muted);
+}
+
+.ui-modal {
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  color: var(--text-primary);
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+
+.ui-modal::backdrop { background: rgb(0 0 0 / 0.65); }
+
+.ticket-inbound-letter {
+  --text-primary: #222222;
+  --text-muted: #526075;
+  --accent: #1155cc;
+  --surface: #ffffff;
+  --card: #f6f8ff;
+  --elevated: #e8edf6;
+  --border: rgb(15 23 42 / 0.15);
+  --hover-fill: rgb(15 23 42 / 0.06);
+  --warning: #b45309;
+  --danger: #b91c1c;
+  --success: #047857;
+  color: #222222;
+}
+.ticket-inbound-letter > header h3 { color: #222222; }
+.ticket-inbound-letter > header time,
+.ticket-inbound-letter > p { color: #526075; }
+
+.skip-link {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 100;
+  transform: translateY(-150%);
+  border-radius: var(--radius-md);
+  background: var(--action-fill);
+  color: white;
+  padding: 0.75rem 1rem;
+}
+.skip-link:focus { transform: none; }
+main { scroll-margin-top: calc(var(--header) + 0.5rem); }
+
+@media (max-height: 650px), (max-width: 639px) {
+  .ticket-conversation-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .ticket-conversation-content {
+    height: auto;
+    min-height: 100%;
+    grid-template-rows: auto 12rem auto;
+    overflow: visible;
+  }
+
+  .ticket-composer-scroll {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 button,
@@ -285,13 +349,17 @@ html[data-theme="light"] .presence-avatar-ring {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .presence-pulse,
+  .presence-pulse-subtle,
+  .assignment-card-enter,
+  .ticket-session-tab,
+  .animate-pulse {
+    animation: none !important;
+  }
+  .app-sidebar,
+  .app-shell-offset,
+  .sidebar-collapse-chip {
+    transition: none !important;
   }
 }
 
@@ -365,13 +433,13 @@ html[data-theme="light"] .presence-avatar-ring {
 
   .ui-btn-primary {
     border-color: transparent;
-    background: var(--accent);
+    background: var(--action-fill);
     color: white;
     font-weight: 600;
   }
 
   .ui-btn-primary:hover {
-    background: rgb(59 130 246 / 0.88);
+    background: var(--action-hover);
   }
 
   .ui-icon-btn {

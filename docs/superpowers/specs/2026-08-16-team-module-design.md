@@ -1,8 +1,8 @@
 # TUUO CS Ops Team Module Design
 
 Date: 2026-08-16  
-Last updated: 2026-08-31  
-Status: Implemented (directory, member profile, user management)  
+Last updated: 2026-11-02  
+Status: Implemented (directory, member profile, user management, executive profile-edit request)  
 Figma Make reference: `x8pDw9mNuPxwLMCwKIhX0D` (Admin Employee group: Profile + User Management)
 
 This spec is the contract for the Admin Team module. It does not cover Roster, Leave, or Attendance (see [2026-08-17-roster-leave-attendance-design.md](./2026-08-17-roster-leave-attendance-design.md)), or Analytics, Clients, Notice, Notifications, or SOP. CS Executive `/profile` is a separate self view whose fields are read-only (own-photo upload is the one mutation).
@@ -15,7 +15,9 @@ Member profile follows the Figma Make layout (avatar, contact, permissions, pers
 
 Profile photos: `User.avatarKey` is served from `/api/profile-picture`. An Admin can upload their own photo on Team profile when viewing themselves. CS Executive `/profile` also shows own-photo upload (`canManageAvatar`).
 
-Not in the original slice: CSV extra columns, user delete, 2FA, RLS. CS Executive `/profile` reuses `TeamProfileView` (`canManage={false}`) so every profile field stays read-only; it is not the Team directory. The one exception is own-photo upload / remove (`canManageAvatar`), whose actions take the user id from the session and never from the form. There is no executive profile-edit-request flow.
+Not in the original slice: CSV extra columns, user delete, 2FA, RLS. CS Executive `/profile` reuses `TeamProfileView` (`canManage={false}`) so every profile field stays read-only until an Admin approves a request; it is not the Team directory. Own-photo upload / remove (`canManageAvatar`) takes the user id from the session and never from the form.
+
+Later work (2026-11-02): executives can request field edits (`requestOwnProfileEdit` / `requestOwnProfileEditAction`). Admin reviews pending rows on Team profile (`ProfileEditRequestReview` / `reviewProfileEditRequest`). `updateOwnProfile` refuses save unless a `ProfileEditRequest` for that user is `APPROVED`. The Prisma model is `ProfileEditRequest`. Covered by `tests/integration/profile-edit-request.test.ts`.
 
 ## Goal
 

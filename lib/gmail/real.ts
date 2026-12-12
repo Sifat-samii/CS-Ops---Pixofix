@@ -1,8 +1,11 @@
 import { google } from "googleapis";
 
 import type { GmailOAuthCredentials } from "./credentials";
+import { assertOutboundEmailEnabled } from "./outbound-gate";
 import {
   parseGmailApiMessage,
+  parseGmailApiMessageManifest,
+  isGmailApiAttachmentPart,
   type GmailApiMessage,
   type GmailApiPart,
 } from "./parse-message";
@@ -98,6 +101,7 @@ export function createGmailApi(credentials: GmailOAuthCredentials): GmailApi {
       return response.data.data ?? "";
     },
     async sendRaw(raw, threadId) {
+      assertOutboundEmailEnabled();
       const response = await gmail.users.messages.send({
         userId: "me",
         requestBody: { raw, threadId },
@@ -136,7 +140,7 @@ async function hydrateAttachments(
       return;
     }
     const attachmentId = part.body?.attachmentId;
-    if (part.filename?.trim() && attachmentId && !part.body?.data) {
+    if (isGmailApiAttachmentPart(part) && attachmentId && !part.body?.data) {
       const data = await api.getAttachment(messageId, attachmentId);
       part.body = { ...part.body, data };
     }
@@ -314,6 +318,10 @@ export class RealGmailAdapter implements GmailAdapter {
     return parseGmailApiMessage(hydrated);
   }
 
+  async getMessageManifest(messageId: string) {
+    return parseGmailApiMessageManifest(await this.api.getMessage(messageId));
+  }
+
   async sendReply(input: {
     threadId: string;
     subject: string;
@@ -325,6 +333,7 @@ export class RealGmailAdapter implements GmailAdapter {
     references?: string;
     attachments?: GmailOutboundAttachment[];
   }) {
+    assertOutboundEmailEnabled();
     const raw = Buffer.from(buildRfc822(input)).toString("base64url");
     const sent = await this.api.sendRaw(raw, input.threadId);
     return { messageId: sent.id, threadId: sent.threadId };

@@ -12,6 +12,7 @@ import {
   liveShiftWindows,
   type LiveShiftWindow,
 } from "../../roster/domain/shift-clock";
+import { CLIENT_SUPPORT_WORKSTREAM } from "../../tickets/domain/workstream";
 import { isOpenAssignedWork } from "../domain/open-work";
 import { HANDOVER_ERRORS } from "../domain/errors";
 
@@ -135,6 +136,7 @@ export async function listHandoverEligibleTickets(
   const tickets = await prisma.ticket.findMany({
     where: {
       actionable: true,
+      workstream: CLIENT_SUPPORT_WORKSTREAM,
       status: { not: "CLOSED" },
       assignment: { assigneeId: userId },
       handoverItems: { none: { handover: { status: "PENDING" } } },

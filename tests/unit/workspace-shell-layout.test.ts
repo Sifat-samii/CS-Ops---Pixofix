@@ -85,7 +85,6 @@ test("ticket conversation pane is tall and scrolls the message list inside it", 
   expect(shell).toContain("h-[calc(100dvh-var(--header))]");
   expect(shell).not.toContain("h-[calc(100dvh-var(--header)-2.5rem)]");
   expect(shell).toContain("overflow-hidden");
-  expect(shell).toContain("max-xl:min-h-[28rem]");
   expect(shell).toContain("xl:grid-cols-[18rem_minmax(0,1fr)_auto]");
   expect(shell).toContain("grid-rows-[minmax(0,1fr)_auto]");
   expect(shell).not.toContain("col-span-full");
@@ -94,7 +93,6 @@ test("ticket conversation pane is tall and scrolls the message list inside it", 
   expect(shell).toContain('id="ticket-workspace-footer"');
   expect(shell).toContain("empty:hidden");
   expect(shell).toContain('id="ticket-customer-context"');
-  expect(shell).toContain("max-xl:min-h-[22rem]");
   expect(shell).toContain('key="ticket-workspace-context"');
   expect(shell).toContain('key="ticket-workspace-more"');
   expect(thread).toContain("overflow-y-scroll");

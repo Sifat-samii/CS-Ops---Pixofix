@@ -30,7 +30,6 @@ import {
 import { hasUnreadInbound } from "../domain/read-cursor";
 import { evaluateSla } from "../domain/sla";
 import type { TicketStatus } from "../domain/status";
-import { CLIENT_SUPPORT_WORKSTREAM, ORDER_DESK_WORKSTREAM } from "../domain/workstream";
 import { listReadCursorsForTickets } from "./read-cursor";
 import {
   buildTicketListWhere,
@@ -163,14 +162,18 @@ export type DeskPlay = {
   waitingOnCustomer: number;
   claimItems: DeskPlayRow[];
   claimTotal: number;
-  claimClientTotal: number;
-  claimPortalTotal: number;
   claimRemainder: number;
   floor: DeskPlayFloor | null;
   refreshedAt: Date;
 };
 
 const PLAY_FETCH_CAP = 100;
+/** The cap must keep the hottest rows, so fetch by priority then nearest deadline before ranking. */
+const PLAY_FETCH_ORDER = [
+  { priority: "asc" },
+  { firstResponseDueAt: "asc" },
+  { createdAt: "asc" },
+] satisfies Prisma.TicketOrderByWithRelationInput[];
 const COVERING_PRESENCE = new Set<DeskFloorPresence>([
   "ONLINE",
   "BUSY",
@@ -377,49 +380,31 @@ export async function loadDeskPlay(
     view: "unassigned",
     statuses: [...LIVE_DESK_STATUSES],
   });
-  const claimClientWhere = buildTicketListWhere(actor, {
-    ...playFilter,
-    view: "unassigned",
-    statuses: [...LIVE_DESK_STATUSES],
-    workstream: CLIENT_SUPPORT_WORKSTREAM,
-  });
-  const claimPortalWhere = buildTicketListWhere(actor, {
-    ...playFilter,
-    view: "unassigned",
-    statuses: [...LIVE_DESK_STATUSES],
-    workstream: ORDER_DESK_WORKSTREAM,
-  });
   const hotCutoff = new Date(now.getTime() + DUE_SOON_WINDOW_MS);
 
   const [
     liveCandidates,
     liveTotal,
     waitingOnCustomer,
-    claimClientCandidates,
-    claimPortalCandidates,
-    claimClientTotal,
-    claimPortalTotal,
+    claimCandidates,
+    claimTotal,
     hotQueueCount,
   ] = await Promise.all([
     prisma.ticket.findMany({
       where: liveWhere,
       select: playTicketSelect,
+      orderBy: PLAY_FETCH_ORDER,
       take: PLAY_FETCH_CAP,
     }),
     prisma.ticket.count({ where: liveWhere }),
     prisma.ticket.count({ where: waitingWhere }),
     prisma.ticket.findMany({
-      where: claimClientWhere,
+      where: claimWhere,
       select: playTicketSelect,
+      orderBy: PLAY_FETCH_ORDER,
       take: PLAY_FETCH_CAP,
     }),
-    prisma.ticket.findMany({
-      where: claimPortalWhere,
-      select: playTicketSelect,
-      take: PLAY_FETCH_CAP,
-    }),
-    prisma.ticket.count({ where: claimClientWhere }),
-    prisma.ticket.count({ where: claimPortalWhere }),
+    prisma.ticket.count({ where: claimWhere }),
     prisma.ticket.count({
       where: {
         ...claimWhere,
@@ -443,7 +428,6 @@ export async function loadDeskPlay(
   ]);
 
   const ops = await loadDeskOps(prisma, actor, playFilter, { now });
-  const claimCandidates = [...claimClientCandidates, ...claimPortalCandidates];
   const [liveRanked, claimRanked] = await Promise.all([
     rankPlayTickets(prisma, actor, liveCandidates, now),
     rankPlayTickets(prisma, actor, claimCandidates, now, { cap: false }),
@@ -452,7 +436,6 @@ export async function loadDeskPlay(
     actor.role === "ADMIN"
       ? await loadDeskPlayFloor(prisma, ops, hotQueueCount, now)
       : null;
-  const claimTotal = claimClientTotal + claimPortalTotal;
 
   return {
     ops,
@@ -462,8 +445,6 @@ export async function loadDeskPlay(
     waitingOnCustomer,
     claimItems: claimRanked.items,
     claimTotal,
-    claimClientTotal,
-    claimPortalTotal,
     claimRemainder: Math.max(0, claimTotal - claimRanked.items.length),
     floor,
     refreshedAt: now,

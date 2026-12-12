@@ -58,7 +58,7 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
     <section>
       <PageHeader
         kicker="Attendance"
-        subtitle={`${viewingToday ? `Today · ${dayLabel}` : dayLabel}. Monitor who is rostered, present, absent, or on leave. Idle and overtime are not captured yet.`}
+        subtitle={`${viewingToday ? `Today · ${dayLabel}` : dayLabel}. Monitor who is rostered, present, absent, on leave, or on overtime.`}
         title="Day board"
       />
       {viewingToday ? null : (
@@ -115,9 +115,8 @@ export function AttendanceBoardView({ board }: { board: AttendanceBoard }) {
           <CountCard
             icon={Zap}
             label="OT"
-            muted
             tone="text-violet-600 dark:text-violet-300"
-            value={0}
+            value={board.counts.ot}
           />
         </div>
         <RefreshButton />

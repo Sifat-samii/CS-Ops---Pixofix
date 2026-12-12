@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 export function PendingButton({
   "aria-current": ariaCurrent,
+  "aria-describedby": ariaDescribedBy,
   children,
   pending: pendingOverride,
   pendingLabel,
@@ -17,6 +18,7 @@ export function PendingButton({
   value,
 }: {
   "aria-current"?: boolean | "true" | "false";
+  "aria-describedby"?: string;
   children: ReactNode;
   pending?: boolean;
   pendingLabel: string;
@@ -33,6 +35,7 @@ export function PendingButton({
   return (
     <button
       aria-current={ariaCurrent}
+      aria-describedby={ariaDescribedBy}
       className={className ?? "ui-btn ui-btn-primary px-3 py-2"}
       disabled={pending || disabled}
       form={form}

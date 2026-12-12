@@ -161,7 +161,6 @@ describe("role route matrix and navigation", () => {
       "User Management",
       "Clients",
       "Analytics",
-      "Payroll",
       "Notifications",
     ]);
     expect(executiveLabels).toEqual([

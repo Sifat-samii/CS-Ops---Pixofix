@@ -2,6 +2,7 @@ import type { PrismaClient } from "../../../generated/prisma/client";
 
 import type { AuthenticatedUser } from "../../auth/guards";
 import { getClient, type ClientRecord } from "../../clients/server/client-service";
+import { isOutboundEmailEnabled } from "../../gmail/outbound-gate";
 import { matchProcedures } from "../../sop/server/sop-matcher";
 import { replyAllCc } from "../domain/conversation-cc";
 import { needsFirstResponse } from "../domain/first-response";
@@ -11,6 +12,8 @@ import { customerFirstName, type TemplateMergeContext } from "../domain/template
 import type { IntakeChannel, TicketCategory } from "../domain/category";
 import type { TicketPriority } from "../domain/priority";
 import type { TicketStatus } from "../domain/status";
+import type { EmailAttachmentMetadata, TicketEmailResources } from "../domain/email-resource-types";
+import { buildTicketEmailResources } from "./ticket-resources";
 import { listReplyTemplates } from "./reply-templates";
 import { listTicketPresence, type PresenceRow } from "./presence";
 import { listTicketActivity, type TicketActivityItem } from "./ticket-activity";
@@ -46,6 +49,7 @@ export type TicketDetailTicket = {
   messages: Array<{
     id: string;
     direction: "INBOUND" | "OUTBOUND" | "INTERNAL";
+    delivery: "SENT" | "HELD";
     fromAddress: string;
     toAddresses: string[];
     ccAddresses: string[];
@@ -91,6 +95,7 @@ export type TicketDetailTicket = {
 };
 
 export type TicketDetailWorkspace = {
+  resources: TicketEmailResources;
   activity: TicketActivityItem[];
   actorDesignation: string;
   actorId: string;
@@ -129,6 +134,7 @@ export type TicketDetailWorkspace = {
   }>;
   initialCc: string[];
   mergeContext: TemplateMergeContext;
+  outboundEmailEnabled: boolean;
   presence: { lines: string[]; replyBlocked: boolean };
   related: Array<{ id: string; number: string; subject: string }>;
   templates: Array<{ id: string; title: string; body: string }>;
@@ -158,9 +164,9 @@ type TicketDetailSource = {
   gmailThreadId: string;
   tags: string[];
   mailbox: { address: string };
-  messages: TicketDetailTicket["messages"];
+  messages: Array<Omit<TicketDetailTicket["messages"][number], "attachments"> & { htmlBody?: string | null; attachments: Array<TicketDetailTicket["messages"][number]["attachments"][number] & Partial<EmailAttachmentMetadata>> }>;
   statusEvents: TicketDetailTicket["statusEvents"];
-  attachments: TicketDetailTicket["attachments"];
+  attachments: Array<TicketDetailTicket["attachments"][number] & Partial<EmailAttachmentMetadata> & { messageId?: string | null }>;
   fileLinks: TicketDetailTicket["fileLinks"];
   aiInsights: TicketDetailTicket["aiInsights"];
   firstRespondedAt: Date | null;
@@ -202,6 +208,7 @@ export function toTicketDetailWorkspace(input: {
     extras: Array<{ user: FollowerPerson }>;
   };
   executives: Array<{ id: string; name: string; employeeId: string }>;
+  outboundEmailEnabled?: boolean;
 }): TicketDetailWorkspace {
   const { user, ticket } = input;
   const agents = [
@@ -224,8 +231,11 @@ export function toTicketDetailWorkspace(input: {
   const lastInbound = [...ticket.messages]
     .reverse()
     .find((message) => message.direction === "INBOUND");
+  const resources = buildTicketEmailResources(ticket);
+  const visibleEmailFiles = new Set([...resources.client.files, ...resources.ours.files].map((file) => file.id));
 
   return {
+    resources,
     activity: input.activity,
     actorDesignation: user.designation,
     actorId: user.id,
@@ -284,6 +294,7 @@ export function toTicketDetailWorkspace(input: {
       clientDue:
         ticket.clientDueAt?.toISOString() ?? ticket.clientDueLabel ?? null,
     },
+    outboundEmailEnabled: input.outboundEmailEnabled ?? false,
     presence: ticketPresenceView(input.presence),
     related: input.related,
     templates: input.templates.map((template) => ({
@@ -312,6 +323,7 @@ export function toTicketDetailWorkspace(input: {
       messages: ticket.messages.map((message) => ({
         id: message.id,
         direction: message.direction,
+        delivery: message.delivery,
         fromAddress: message.fromAddress,
         toAddresses: message.toAddresses,
         ccAddresses: message.ccAddresses,
@@ -324,7 +336,7 @@ export function toTicketDetailWorkspace(input: {
               designation: message.createdBy.designation,
             }
           : null,
-        attachments: message.attachments.map((attachment) => ({
+        attachments: message.attachments.filter((attachment) => message.direction === "INTERNAL" || visibleEmailFiles.has(attachment.id)).map((attachment) => ({
           id: attachment.id,
           fileName: attachment.fileName,
           mimeType: attachment.mimeType,
@@ -405,5 +417,6 @@ export async function loadTicketDetailWorkspace(
     client,
     followerState,
     executives,
+    outboundEmailEnabled: isOutboundEmailEnabled(),
   });
 }

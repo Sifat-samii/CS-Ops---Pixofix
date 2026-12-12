@@ -1,9 +1,9 @@
 # Database integrity and hot-path indexes
 
 Date: 2026-09-02  
-Last updated: 2026-09-02  
+Last updated: 2026-11-02  
 Status: Approved, shipped  
-Related: [authentication-and-database-security.md](../../authentication-and-database-security.md), [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md), [2026-09-02-shift-boundary-attendance-design.md](./2026-09-02-shift-boundary-attendance-design.md) (`OvertimeEntry.extraMinutes >= 0` after the later attendance migration)
+Related: [authentication-and-database-security.md](../../authentication-and-database-security.md), [2026-08-30-ticket-detail-workspace-design.md](./2026-08-30-ticket-detail-workspace-design.md), [2026-09-02-shift-boundary-attendance-design.md](./2026-09-02-shift-boundary-attendance-design.md) (`OvertimeEntry.extraMinutes >= 0` after the later attendance migration), later `20260922120000_serialize_leave_overlap` (employee-row lock before the leave overlap check)
 
 ## Goal
 
@@ -14,7 +14,7 @@ Put the CS Ops invariants that already exist in TypeScript into PostgreSQL, reco
 - Keep the SQL-only partial unique `Ticket_mailboxId_gmailThreadId_open_key` (`status <> CLOSED`). Guard it with `IF NOT EXISTS` and an integration assertion against `pg_indexes`.
 - Add nullable `AuditLog.ticketId` (FK to `Ticket`, `ON DELETE SET NULL`). Backfill from `details->>'ticketId'` where that ticket still exists.
 - Partial unique: one open `AvailabilityInterval` per user (`endedAt IS NULL`).
-- Trigger on `LeaveRequest`: PENDING/APPROVED ranges per user must not overlap (`daterange &&`). App overlap errors stay the user-facing copy.
+- Trigger on `LeaveRequest`: PENDING/APPROVED ranges per user must not overlap (`daterange &&`). App overlap errors stay the user-facing copy. Later `20260922120000_serialize_leave_overlap` locks that employee’s `User` row (`FOR UPDATE`) before the range check so concurrent inserts cannot race under READ COMMITTED.
 - Unique `lower(ClientContact.email)` where email is not null and `kind IN ('POC', 'CC')`. `INTERNAL` staff CCs (the same Pixofix address on many accounts) are excluded. App create/update maps POC/CC collisions to a domain error. Ingest sets `Ticket.clientId` from POC/CC only.
 - CHECKs: `LeaveRequest.endDate >= startDate`, `RosterWeek.weekEnd >= weekStart`, `OvertimeEntry.extraMinutes > 0` in this migration (later relaxed to `>= 0` in `20260902120000_shift_boundary_attendance` so a running self-start may store `0` until the run ends), `DirectPair.userIdLow < userIdHigh`, `EmailEvent.status` in the known ingest set.
 - Drop unused `ticket_number_seq`.

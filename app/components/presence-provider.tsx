@@ -16,7 +16,7 @@ import {
   type PresenceIndicator,
 } from "../../lib/presence/domain/indicator";
 
-const POLL_MS = 3000;
+const POLL_MS = 5000;
 
 type PresenceContextValue = {
   refresh: () => Promise<void>;
@@ -47,15 +47,16 @@ export function PresenceProvider({
   }
   const statuses = polled ?? initialStatuses;
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (fresh: boolean) => {
     if (document.hidden || refreshInFlight.current) {
       return;
     }
     refreshInFlight.current = true;
     try {
-      const response = await fetch("/api/presence", {
-        cache: "no-store",
-      });
+      const response = await fetch(
+        fresh ? "/api/presence?fresh=1" : "/api/presence",
+        { cache: "no-store" },
+      );
       if (!response.ok) {
         return;
       }
@@ -70,15 +71,16 @@ export function PresenceProvider({
       refreshInFlight.current = false;
     }
   }, []);
+  const refresh = useCallback(() => load(true), [load]);
 
   useEffect(() => {
     const bootstrap = window.setTimeout(() => {
-      void refresh();
+      void load(false);
     }, 0);
-    const timer = window.setInterval(refresh, POLL_MS);
+    const timer = window.setInterval(() => void load(false), POLL_MS);
     const onVisible = () => {
       if (!document.hidden) {
-        void refresh();
+        void load(false);
       }
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -87,7 +89,7 @@ export function PresenceProvider({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refresh]);
+  }, [load]);
 
   const value = useMemo(
     () => ({

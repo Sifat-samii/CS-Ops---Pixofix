@@ -38,7 +38,11 @@ import {
 } from "../domain/status";
 import { mailboxPurpose, type MailboxPurpose } from "../domain/mailbox-purpose";
 import { formatTicketNumber } from "../domain/ticket-number";
-import { workstreamForMailbox, type TicketWorkstream } from "../domain/workstream";
+import {
+  CLIENT_SUPPORT_WORKSTREAM,
+  workstreamForMailbox,
+  type TicketWorkstream,
+} from "../domain/workstream";
 import { ensureSlaPolicies } from "./sla-policies";
 import {
   assignTicket as assignTicketToExecutive,
@@ -459,6 +463,7 @@ export async function recordAgentReply(
     inReplyTo?: string;
     referencesHeader?: string;
     sentAt: Date;
+    delivery?: "SENT" | "HELD";
     afterStatus?: TicketStatus;
   },
 ) {
@@ -473,6 +478,7 @@ export async function recordAgentReply(
         ticketId: ticket.id,
         gmailMessageId: input.gmailMessageId,
         direction: "OUTBOUND",
+        delivery: input.delivery ?? "SENT",
         fromAddress: input.fromAddress,
         toAddresses: input.toAddresses,
         ccAddresses: input.ccAddresses ?? [],
@@ -853,7 +859,7 @@ export function buildTicketListWhere(
 
   return {
     actionable,
-    workstream: filter.workstream,
+    workstream: filter.workstream ?? CLIENT_SUPPORT_WORKSTREAM,
     ...assignmentFilter,
     AND: extraFilters.length > 0 ? extraFilters : undefined,
   };
@@ -961,11 +967,13 @@ const ticketDetailInclude = {
       ticketId: true,
       gmailMessageId: true,
       direction: true,
+      delivery: true,
       fromAddress: true,
       toAddresses: true,
       ccAddresses: true,
       subject: true,
       textBody: true,
+      htmlBody: true,
       inReplyTo: true,
       referencesHeader: true,
       sentAt: true,
@@ -979,6 +987,10 @@ const ticketDetailInclude = {
           mimeType: true,
           sizeBytes: true,
           scanStatus: true,
+          gmailPartId: true,
+          contentId: true,
+          contentDisposition: true,
+          emailResourceKind: true,
         },
         orderBy: { createdAt: "asc" as const },
       },
@@ -1025,6 +1037,17 @@ export async function getTicketForUser(
       include: ticketDetailInclude,
     });
   });
+}
+
+/** Same view rules as getTicketForUser without loading the thread. */
+export async function assertTicketViewAccess(
+  prisma: PrismaClient,
+  ticketId: string,
+  actor: TicketActor,
+): Promise<void> {
+  await prisma.$transaction((transaction) =>
+    assertTicketAccess(transaction, ticketId, actor),
+  );
 }
 
 export { markTicketRead, listReadCursorsForTickets } from "./read-cursor";

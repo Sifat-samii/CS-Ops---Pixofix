@@ -361,21 +361,32 @@ export async function ensureStandingRoster(
       pattern = patternFromSlots(sourceSlots);
       await writeStandingPlan(db, pattern);
     }
-    const created = await db.rosterWeek.create({
-      data: {
-        weekStart: bounds.weekStart,
-        weekEnd: bounds.weekEnd,
-        ...rosterWeekIsoFields(bounds.weekStart),
-        status: "PUBLISHED",
-        createdById: actorId,
-        publishedAt: new Date(),
-        slots: {
-          create: sourceSlots,
+    try {
+      const created = await db.rosterWeek.create({
+        data: {
+          weekStart: bounds.weekStart,
+          weekEnd: bounds.weekEnd,
+          ...rosterWeekIsoFields(bounds.weekStart),
+          status: "PUBLISHED",
+          createdById: actorId,
+          publishedAt: new Date(),
+          slots: {
+            create: sourceSlots,
+          },
         },
-      },
-      select: { id: true },
-    });
-    currentId = created.id;
+        select: { id: true },
+      });
+      currentId = created.id;
+    } catch (error) {
+      if (!isUniqueConstraintViolation(error, "weekStart")) {
+        throw error;
+      }
+      const raced = await db.rosterWeek.findUnique({
+        where: { weekStart: bounds.weekStart },
+        select: { id: true },
+      });
+      currentId = raced?.id ?? null;
+    }
   } else if (current) {
     currentId = current.id;
   }
@@ -481,14 +492,23 @@ export async function createShift(
   assertShiftOrder(startTime, endTime);
   const maxSort = await db.shift.aggregate({ _max: { sortOrder: true } });
   try {
-    const shift = await db.shift.create({
-      data: {
-        name,
-        startTime,
-        endTime,
-        sortOrder: (maxSort._max.sortOrder ?? 0) + 1,
-      },
+    const retired = await db.shift.findFirst({
+      where: { name, active: false },
+      select: { id: true },
     });
+    const shift = retired
+      ? await db.shift.update({
+          where: { id: retired.id },
+          data: { startTime, endTime, active: true },
+        })
+      : await db.shift.create({
+          data: {
+            name,
+            startTime,
+            endTime,
+            sortOrder: (maxSort._max.sortOrder ?? 0) + 1,
+          },
+        });
     const ordered = await reindexShiftSortOrders(db);
     await db.auditLog.create({
       data: {
@@ -509,7 +529,7 @@ export async function createShift(
 
 export async function removeShift(
   db: Db,
-  input: { actorId: string; shiftId: string },
+  input: { actorId: string; shiftId: string; now?: Date },
 ): Promise<void> {
   await ensureDefaultShifts(db);
   const shift = await db.shift.findFirst({
@@ -521,8 +541,12 @@ export async function removeShift(
   if (isBaseShiftId(shift.id)) {
     throw new Error(ROSTER_ERRORS.BASE_SHIFT_LOCKED);
   }
-  await db.rosterSlot.deleteMany({ where: { shiftId: shift.id } });
-  await db.shift.delete({ where: { id: shift.id } });
+  const today = calendarDateInTimeZone(input.now ?? new Date());
+  await db.rosterSlot.deleteMany({
+    where: { shiftId: shift.id, workDate: { gte: today } },
+  });
+  await db.rosterPatternSlot.deleteMany({ where: { shiftId: shift.id } });
+  await db.shift.update({ where: { id: shift.id }, data: { active: false } });
   await db.auditLog.create({
     data: {
       actorId: input.actorId,
@@ -770,6 +794,9 @@ export async function createNextWeekDraft(
     select: { id: true, status: true },
   });
   if (existing) {
+    if (existing.status === "PUBLISHED") {
+      throw new Error(ROSTER_ERRORS.RESET_PUBLISHED);
+    }
     await replaceWeekSlots(db, existing.id, slots);
     const week = await db.rosterWeek.findUniqueOrThrow({
       where: { id: existing.id },

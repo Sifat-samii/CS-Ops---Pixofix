@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "../../../generated/prisma/client";
-import { dateKey } from "../../hr/calendar";
+import { addUtcDays, calendarDateInTimeZone, dateKey } from "../../hr/calendar";
 import { shiftWindow, type ShiftWindow } from "../domain/clock";
 import { ATTENDANCE_ERRORS } from "../domain/errors";
 import {
@@ -112,8 +112,9 @@ async function coveringShift(
   userId: string,
   now: Date,
 ): Promise<SlotContext | null> {
+  const today = calendarDateInTimeZone(now);
   const slots = await db.rosterSlot.findMany({
-    where: { userId },
+    where: { userId, workDate: { gte: addUtcDays(today, -1), lte: today } },
     select: {
       workDate: true,
       shiftId: true,
@@ -170,11 +171,14 @@ async function autoSignOffUser(
   now: Date,
 ): Promise<void> {
   const rows = await loadOvertimeRows(prisma, open.userId, open.workDate);
-  await prisma.$transaction(async (transaction) => {
-    await transaction.attendanceDay.update({
-      where: { id: open.id },
+  const claimed = await prisma.$transaction(async (transaction) => {
+    const signed = await transaction.attendanceDay.updateMany({
+      where: { id: open.id, signOffAt: null },
       data: { signOffAt: now, updatedById: open.userId },
     });
+    if (signed.count === 0) {
+      return false;
+    }
     await closeOpenIntervals(transaction, open.userId, now);
     for (const row of rows) {
       if (row.startedAt && !row.endedAt) {
@@ -193,7 +197,11 @@ async function autoSignOffUser(
         },
       },
     });
+    return true;
   });
+  if (!claimed) {
+    return;
+  }
   await revokeAllAuthSessions(prisma, open.userId, now);
   await releaseAssignedWorkForAutoSignOff(prisma, {
     userId: open.userId,
@@ -300,9 +308,14 @@ async function reconcileUser(
 export async function reconcileShiftBoundaries(
   prisma: PrismaClient,
   now: Date = new Date(),
+  scope: { userId?: string } = {},
 ): Promise<void> {
   const openRows = await prisma.attendanceDay.findMany({
-    where: { clockInAt: { not: null }, signOffAt: null },
+    where: {
+      clockInAt: { not: null },
+      signOffAt: null,
+      ...(scope.userId ? { userId: scope.userId } : {}),
+    },
     select: { userId: true },
   });
   const userIds = [...new Set(openRows.map((row) => row.userId))];

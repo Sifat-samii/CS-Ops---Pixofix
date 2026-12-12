@@ -3,6 +3,7 @@ node_modules/
 
 # Next.js and test output
 .next/
+next-env.d.ts
 .next-e2e/
 .next-e2e-*/
 out/

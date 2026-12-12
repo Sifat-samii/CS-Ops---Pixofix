@@ -1,8 +1,10 @@
 # Gmail Pub/Sub and watch renewal
 
-Last updated: 2026-09-08
+Last updated: 2026-11-02
 
 Live ingest uses Gmail `users.watch` → Pub/Sub push → `POST /api/webhooks/gmail` as a **faster path**. The worker poll (`history.list` / catch-up `messages.list`) is the path that must keep mail moving. Replies send through the same mailbox OAuth client.
+
+Portal mailbox ingest is **paused** (`mailboxIngestEnabled`): webhook events for portal addresses are dropped, watch/sync skips that mailbox, and no new `ORDER_DESK` tickets are created. Leave portal credentials in `.env` if they exist; do not expect portal tickets until the separate order flow. Outbound Gmail is separately gated by `OUTBOUND_EMAIL_ENABLED` (default off).
 
 ## Google Cloud
 

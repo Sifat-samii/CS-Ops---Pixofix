@@ -4,7 +4,7 @@ Date: 2026-09-01
 Last updated: 2026-09-02  
 Status: Implemented
 
-This file is **authoritative** for Ticket Management left-rail chrome (the **Views** kicker removal), the extra **system views**, per-role rail order, and the Admin **Noise** section. Query semantics, bulk actions, Claim-first, and `canOpen` still follow [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md) and [2026-09-01-executive-release-reason-design.md](./2026-09-01-executive-release-reason-design.md) except where this file names a new system view or rail group. Workstream listing (both streams by default; Admin **Client mail** / **Portal mail**) follows [2026-09-02-portal-mail-workspace-design.md](./2026-09-02-portal-mail-workspace-design.md). Flush workspace chrome still follows [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md) except the left-rail header and the Noise group.
+This file is **authoritative** for Ticket Management left-rail chrome (the **Views** kicker removal), the extra **system views**, per-role rail order, and the Admin **Noise** section. Query semantics, bulk actions, Claim-first, and `canOpen` still follow [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md) and [2026-09-01-executive-release-reason-design.md](./2026-09-01-executive-release-reason-design.md) except where this file names a new system view or rail group. Workstream listing is paused to client-support only ([portal-mail spec](./2026-09-02-portal-mail-workspace-design.md)). **Client mail** / **Portal mail** are retired from the rail (`RETIRED_TICKET_VIEW_SLUGS`). Flush workspace chrome still follows [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md) except the left-rail header and the Noise group.
 
 Related: [2026-08-29-ticket-views-design.md](./2026-08-29-ticket-views-design.md), [2026-08-31-ticket-views-workspace-chrome-design.md](./2026-08-31-ticket-views-workspace-chrome-design.md), [2026-09-01-executive-release-reason-design.md](./2026-09-01-executive-release-reason-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
 
@@ -41,15 +41,13 @@ Existing system views stay. New work views are inserted in the orders below. Sha
 
 1. All open  
 2. Unassigned  
-3. Client mail  
-4. Portal mail  
-5. New Clients  
-6. Resolved  
-7. Released  
-8. My open  
-9. My pending customer  
-10. My Resolved  
-11. Custom views (existing Manage list, current position sort)
+3. New Clients  
+4. Resolved  
+5. Released  
+6. My open  
+7. My pending customer  
+8. My Resolved  
+9. Custom views (existing Manage list, current position sort)
 
 Then a divider and a second group headed **Noise**, with one row **Noise emails**.
 
@@ -73,14 +71,12 @@ Noise group: `border-t` (or equivalent) after the last Ticket Views row, compact
 
 ## Predicates
 
-Every view lists both workstreams unless it names one (`client-mail` / `portal-mail`). Work views stay `work: WORK_ONLY`. Clocks are rolling from `now` (30 days = 30 × 24 hours for **New Clients**). `createdWithinHours` remains an engine helper and is not used by a listed view. URL overrides may narrow, never broaden.
+Every listed view is client-support only (`buildTicketListWhere` defaults to `CLIENT_SUPPORT`). `client-mail` / `portal-mail` are retired reserved slugs, not listed views. Work views stay `work: WORK_ONLY`. Clocks are rolling from `now` (30 days = 30 × 24 hours for **New Clients**). `createdWithinHours` remains an engine helper and is not used by a listed view. URL overrides may narrow, never broaden.
 
 | Slug | Name | Visible to | Conditions |
 |------|------|------------|------------|
-| `all-open` | All open | Admin | Unchanged. Live statuses, team-wide, work. Both workstreams. |
-| `unassigned` | Unassigned | Admin | Unchanged. Live, unassigned, work. Both workstreams. |
-| `client-mail` | Client mail | Admin | Live work, team-wide, `CLIENT_SUPPORT`. |
-| `portal-mail` | Portal mail | Admin | Live work, team-wide, `ORDER_DESK`. |
+| `all-open` | All open | Admin | Unchanged. Live statuses, team-wide, work. Client-support only. |
+| `unassigned` | Unassigned | Admin | Unchanged. Live, unassigned, work. Client-support only. |
 | `new-clients` | New Clients | Both | Work. `clientId` set. `Client.createdAt >= now - 30 days`. This ticket is the Client’s earliest **work** ticket (`createdAt` ascending, `id` ascending tie-break; `listFirstWorkTicketIdsSince`). Unmatched mail (`clientId` null) never matches. A first-row noise ticket does not occupy this slot. Executive: `assignmentScope: ME`. Admin: `ALL`. |
 | `resolved` | Resolved | Admin | Work. Statuses `RESOLVED` and `CLOSED`. Team-wide. |
 | `released` | Released | Admin | Work. Live statuses. `assignment` null. At least one `TicketRelease` row. Leaves the view on Claim. Admin Release writes no `TicketRelease`, so those tickets stay on **Unassigned**. |
@@ -114,7 +110,7 @@ Do not add Ticket columns or a parallel noise table. Do not expose the new condi
 
 `listTicketViews` / `listTicketViewsWithCounts` order by a per-role rail position, not a single shared array order. Noise is omitted from the Ticket Views group (`railGroup: "NOISE"`) and rendered in the second section. Rail counts remain base-view counts. Pagination and the table total remain the effective filter.
 
-Reserved slugs: `client-mail`, `portal-mail`, `new-clients`, `new-tickets` (retired; not a listed view), `resolved`, `released`, `my-resolved`, `noise-emails` (plus existing system slugs).
+Reserved slugs: `client-mail` and `portal-mail` (retired; not listed views), `new-clients`, `new-tickets` (retired; not a listed view), `resolved`, `released`, `my-resolved`, `noise-emails` (plus existing system slugs).
 
 ## UI details
 

@@ -1,13 +1,55 @@
 import { describe, expect, it } from "vitest";
 
-import { parseGmailApiMessage } from "../../lib/gmail/parse-message";
+import { parseGmailApiMessage, parseGmailApiMessageManifest } from "../../lib/gmail/parse-message";
 import type { GmailApiMessage } from "../../lib/gmail/parse-message";
+import { FakeGmailAdapter } from "../../lib/gmail/fake";
 
 function b64url(value: string) {
   return Buffer.from(value, "utf8").toString("base64url");
 }
 
 describe("parseGmailApiMessage", () => {
+  it("preserves MIME part identity, normalizes CID and disposition, and names inline images", () => {
+    const parsed = parseGmailApiMessage({ payload: { parts: [
+      { partId: "1.2", filename: "proof.png", mimeType: "image/png",
+        headers: [{ name: "Content-ID", value: " < proof @client > " },
+          { name: "Content-Disposition", value: ' INLINE; filename="proof.png"' }],
+        body: { data: b64url("image") } },
+      { mimeType: "image/jpeg", headers: [{ name: "Content-ID", value: "<body@client>" }],
+        body: { data: b64url("image") } },
+    ] } });
+    expect(parsed.attachments).toMatchObject([
+      { filename: "proof.png", gmailPartId: "1.2", contentId: "proof@client", contentDisposition: "inline" },
+      { filename: "part-0.1.jpg", gmailPartId: "0.1", contentId: "body@client" },
+    ]);
+  });
+
+  it("returns attachment manifests without decoding or exposing attachment data", () => {
+    const manifest = parseGmailApiMessageManifest({ id: "manifest", payload: { parts: [
+      { mimeType: "text/plain", body: { data: b64url("Keep the body.") } },
+      { partId: "2", filename: "proof.pdf", mimeType: "application/pdf",
+        body: { attachmentId: "large-file", size: 123 } },
+      { filename: "small.png", mimeType: "image/png", body: { data: b64url("embedded"), size: 8 } },
+    ] } });
+    expect(manifest.textBody).toBe("Keep the body.");
+    expect(manifest.attachments).toMatchObject([
+      { filename: "proof.pdf", gmailPartId: "2", sizeBytes: 123 },
+      { filename: "small.png", gmailPartId: "0.2", sizeBytes: 8 },
+    ]);
+    expect(manifest.attachments.every((part) => !("data" in part))).toBe(true);
+  });
+
+  it("keeps full fake-message bytes intact when returning a metadata-only manifest", async () => {
+    const adapter = new FakeGmailAdapter();
+    adapter.seed({ id: "fake", threadId: "thread", subject: "Proof", from: { email: "ada@example.com" },
+      to: [], cc: [], textBody: "See proof", sentAt: new Date(), attachments: [{ filename: "proof.png",
+        mimeType: "image/png", sizeBytes: 5, data: Buffer.from("image"), gmailPartId: "1", contentId: "proof" }] });
+    const manifest = await adapter.getMessageManifest("fake");
+    expect(manifest.attachments).toEqual([{ filename: "proof.png", mimeType: "image/png", sizeBytes: 5,
+      gmailPartId: "1", contentId: "proof" }]);
+    expect((await adapter.getMessage("fake")).attachments[0]?.data).toEqual(Buffer.from("image"));
+    expect(adapter.sent).toHaveLength(0);
+  });
   it("parses a plain-text message and From display name", () => {
     const message: GmailApiMessage = {
       id: "m-1",
@@ -88,6 +130,9 @@ describe("parseGmailApiMessage", () => {
         filename: "brief.pdf",
         mimeType: "application/pdf",
         sizeBytes: 9,
+        gmailPartId: "0.1",
+        contentId: undefined,
+        contentDisposition: undefined,
         data: Buffer.from("pdf-bytes"),
       },
     ]);

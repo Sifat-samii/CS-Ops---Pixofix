@@ -112,7 +112,6 @@ const ADMIN_NAVIGATION: NavigationGroup[] = [
     items: [
       { href: "/clients", label: "Clients" },
       { href: "/analytics", label: "Analytics" },
-      { href: "/payroll", label: "Payroll" },
       { href: "/notifications", label: "Notifications" },
     ],
   },

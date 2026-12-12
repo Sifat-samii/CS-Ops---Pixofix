@@ -39,7 +39,7 @@ export function TicketViewsFilters({
         name="q"
         placeholder="Search number, subject, or customer"
       />
-      <select className={fieldClass} defaultValue={state.status ?? ""} name="status">
+      <select aria-label="Status" className={fieldClass} defaultValue={state.status ?? ""} name="status">
         <option value="">All statuses</option>
         {TICKET_STATUSES.map((status) => (
           <option key={status} value={status}>
@@ -47,7 +47,7 @@ export function TicketViewsFilters({
           </option>
         ))}
       </select>
-      <select className={fieldClass} defaultValue={state.priority ?? ""} name="priority">
+      <select aria-label="Priority" className={fieldClass} defaultValue={state.priority ?? ""} name="priority">
         <option value="">All priorities</option>
         {TICKET_PRIORITIES.map((priority) => (
           <option key={priority} value={priority}>
@@ -55,7 +55,7 @@ export function TicketViewsFilters({
           </option>
         ))}
       </select>
-      <select className={fieldClass} defaultValue={state.mailbox ?? ""} name="mailbox">
+      <select aria-label="Mailbox" className={fieldClass} defaultValue={state.mailbox ?? ""} name="mailbox">
         <option value="">All mailboxes</option>
         {mailboxes.map((mailbox) => (
           <option key={mailbox.id} value={mailbox.id}>
@@ -65,6 +65,7 @@ export function TicketViewsFilters({
       </select>
       {workScope === "BOTH" ? (
         <select
+          aria-label="Work scope"
           className={fieldClass}
           defaultValue={state.work ? workToParam(state.work) : ""}
           name="work"
@@ -81,6 +82,7 @@ export function TicketViewsFilters({
         </div>
       )}
       <input
+        aria-label="Tag"
         className={`${fieldClass} w-28`}
         defaultValue={state.tag ?? ""}
         name="tag"

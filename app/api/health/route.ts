@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { hasGmailCredentials } from "../../../lib/gmail/credentials";
+import { isOutboundEmailEnabled } from "../../../lib/gmail/outbound-gate";
 import { watchExpiryAgeHours } from "../../../lib/gmail/watch";
 import { readWorkerHeartbeat } from "../../../lib/health/worker-heartbeat";
 import { isBullMQEnabled } from "../../../lib/jobs/queue";
@@ -12,6 +13,7 @@ export async function GET() {
     database: "unknown",
     ai: "degraded",
     queues: { bullmqEnabled: isBullMQEnabled() },
+    outboundEmail: isOutboundEmailEnabled() ? "enabled" : "disabled",
     workerLastTickAt: null as string | null,
     gmail: [] as Array<{
       address: string;

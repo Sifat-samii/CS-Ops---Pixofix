@@ -391,6 +391,99 @@ await ingestAttachment(
     body: Buffer.from("infected"),
   },
 );
+
+// Dedicated resource-panel fixture: all messages are stored directly and no mail is sent.
+await prisma.ticket.create({
+  data: {
+    id: "e2e-resource-ticket",
+    number: "S-900001",
+    mailboxId: mailbox.id,
+    gmailThreadId: "th-email-resources",
+    subject: "Email resource panel sample",
+    customerEmail: "resources@example.com",
+    slaPolicyId: assigned.ticket.slaPolicyId,
+    firstResponseDueAt: new Date("2026-11-05T00:00:00.000Z"),
+    resolutionDueAt: new Date("2026-11-06T00:00:00.000Z"),
+  },
+});
+const resourceUrl = "https://files.example.com/review?token=client-secret&version=2";
+await prisma.ticket.create({
+  data: {
+    id: "e2e-resource-empty", number: "S-900002", mailboxId: mailbox.id,
+    gmailThreadId: "th-email-resources-empty", subject: "Empty resource panel sample",
+    customerEmail: "empty-resources@example.com", slaPolicyId: assigned.ticket.slaPolicyId,
+    firstResponseDueAt: new Date("2026-11-05T00:00:00.000Z"),
+    resolutionDueAt: new Date("2026-11-06T00:00:00.000Z"),
+  },
+});
+await prisma.ticketMessage.createMany({
+  data: [
+    {
+      id: "e2e-resource-inbound",
+      ticketId: "e2e-resource-ticket",
+      gmailMessageId: "m-resource-inbound",
+      direction: "INBOUND",
+      fromAddress: "resources@example.com",
+      toAddresses: [mailbox.address],
+      subject: "Email resource panel sample",
+      textBody: `Please review the screenshot and reference: ${resourceUrl}`,
+      htmlBody: `<p>Please review the screenshot and <a href="${resourceUrl.replaceAll("&", "&amp;")}">Client reference</a>.</p><img src="cid:body-screenshot" alt="Screenshot"><div class="gmail_signature"><img src="cid:signature-logo" alt="Company logo"><a href="https://signature.example.com">Company website</a></div>`,
+      sentAt: new Date("2026-11-03T08:00:00.000Z"),
+    },
+    {
+      id: "e2e-resource-second-inbound",
+      ticketId: "e2e-resource-ticket",
+      gmailMessageId: "m-resource-second-inbound",
+      direction: "INBOUND",
+      fromAddress: "reviewer@example.com",
+      toAddresses: [mailbox.address],
+      subject: "Email resource panel sample",
+      textBody: `The same reference: ${resourceUrl}`,
+      htmlBody: `<a href="${resourceUrl.replaceAll("&", "&amp;")}">Client reference</a>`,
+      sentAt: new Date("2026-11-03T09:00:00.000Z"),
+    },
+    {
+      id: "e2e-resource-outbound",
+      ticketId: "e2e-resource-ticket",
+      gmailMessageId: "m-resource-outbound",
+      direction: "OUTBOUND",
+      delivery: "HELD",
+      fromAddress: mailbox.address,
+      toAddresses: ["resources@example.com"],
+      subject: "Email resource panel sample",
+      textBody: "Review our proof at https://proof.example.com/work?token=held-proof",
+      htmlBody: '<a href="https://proof.example.com/work?token=held-proof">Our proof</a>',
+      sentAt: new Date("2026-11-03T10:00:00.000Z"),
+    },
+    {
+      id: "e2e-resource-note",
+      ticketId: "e2e-resource-ticket",
+      gmailMessageId: "m-resource-note",
+      direction: "INTERNAL",
+      fromAddress: mailbox.address,
+      toAddresses: [],
+      subject: "Email resource panel sample",
+      textBody: "Internal note only https://internal.example.com/private",
+      sentAt: new Date("2026-11-03T11:00:00.000Z"),
+    },
+  ],
+});
+const resourcePng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXZkAAAAASUVORK5CYII=", "base64");
+for (const file of [
+  { messageId: "e2e-resource-inbound", fileName: "body-screenshot.png", mimeType: "image/png", contentId: "<body-screenshot>", emailResourceKind: "UNKNOWN" as const, body: resourcePng },
+  { messageId: "e2e-resource-inbound", fileName: "gmail-signature-logo.png", mimeType: "image/png", contentId: "<signature-logo>", emailResourceKind: "UNKNOWN" as const, body: resourcePng },
+  { messageId: "e2e-resource-outbound", fileName: "held-proof.pdf", mimeType: "application/pdf", body: Buffer.from("%PDF-1.4 held proof fixture") },
+  { messageId: "e2e-resource-note", fileName: "internal-only.pdf", mimeType: "application/pdf", body: Buffer.from("%PDF-1.4 internal fixture") },
+  { fileName: "older-unverified.pdf", mimeType: "application/pdf", emailResourceKind: "UNKNOWN" as const, body: Buffer.from("%PDF-1.4 historical fixture") },
+]) {
+  await ingestAttachment(prisma, getObjectStore(), new MemoryAntivirus("CLEAN"), {
+    ticketId: "e2e-resource-ticket", mailboxId: mailbox.id, ...file,
+  });
+}
+await ingestAttachment(prisma, getObjectStore(), new MemoryAntivirus("INFECTED"), {
+  ticketId: "e2e-resource-ticket", mailboxId: mailbox.id, messageId: "e2e-resource-inbound",
+  fileName: "blocked-resource.pdf", mimeType: "application/pdf", body: Buffer.from("infected resource fixture"),
+});
 await prisma.client.create({
   data: {
     id: "e2e-client-bg",
@@ -452,6 +545,7 @@ const next = spawn(
       AUTH_TRUST_HOST: "true",
       AUTH_URL: `http://127.0.0.1:${e2ePort}`,
       PLAYWRIGHT: "1",
+      OUTBOUND_EMAIL_ENABLED: "false",
       PORT: e2ePort,
       NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
       PGLITE_BRIDGE_QUERY_TRAIL: "0",

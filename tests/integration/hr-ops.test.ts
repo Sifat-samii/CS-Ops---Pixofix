@@ -463,6 +463,14 @@ Someone,0000,Other Executive,1511
       shiftId: split.id,
       workDate: "2026-08-17",
     });
+    const pastSlot = await prisma.rosterSlot.create({
+      data: {
+        rosterWeekId: week.id,
+        userId: executive.id,
+        shiftId: split.id,
+        workDate: new Date("2026-08-16T00:00:00.000Z"),
+      },
+    });
 
     await expect(
       removeShift(prisma, { actorId: admin.id, shiftId: "shift-morning" }),
@@ -474,7 +482,7 @@ Someone,0000,Other Executive,1511
       removeShift(prisma, { actorId: admin.id, shiftId: "shift-night" }),
     ).rejects.toThrow(ROSTER_ERRORS.BASE_SHIFT_LOCKED);
 
-    await removeShift(prisma, { actorId: admin.id, shiftId: split.id });
+    await removeShift(prisma, { actorId: admin.id, shiftId: split.id, now });
 
     const board = await loadRosterBoard(prisma, {
       now,
@@ -485,7 +493,12 @@ Someone,0000,Other Executive,1511
       "Evening",
       "Night",
     ]);
-    expect(board.week?.slots).toEqual([]);
+    expect(
+      board.week?.slots.filter((slot) => slot.workDate === "2026-08-17"),
+    ).toEqual([]);
+    await expect(
+      prisma.rosterSlot.findUnique({ where: { id: pastSlot.id } }),
+    ).resolves.not.toBeNull();
 
     const restored = await createShift(prisma, {
       actorId: admin.id,

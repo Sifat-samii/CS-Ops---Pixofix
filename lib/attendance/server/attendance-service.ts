@@ -157,7 +157,7 @@ export async function getAttendanceBoard(
     select: { id: true, name: true, employeeId: true, role: true },
     orderBy: [{ name: "asc" }, { employeeId: "asc" }],
   });
-  const [slots, leaves, saved, shifts, calendar, intervals] =
+  const [slots, leaves, saved, shifts, calendar, intervals, overtimeUsers] =
     await Promise.all([
     db.rosterSlot.findMany({
       where: { workDate: { gte: from, lte: to } },
@@ -184,7 +184,18 @@ export async function getAttendanceBoard(
     db.availabilityInterval.findMany({
       where: { workDate: { gte: from, lte: to } },
     }),
+    db.overtimeEntry.findMany({
+      where: {
+        workDate: { gte: from, lte: to },
+        status: { in: ["PENDING", "APPROVED"] },
+        shiftId: { not: null },
+      },
+      select: { userId: true, workDate: true },
+    }),
   ]);
+  const overtimeKeys = new Set(
+    overtimeUsers.map((entry) => `${entry.userId}:${dateKey(entry.workDate)}`),
+  );
   const slotByUserDate = new Map(
     slots.map((slot) => [
       `${slot.userId}:${dateKey(slot.workDate)}`,
@@ -204,6 +215,7 @@ export async function getAttendanceBoard(
     workDate: Date;
     status: AttendanceStatus;
   }> = [];
+  const stale: Array<{ id: string; status: AttendanceStatus }> = [];
   const rows: AttendancePersonRow[] = [];
 
   for (const day of days) {
@@ -228,14 +240,20 @@ export async function getAttendanceBoard(
         continue;
       }
       const existing = savedByUserDate.get(key);
-      if (!existing) {
+      const writable = day.getTime() <= today.getTime();
+      const autoUnclocked =
+        existing?.source === "AUTO" && !existing.clockInAt;
+      if (!existing && writable) {
         missing.push({
           userId: person.id,
           workDate: day,
           status: suggestedStatus,
         });
+      } else if (autoUnclocked && existing.status !== suggestedStatus) {
+        stale.push({ id: existing.id, status: suggestedStatus });
       }
-      const status = existing?.status ?? suggestedStatus;
+      const status =
+        !existing || autoUnclocked ? suggestedStatus : existing.status;
       if (
         !matchesAttendanceSearch(person.name, person.employeeId, search) ||
         !matchesShiftFilter(slot?.shiftId ?? null, shiftFilter)
@@ -282,6 +300,12 @@ export async function getAttendanceBoard(
       skipDuplicates: true,
     });
   }
+  for (const row of stale) {
+    await db.attendanceDay.updateMany({
+      where: { id: row.id, source: "AUTO", clockInAt: null },
+      data: { status: row.status },
+    });
+  }
 
   const statusCounts = summarizeAttendance(rows.map((row) => row.status));
   return {
@@ -299,7 +323,8 @@ export async function getAttendanceBoard(
       earlyLeave: rows.filter((row) =>
         row.tags.some((tag) => tag.startsWith("Left early ")),
       ).length,
-      ot: 0,
+      ot: rows.filter((row) => overtimeKeys.has(`${row.userId}:${row.workDate}`))
+        .length,
     },
     companyHolidayName:
       from.getTime() === to.getTime()
@@ -735,7 +760,7 @@ export async function getClockMenuState(
     };
   }
   const now = input.now ?? new Date();
-  await reconcileShiftBoundaries(db as PrismaClient, now);
+  await reconcileShiftBoundaries(db as PrismaClient, now, { userId: user.id });
   const boundary = await loadOpenShiftBoundary(db, user.id, now);
   if (boundary.open) {
     const [assignedTicketCount, pendingHandoverCount] = await Promise.all([

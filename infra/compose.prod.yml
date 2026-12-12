@@ -9,6 +9,7 @@ services:
     environment:
       APP_DATABASE_URL: ${APP_DATABASE_URL:?Set APP_DATABASE_URL}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      OUTBOUND_EMAIL_ENABLED: ${OUTBOUND_EMAIL_ENABLED:-false}
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET}
       AUTH_RATE_LIMIT_SECRET: ${AUTH_RATE_LIMIT_SECRET:?Set AUTH_RATE_LIMIT_SECRET}
       AUTH_TRUST_HOST: "true"
@@ -37,6 +38,10 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      clamav:
         condition: service_healthy
     expose:
       - "3000"
@@ -85,6 +90,10 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      clamav:
         condition: service_healthy
     command: ["pnpm", "worker"]
 

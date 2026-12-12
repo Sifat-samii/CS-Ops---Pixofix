@@ -1,6 +1,7 @@
 import type { PrismaClient } from "../../../generated/prisma/client";
 import { slaBreachDedupeKey } from "../../notifications/domain/dedupe-keys";
 import { notifyUser } from "../../notifications/server/notification-service";
+import { CLIENT_SUPPORT_WORKSTREAM } from "../domain/workstream";
 
 export const FIRST_RESPONSE_BREACH = "FIRST_RESPONSE_BREACH";
 export const RESOLUTION_BREACH = "RESOLUTION_BREACH";
@@ -14,15 +15,18 @@ export async function processSlaBreaches(
   const candidates = await prisma.ticket.findMany({
     where: {
       actionable: true,
+      workstream: CLIENT_SUPPORT_WORKSTREAM,
       status: { not: "CLOSED" },
       OR: [
         {
           firstResponseDueAt: { lt: now },
           firstRespondedAt: null,
+          slaEvents: { none: { kind: FIRST_RESPONSE_BREACH } },
         },
         {
           resolutionDueAt: { lt: now },
           resolvedAt: null,
+          slaEvents: { none: { kind: RESOLUTION_BREACH } },
         },
       ],
     },

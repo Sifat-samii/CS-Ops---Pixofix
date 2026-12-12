@@ -163,7 +163,7 @@ describe("ticket views service", () => {
     expect(listed.rows.map((row) => row.id)).toEqual([openPending.id]);
   });
 
-  it("supports tags any/all across both workstreams", async () => {
+  it("supports tags any/all on client mail and hides paused portal mail", async () => {
     const mailbox = await createMailbox(prisma);
     const admin = await createUser(prisma, "ADMIN", "8301");
     const row = await createSeedTicket(prisma, mailbox.id, "tag-client", "tag-1");
@@ -196,17 +196,15 @@ describe("ticket views service", () => {
     });
 
     const listed = await listTicketsForView(prisma, { actor: admin, slug: view.slug });
-    expect(listed.rows.map((entry) => entry.id).sort()).toEqual(
-      [row.id, excludedOrder.id].sort(),
-    );
-    expect(listed.total).toBe(2);
+    expect(listed.rows.map((entry) => entry.id)).toEqual([row.id]);
+    expect(listed.total).toBe(1);
 
     const withCounts = await listTicketViewsWithCounts(prisma, { actor: admin });
     const counted = withCounts.views.find((entry) => entry.slug === view.slug);
-    expect(counted?.baseCount).toBe(2);
+    expect(counted?.baseCount).toBe(1);
   });
 
-  it("splits Client mail and Portal mail for Admin", async () => {
+  it("keeps paused portal mail out of Admin All open", async () => {
     const mailbox = await createMailbox(prisma);
     const admin = await createUser(prisma, "ADMIN", "8301");
     const client = await createSeedTicket(prisma, mailbox.id, "mail-client", "mc-1");
@@ -216,24 +214,12 @@ describe("ticket views service", () => {
       data: { workstream: "ORDER_DESK" },
     });
 
-    const clientListed = await listTicketsForView(prisma, {
-      actor: admin,
-      slug: "client-mail",
-    });
-    const portalListed = await listTicketsForView(prisma, {
-      actor: admin,
-      slug: "portal-mail",
-    });
     const allOpen = await listTicketsForView(prisma, {
       actor: admin,
       slug: "all-open",
     });
 
-    expect(clientListed.rows.map((entry) => entry.id)).toEqual([client.id]);
-    expect(portalListed.rows.map((entry) => entry.id)).toEqual([portal.id]);
-    expect(allOpen.rows.map((entry) => entry.id).sort()).toEqual(
-      [client.id, portal.id].sort(),
-    );
+    expect(allOpen.rows.map((entry) => entry.id)).toEqual([client.id]);
   });
 
   it("combines saved conditions with URL overrides by narrowing only and clamps pagination", async () => {
@@ -565,8 +551,6 @@ describe("ticket views service", () => {
     expect(adminViews.map((view) => view.slug)).toEqual([
       "all-open",
       "unassigned",
-      "client-mail",
-      "portal-mail",
       "new-clients",
       "resolved",
       "released",
@@ -596,11 +580,8 @@ describe("ticket views service", () => {
     expect(executiveViews.some((view) => view.railGroup === "NOISE")).toBe(false);
 
     await expect(
-      resolveTicketView(prisma, { actor: executive, slug: "client-mail" }),
-    ).rejects.toThrow(/inaccessible/i);
-    await expect(
-      resolveTicketView(prisma, { actor: executive, slug: "portal-mail" }),
-    ).rejects.toThrow(/inaccessible/i);
+      resolveTicketView(prisma, { actor: admin, slug: "portal-mail" }),
+    ).rejects.toThrow(/not found/i);
     await expect(
       resolveTicketView(prisma, { actor: executive, slug: "released" }),
     ).rejects.toThrow(/inaccessible/i);

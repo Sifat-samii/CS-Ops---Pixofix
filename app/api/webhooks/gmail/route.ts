@@ -7,6 +7,7 @@ import {
 import { registerJobHandlers } from "../../../../lib/jobs/processors";
 import { gmailSyncQueue } from "../../../../lib/jobs/queue";
 import { getPrismaClient } from "../../../../lib/prisma";
+import { mailboxIngestEnabled } from "../../../../lib/tickets/domain/mailbox-purpose";
 
 registerJobHandlers();
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
         where: { address: decoded.emailAddress },
       })
     : null;
-  if (!mailbox) {
+  if (!mailbox || !mailboxIngestEnabled(mailbox.address)) {
     return NextResponse.json({ ok: true, ignored: true });
   }
 

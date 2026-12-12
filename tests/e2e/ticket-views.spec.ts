@@ -22,8 +22,8 @@ test("Admin manages Ticket Views, pagination semantics, and tag bulk actions", a
   await expect(page.getByRole("heading", { name: "Ticket Views" })).toBeVisible();
   await expect(viewsRail.getByRole("link", { name: /^All open/i })).toBeVisible();
   await expect(viewsRail.getByRole("link", { name: /^Unassigned/i })).toBeVisible();
-  await expect(viewsRail.getByRole("link", { name: /^Client mail/i })).toBeVisible();
-  await expect(viewsRail.getByRole("link", { name: /^Portal mail/i })).toBeVisible();
+  await expect(viewsRail.getByRole("link", { name: /^Client mail/i })).toHaveCount(0);
+  await expect(viewsRail.getByRole("link", { name: /^Portal mail/i })).toHaveCount(0);
   await expect(viewsRail.getByRole("link", { name: /^New Clients/i })).toBeVisible();
   await expect(viewsRail.getByRole("link", { name: /^New tickets/i })).toHaveCount(0);
   await expect(viewsRail.getByRole("link", { name: /^Resolved/i })).toBeVisible();
@@ -195,29 +195,19 @@ test("CS Executive sees assignment-scoped views and no management controls", asy
   await expect(page.getByText("VPN access request")).toHaveCount(0);
 });
 
-test("Ticket Views lists portal mail on All open and Portal mail, not Client mail", async ({
+test("Ticket Views lists client mail only while portal mail is paused", async ({
   page,
 }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await page.goto("/workspace/tickets");
-  await expect(page.getByRole("link", { name: /Client mail/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Portal mail/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Client mail/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Portal mail/ })).toHaveCount(0);
   const allOpenFilters = page.getByRole("form", { name: "Filter this view" });
   await allOpenFilters.getByRole("textbox", { name: "Search tickets in this view" }).fill("Order desk seed ticket");
   await allOpenFilters.getByRole("button", { name: "Apply" }).click();
   await expect(
-    page.getByRole("table").getByRole("link", { name: "Order desk seed ticket" }).first(),
-  ).toBeVisible();
-
-  await page.getByRole("link", { name: /Client mail/ }).click();
-  await expect(page).toHaveURL(/v=client-mail/);
-  await expect(page.getByRole("link", { name: "Order desk seed ticket" })).toHaveCount(0);
-
-  await page.getByRole("link", { name: /Portal mail/ }).click();
-  await expect(page).toHaveURL(/v=portal-mail/);
-  await expect(
-    page.getByRole("table").getByRole("link", { name: "Order desk seed ticket" }).first(),
-  ).toBeVisible();
+    page.getByRole("table").getByRole("link", { name: "Order desk seed ticket" }),
+  ).toHaveCount(0);
 
   await page.goto("/workspace/tickets");
   const invoiceFilters = page.getByRole("form", { name: "Filter this view" });

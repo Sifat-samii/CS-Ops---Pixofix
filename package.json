@@ -10,7 +10,7 @@
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
@@ -23,6 +23,7 @@
     "db:activate-all": "tsx scripts/activate-all-users.ts",
     "db:seed-sops": "tsx scripts/seed-sops.ts",
     "gmail:auth": "tsx scripts/gmail-auth.ts",
+    "tickets:repair-resources": "tsx scripts/repair-ticket-resources.ts",
     "worker": "tsx worker.ts",
     "release:check": "pnpm lint && pnpm typecheck && pnpm prisma:validate && pnpm test && pnpm test:integration && pnpm test:e2e && pnpm build"
   },
@@ -40,6 +41,7 @@
     "lucide-react": "^1.31.0",
     "next": "^16.3.5",
     "next-auth": "^5.0.0-beta.32",
+    "parse5": "^7.3.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "zod": "^4.4.3"

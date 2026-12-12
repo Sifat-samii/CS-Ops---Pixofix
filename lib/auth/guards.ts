@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { cache } from "react";
 
 import type { AppRole } from "./authorization";
 
@@ -43,11 +44,15 @@ export function evaluateUserAccess(
   return user;
 }
 
+const currentSession = cache(async () => {
+  const { auth } = await import("../../auth");
+  return auth();
+});
+
 export async function requireUser(
   options: { allowPasswordChange?: boolean } = {},
 ): Promise<AuthenticatedUser & { sessionId: string }> {
-  const { auth } = await import("../../auth");
-  const session = await auth();
+  const session = await currentSession();
   const user = session?.user;
 
   if (

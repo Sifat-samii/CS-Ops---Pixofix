@@ -72,7 +72,9 @@ async function tick() {
   }
 }
 
-await tick();
-setInterval(() => {
-  void tick();
-}, intervalMs);
+async function loop() {
+  await tick();
+  setTimeout(() => void loop(), intervalMs);
+}
+
+await loop();

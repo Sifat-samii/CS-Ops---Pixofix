@@ -2,11 +2,6 @@ import { ComingLater } from "../../components/coming-later";
 import { requiredRolesForPath } from "../../../lib/auth/authorization";
 import { requireRole } from "../../../lib/auth/guards";
 
-const TITLES: Record<string, string> = {
-  analytics: "Analytics",
-  sop: "SOP",
-};
-
 export default async function ProtectedSectionPage({
   params,
 }: {
@@ -15,5 +10,5 @@ export default async function ProtectedSectionPage({
   const { section } = await params;
   const pathname = `/${section}`;
   await requireRole(requiredRolesForPath(pathname));
-  return <ComingLater title={TITLES[section] ?? "Protected workspace"} />;
+  return <ComingLater title="Protected workspace" />;
 }

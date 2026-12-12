@@ -31,6 +31,7 @@ type ThreadAttachment = {
 type ThreadMessage = {
   id: string;
   direction: "INBOUND" | "OUTBOUND" | "INTERNAL";
+  delivery?: "SENT" | "HELD";
   fromAddress: string;
   toAddresses: string[];
   ccAddresses: string[];
@@ -136,6 +137,7 @@ function MessageBubble({
   const cc = conversationCcForDisplay(message.ccAddresses, mailboxAddress);
   const isInbound = message.direction === "INBOUND";
   const isOutbound = message.direction === "OUTBOUND";
+  const isHeld = isOutbound && message.delivery === "HELD";
   const senderLabel =
     isOutbound && message.createdBy
       ? message.createdBy.name
@@ -179,9 +181,11 @@ function MessageBubble({
     >
       <div
         className={`w-full max-w-[min(100%,48rem)] rounded-xl border px-3 py-2.5 shadow-[0_1px_3px_rgb(15_23_42_/_0.06)] ${
-          isOutbound
-            ? "rounded-br-md border-success/25 bg-success/[0.07]"
-            : "rounded-bl-md border-accent/25 bg-accent/[0.06]"
+          isHeld
+            ? "rounded-br-md border-dashed border-warning/50 bg-warning/[0.06]"
+            : isOutbound
+              ? "rounded-br-md border-success/25 bg-success/[0.07]"
+              : "ticket-inbound-letter rounded-bl-md border-accent/25 bg-[#f6f8ff]"
         }`}
       >
         <header className="flex flex-nowrap items-center justify-between gap-2">
@@ -192,6 +196,14 @@ function MessageBubble({
           >
             {senderLabel}
           </h3>
+          {isHeld ? (
+            <span
+              className="shrink-0 rounded-md border border-warning/50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning"
+              title="Outbound email was off when this reply was saved. The client did not receive it."
+            >
+              Not sent
+            </span>
+          ) : null}
           <time
             className="shrink-0 text-[11px] font-medium leading-4 tabular-nums text-text-primary/70"
             dateTime={message.sentAt}

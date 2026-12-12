@@ -58,6 +58,13 @@ export function TicketMetadataPanel({
     client: { id: string; internalName: string } | null;
   };
 }) {
+  const triageKey = [
+    ticket.category,
+    ticket.intakeChannel,
+    ticket.actionable,
+    ticket.projectReference ?? "",
+    ticket.clientDueLabel ?? "",
+  ].join("|");
   return (
     <div className="px-3.5 py-3">
       <Property label="Requester">
@@ -120,6 +127,7 @@ export function TicketMetadataPanel({
       <Property label="Type">
         {canWork ? (
           <TypeOrTopicForm
+            key={triageKey}
             actionable={ticket.actionable}
             category={ticket.category}
             clientDueLabel={ticket.clientDueLabel}
@@ -134,7 +142,11 @@ export function TicketMetadataPanel({
       </Property>
       <Property label="Priority">
         {canWork ? (
-          <PriorityForm priority={ticket.priority} ticketId={ticket.id} />
+          <PriorityForm
+            key={ticket.priority}
+            priority={ticket.priority}
+            ticketId={ticket.id}
+          />
         ) : (
           <p className="text-sm">{priorityLabel(ticket.priority)}</p>
         )}
@@ -142,6 +154,7 @@ export function TicketMetadataPanel({
       <Property label="Topic">
         {canWork ? (
           <TypeOrTopicForm
+            key={triageKey}
             actionable={ticket.actionable}
             category={ticket.category}
             clientDueLabel={ticket.clientDueLabel}
@@ -180,7 +193,7 @@ function PriorityForm({
   ticketId: string;
   priority: TicketPriority;
 }) {
-  const [state, action] = useActionState(updateTicketPriorityAction, emptyState);
+  const [state, action, isPending] = useActionState(updateTicketPriorityAction, emptyState);
   return (
     <form action={action}>
       <input name="ticketId" type="hidden" value={ticketId} />
@@ -189,7 +202,9 @@ function PriorityForm({
       </label>
       <select
         className="ui-field min-h-8 w-full px-2 py-1.5 text-sm shadow-sm"
+        aria-busy={isPending}
         defaultValue={priority}
+        disabled={isPending}
         id={`priority-${ticketId}`}
         name="priority"
         onChange={(event) => event.currentTarget.form?.requestSubmit()}
@@ -222,7 +237,7 @@ function TypeOrTopicForm({
   projectReference: string | null;
   ticketId: string;
 }) {
-  const [state, action] = useActionState(updateTicketTriageAction, emptyState);
+  const [state, action, isPending] = useActionState(updateTicketTriageAction, emptyState);
   const selectId = `${field}-${ticketId}`;
   return (
     <form action={action}>
@@ -240,7 +255,9 @@ function TypeOrTopicForm({
       </label>
       <select
         className="ui-field min-h-8 w-full px-2 py-1.5 text-sm shadow-sm"
+        aria-busy={isPending}
         defaultValue={field === "category" ? category : intakeChannel}
+        disabled={isPending}
         id={selectId}
         name={field}
         onChange={(event) => event.currentTarget.form?.requestSubmit()}

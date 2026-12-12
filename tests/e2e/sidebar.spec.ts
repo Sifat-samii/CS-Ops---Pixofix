@@ -32,6 +32,7 @@ test("desktop sidebar collapses to icons and reveals names on hover", async ({
   ).toHaveCount(0);
   const nav = page.getByLabel("Primary navigation");
   await expect(nav.getByText("Ticket Management")).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Payroll" })).toHaveCount(0);
 
   const collapse = page.getByRole("button", { name: "Collapse sidebar" });
   await expect(page.locator(".sidebar-collapse-chip")).toHaveCSS("opacity", "0");

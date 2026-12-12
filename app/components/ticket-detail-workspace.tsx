@@ -27,6 +27,7 @@ import { TicketGuidancePanel } from "./ticket-guidance-panel";
 import { TicketMetadataPanel } from "./ticket-metadata-panel";
 import { TicketConversationWithPresence } from "./ticket-presence-banner";
 import { TicketChromeBadge } from "./ticket-chrome-badge";
+import { TicketNewReplyBanner } from "./ticket-new-reply-banner";
 import { TicketThread } from "./ticket-thread";
 import { TicketWorkspaceShell } from "./ticket-workspace-shell";
 
@@ -50,6 +51,7 @@ export function TicketDetailView({
     history,
     initialCc,
     mergeContext,
+    outboundEmailEnabled,
     presence,
     related,
     templates,
@@ -100,7 +102,7 @@ export function TicketDetailView({
       }
       center={
         <Fragment key="ticket-workspace-center">
-        <div className="grid h-full min-h-0 grid-rows-[auto_minmax(12rem,1fr)_auto] overflow-hidden">
+        <div className="ticket-conversation-content grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(12rem,1fr)_auto] overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2 shadow-[0_1px_8px_rgb(15_23_42_/_0.04)]">
             <div className="min-w-0">
               <h2 className="truncate text-[15px] font-semibold tracking-[-0.03em]">
@@ -121,7 +123,7 @@ export function TicketDetailView({
                   </span>
                 </span>
                 <span aria-hidden>·</span>
-                <span className="shrink-0 truncate">
+                <span className="min-w-0 truncate">
                   Via {ticket.mailboxAddress}
                 </span>
               </p>
@@ -140,7 +142,8 @@ export function TicketDetailView({
               </TicketChromeBadge>
             </div>
           </div>
-          <div className="h-full min-h-0 overflow-hidden">
+          <div className="relative h-full min-h-0 overflow-hidden">
+            <TicketNewReplyBanner key={ticket.id} ticketId={ticket.id} />
             <TicketThread
               mailboxAddress={ticket.mailboxAddress}
               messages={ticket.messages.map((message) => ({
@@ -166,7 +169,7 @@ export function TicketDetailView({
               ) : null}
             </section>
           ) : (
-            <div className="min-h-0 max-h-52 overflow-y-auto border-t border-border">
+            <div className="ticket-composer-scroll min-h-0 min-w-0 max-h-52 overflow-y-auto border-t border-border">
               <TicketConversationWithPresence
                 actorDesignation={actorDesignation}
                 actorName={actorName}
@@ -176,6 +179,7 @@ export function TicketDetailView({
                 initialPresence={presence}
                 mailboxAddress={ticket.mailboxAddress}
                 mergeContext={mergeContext}
+                outboundEmailEnabled={outboundEmailEnabled}
                 suggestedReply={latestInsight?.suggestedReply ?? null}
                 templates={templates}
                 ticketId={ticket.id}
@@ -201,8 +205,8 @@ export function TicketDetailView({
           }
           attachments={
             <TicketAttachmentsPanel
-              attachments={ticket.attachments}
-              fileLinks={ticket.fileLinks}
+              ticketId={ticket.id}
+              resources={workspace.resources}
             />
           }
           client={client}

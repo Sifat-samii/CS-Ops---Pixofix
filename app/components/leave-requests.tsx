@@ -2,7 +2,7 @@
 
 import { Check, X } from "lucide-react";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { calendarDateInTimeZone, dateKey } from "../../lib/hr/calendar";
@@ -189,14 +189,19 @@ function LeaveRequestFilters({ dateFrom, dateTo, filter, leaveType }: { dateFrom
 
 function LeaveRequestForm() {
   const [state, action] = useActionState(createLeaveRequestAction, emptyState);
+  const [startDate, setStartDate] = useState("");
   return (
     <form
       action={action}
+      aria-label="New leave request"
       className="ui-panel mb-6 space-y-3 p-4"
     >
       <h2 className="text-sm font-semibold">New request</h2>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="grid gap-1.5 text-sm font-medium">
+          Leave type
         <select
+          aria-label="Leave type"
           className="ui-field px-3 py-2 text-sm disabled:cursor-wait disabled:opacity-55"
           name="leaveType"
           required
@@ -207,25 +212,37 @@ function LeaveRequestForm() {
             </option>
           ))}
         </select>
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Start date
         <input
           className="ui-field px-3 py-2 text-sm disabled:cursor-wait disabled:opacity-55"
           name="startDate"
+          onChange={(event) => setStartDate(event.target.value)}
           required
           type="date"
         />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          End date
         <input
           className="ui-field px-3 py-2 text-sm disabled:cursor-wait disabled:opacity-55"
           name="endDate"
+          min={startDate || undefined}
           required
           type="date"
         />
+        </label>
       </div>
+      <label className="grid gap-1.5 text-sm font-medium">
+        Reason
       <textarea
         className="ui-field min-h-24 w-full px-3 py-2 text-sm"
         name="reason"
-        placeholder="Reason"
+        placeholder="Add context for your request…"
         required
       />
+      </label>
       <PendingButton pendingLabel="Submitting…">Submit request</PendingButton>
       <FormError message={state.error} />
     </form>

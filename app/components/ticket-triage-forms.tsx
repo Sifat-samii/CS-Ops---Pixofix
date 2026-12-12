@@ -8,11 +8,15 @@ import {
   type TicketActionState,
 } from "../(protected)/tickets/actions";
 import {
+  TICKET_CATEGORIES,
   type IntakeChannel,
   type TicketCategory,
 } from "../../lib/tickets/domain/category";
 import { categoryLabel } from "../../lib/tickets/domain/category-labels";
-import type { TicketPriority } from "../../lib/tickets/domain/priority";
+import {
+  priorityLabel,
+  type TicketPriority,
+} from "../../lib/tickets/domain/priority";
 import { PendingButton } from "./pending-button";
 
 const initialState: TicketActionState = {};
@@ -50,11 +54,15 @@ export function ApplyAiTriageForm({
       <input name="ticketId" type="hidden" value={ticketId} />
       <input name="insightId" type="hidden" value={insight.id} />
       <p className="text-xs text-muted">
-        Category: {categoryLabel(currentCategory)} →{" "}
-        {insight.category ?? "unchanged"}
+        Type: {categoryLabel(currentCategory)} →{" "}
+        {insight.category &&
+        (TICKET_CATEGORIES as readonly string[]).includes(insight.category)
+          ? categoryLabel(insight.category as TicketCategory)
+          : "unchanged"}
       </p>
       <p className="text-xs text-muted">
-        Priority: {currentPriority} → {insight.priority ?? "unchanged"}
+        Priority: {priorityLabel(currentPriority)} →{" "}
+        {insight.priority ? priorityLabel(insight.priority) : "unchanged"}
       </p>
       {insight.summary ? (
         <p className="text-sm text-muted">{insight.summary}</p>

@@ -1,5 +1,7 @@
 "use client";
 
+import { Modal as RosterModal } from "./modal";
+
 import { CalendarDays, FileSpreadsheet, GripVertical, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -36,7 +38,6 @@ import {
 import { isBaseShiftId, shiftColumnTone } from "../../lib/roster/domain/base-shifts";
 import { ROSTER_ERRORS } from "../../lib/roster/domain/errors";
 import type { RosterCsvUnmatchedReason } from "../../lib/roster/domain/roster-csv";
-import { readRosterSpreadsheetRowsFromBytes } from "../../lib/roster/domain/roster-spreadsheet";
 import { liveShiftWindows } from "../../lib/roster/domain/shift-clock";
 import type {
   RosterBoard,
@@ -70,6 +71,24 @@ type DragPayload = {
   workDate?: string;
 };
 
+function parseDragPayload(raw: string): DragPayload | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const value = JSON.parse(raw) as Partial<DragPayload>;
+    return typeof value.userId === "string"
+      ? {
+          userId: value.userId,
+          workDate:
+            typeof value.workDate === "string" ? value.workDate : undefined,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function RosterBoard({
   board,
   canEdit,
@@ -81,6 +100,7 @@ export function RosterBoard({
 }) {
   const selected = view === "next" ? board.nextWeek : board.week;
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [pending, startTransition] = useTransition();
   const leaveKeys = new Set(board.approvedLeaveKeys);
   const holidayDates = new Set(board.companyHolidayDates);
@@ -92,22 +112,12 @@ export function RosterBoard({
     ]),
   );
 
-  function dropOnShift(shiftId: string, workDate: string) {
-    if (!canEdit || !selected) {
-      return;
-    }
-    return async (event: DragEvent<HTMLElement>) => {
-      event.preventDefault();
-      const raw =
-        event.dataTransfer.getData("text/plain") ||
-        event.dataTransfer.getData("application/json");
-      if (!raw) {
-        return;
-      }
-      const payload = JSON.parse(raw) as DragPayload;
+  function assignToShift(userId: string, shiftId: string, workDate: string, previousWorkDate?: string) {
+      if (!canEdit || !selected || pending) return;
+      setNotice("");
       const formData = new FormData();
       formData.set("weekId", selected.id);
-      formData.set("userId", payload.userId);
+      formData.set("userId", userId);
       formData.set("shiftId", shiftId);
       formData.set("workDate", workDate);
       if (isWeeklyHolidayDate(parseDateKey(workDate), workingWeeklyDates)) {
@@ -118,7 +128,7 @@ export function RosterBoard({
         setError(ROSTER_ERRORS.COMPANY_HOLIDAY);
         return;
       }
-      if (leaveKeys.has(`${payload.userId}:${workDate}`)) {
+      if (leaveKeys.has(`${userId}:${workDate}`)) {
         const confirmed = window.confirm(ROSTER_ERRORS.LEAVE_CONFLICT);
         if (!confirmed) {
           return;
@@ -127,9 +137,41 @@ export function RosterBoard({
       }
       startTransition(async () => {
         const result = await assignRosterSlotAction(formData);
+        if (!result.error && previousWorkDate && previousWorkDate !== workDate) {
+          const source = new FormData();
+          source.set("weekId", selected.id);
+          source.set("userId", userId);
+          source.set("workDate", previousWorkDate);
+          const moved = await unassignRosterSlotAction(source);
+          setError(moved.error ?? "");
+          return;
+        }
         setError(result.error ?? "");
+        if (!result.error) setNotice("Shift assigned.");
       });
+  }
+
+  function dropOnShift(shiftId: string, workDate: string) {
+    if (!canEdit || !selected) return;
+    return (event: DragEvent<HTMLElement>) => {
+      event.preventDefault();
+      const payload = parseDragPayload(event.dataTransfer.getData("text/plain") || event.dataTransfer.getData("application/json"));
+      if (payload) assignToShift(payload.userId, shiftId, workDate, payload.workDate);
     };
+  }
+
+  function removeAssignment(userId: string, workDate: string) {
+    if (!canEdit || !selected || pending) return;
+    const formData = new FormData();
+    formData.set("weekId", selected.id);
+    formData.set("userId", userId);
+    formData.set("workDate", workDate);
+    setNotice("");
+    startTransition(async () => {
+      const result = await unassignRosterSlotAction(formData);
+      setError(result.error ?? "");
+      if (!result.error) setNotice("Assignment removed.");
+    });
   }
 
   function dropToPeople() {
@@ -141,11 +183,8 @@ export function RosterBoard({
       const raw =
         event.dataTransfer.getData("text/plain") ||
         event.dataTransfer.getData("application/json");
-      if (!raw) {
-        return;
-      }
-      const payload = JSON.parse(raw) as DragPayload;
-      if (!payload.workDate) {
+      const payload = parseDragPayload(raw);
+      if (!payload?.workDate) {
         return;
       }
       const formData = new FormData();
@@ -164,7 +203,7 @@ export function RosterBoard({
       return;
     }
     const confirmed = window.confirm(
-      `Remove ${shiftName}? Anyone assigned to this shift will be unassigned.`,
+      `Remove ${shiftName}? Assignments from today onward will be unassigned. Past roster history is kept.`,
     );
     if (!confirmed) {
       return;
@@ -226,6 +265,21 @@ export function RosterBoard({
       </div>
 
       <FormError message={error ?? undefined} />
+      <p className="text-xs text-muted" role="status">{notice}</p>
+      {canEdit && selected ? (
+        <form aria-label="Assign roster shift" className="ui-panel mb-4 grid items-end gap-3 p-3 sm:grid-cols-[1fr_1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); assignToShift(String(data.get("userId")), String(data.get("shiftId")), String(data.get("workDate"))); }}>
+          <label className="grid min-w-0 gap-1 text-xs font-medium">Executive
+            <select aria-label="Executive" className="ui-field min-h-10 w-full px-2" name="userId" required disabled={pending} defaultValue=""><option value="" disabled>Select executive…</option>{board.people.map(person => <option key={person.id} value={person.id}>{person.name} · {person.employeeId}</option>)}</select>
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs font-medium">Work date
+            <input className="ui-field min-h-10 w-full px-2" type="date" name="workDate" min={selected.weekStart > board.today ? selected.weekStart : board.today} max={selected.weekEnd} required disabled={pending} />
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs font-medium">Shift
+            <select aria-label="Shift" className="ui-field min-h-10 w-full px-2" name="shiftId" required disabled={pending}>{board.shifts.map(shift => <option key={shift.id} value={shift.id}>{shift.name}</option>)}</select>
+          </label>
+          <PendingButton pending={pending} pendingLabel="Assigning…" className="ui-btn ui-btn-primary min-h-10">Assign shift</PendingButton>
+        </form>
+      ) : null}
 
       {selected ? (
         <PublishedBoard
@@ -236,6 +290,7 @@ export function RosterBoard({
           onDropShift={dropOnShift}
           onDropToPeople={dropToPeople()}
           onRemoveShift={canEdit ? removeExtraShift : undefined}
+          onRemoveAssignment={canEdit ? removeAssignment : undefined}
           overtimeByKey={overtimeByKey}
           people={board.people}
           pending={pending}
@@ -271,6 +326,10 @@ function AdminRosterActions({
     publishRosterWeekAction,
     emptyState,
   );
+  const [resetState, resetAction] = useActionState(
+    createNextWeekDraftAction,
+    emptyState,
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -280,14 +339,28 @@ function AdminRosterActions({
           <FormError message={startState.error} />
         </form>
       ) : null}
-      <form action={createNextWeekDraftAction}>
-        <PendingButton
-          className="ui-btn px-3 py-2 font-semibold"
-          pendingLabel="Resetting…"
+      {view === "next" && selected?.status !== "PUBLISHED" ? (
+        <form
+          action={resetAction}
+          onSubmit={(event) => {
+            if (
+              !window.confirm(
+                "Reset next week? This replaces the draft with a copy of this week.",
+              )
+            ) {
+              event.preventDefault();
+            }
+          }}
         >
-          Reset
-        </PendingButton>
-      </form>
+          <PendingButton
+            className="ui-btn px-3 py-2 font-semibold"
+            pendingLabel="Resetting…"
+          >
+            Reset
+          </PendingButton>
+          <FormError message={resetState.error} />
+        </form>
+      ) : null}
       {selected?.status === "DRAFT" ? (
         <form action={publishAction}>
           <input name="weekId" type="hidden" value={selected.id} />
@@ -353,6 +426,7 @@ function ImportCsvModal({ onClose }: { onClose: () => void }) {
     setPreviewError(null);
     setError(null);
     try {
+      const { readRosterSpreadsheetRowsFromBytes } = await import("../../lib/roster/domain/roster-spreadsheet");
       const rows = readRosterSpreadsheetRowsFromBytes({
         name: file.name,
         bytes: await file.arrayBuffer(),
@@ -688,6 +762,7 @@ function PublishedBoard({
   onDropShift,
   onDropToPeople,
   onRemoveShift,
+  onRemoveAssignment,
   onToggleWeeklyHoliday,
   overtimeByKey,
   people,
@@ -709,6 +784,7 @@ function PublishedBoard({
   ) => ((event: DragEvent<HTMLElement>) => void) | undefined;
   onDropToPeople?: (event: DragEvent<HTMLElement>) => void;
   onRemoveShift?: (shiftId: string, shiftName: string) => void;
+  onRemoveAssignment?: (userId: string, workDate: string) => void;
   onToggleWeeklyHoliday?: (day: string, enabled: boolean) => void;
   overtimeByKey: Map<string, number>;
   people: RosterPerson[];
@@ -780,9 +856,9 @@ function PublishedBoard({
         ) : null}
       </div>
       <div
-        className={`flex items-start gap-4 p-3 sm:p-4 ${pending ? "pointer-events-none opacity-60" : ""}`}
+        className={`flex flex-col items-start gap-4 p-3 sm:p-4 xl:flex-row ${pending ? "pointer-events-none opacity-60" : ""}`}
       >
-        <div className={`min-w-0 flex-1 overflow-auto rounded-xl border border-border/70 bg-background/20 ${canEdit ? "" : "w-full"}`}>
+        <div className="w-full min-w-0 flex-1 overflow-auto overscroll-contain rounded-xl border border-border/70 bg-background/20" role="region" aria-label="Weekly roster calendar" tabIndex={0}>
           <div
             className="grid min-w-[45rem] gap-2 p-2 sm:p-3"
             style={{
@@ -956,6 +1032,7 @@ function PublishedBoard({
                             person={slot.user}
                             showPresence={view === "current"}
                             workDate={day}
+                            onRemove={canEdit && day >= today ? () => onRemoveAssignment?.(slot.userId, day) : undefined}
                           />
                         ))}
                       </DropZone>
@@ -967,7 +1044,7 @@ function PublishedBoard({
           </div>
         </div>
         {canEdit ? (
-          <aside className="flex w-[17.5rem] shrink-0 self-start flex-col overflow-hidden rounded-xl border border-border bg-elevated/40 shadow-sm">
+          <aside className="flex w-full shrink-0 self-start flex-col overflow-hidden rounded-xl border border-border bg-elevated/40 shadow-sm xl:w-[17.5rem]">
             <div className="border-b border-border px-4 py-3">
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-[13px] font-semibold tracking-tight">People</h2>
@@ -976,7 +1053,7 @@ function PublishedBoard({
                 </p>
               </div>
               <p className="mt-1 text-[11px] leading-5 text-muted">
-                Drag onto the grid, or drop here to unassign.
+                Use Assign shift above, or drag to the grid. Remove a shift with its remove button or drop the person here.
               </p>
             </div>
             <div
@@ -1082,6 +1159,7 @@ function PersonChip({
   canDrag,
   leaveHint,
   overtimeMinutes,
+  onRemove,
   person,
   showPresence = false,
   workDate,
@@ -1090,6 +1168,7 @@ function PersonChip({
   canDrag: boolean;
   leaveHint: boolean;
   overtimeMinutes?: number;
+  onRemove?: () => void;
   person: RosterPerson;
   showPresence?: boolean;
   workDate?: string;
@@ -1149,6 +1228,7 @@ function PersonChip({
           {assignmentCount}
         </span>
       ) : null}
+      {onRemove ? <button aria-label={`Remove ${person.name} from ${workDate}`} className="grid min-h-8 min-w-8 shrink-0 place-items-center rounded-md text-muted hover:bg-hover-fill hover:text-danger" onClick={onRemove} type="button"><X aria-hidden size={14} /></button> : null}
     </div>
   );
 }
@@ -1180,7 +1260,7 @@ function DropZone({
     <div
       aria-current={liveClass ? "true" : undefined}
       aria-label={label}
-      className={`min-h-[4.25rem] rounded-xl border p-1.5 transition duration-150 ${stripe} ${
+      className={`relative min-h-[4.25rem] rounded-xl border p-1.5 transition duration-150 ${stripe} ${
         closed
           ? "border-dashed border-danger/30 bg-danger/8"
           : over
@@ -1232,7 +1312,7 @@ function ViewLink({
     <Link
       className={`rounded-md px-3.5 py-1.5 text-[13px] font-medium transition ${
         active
-          ? "bg-accent text-white shadow-sm"
+          ? "bg-[var(--action-fill)] text-white shadow-sm"
           : "text-muted hover:bg-[var(--hover-fill)] hover:text-text-primary"
       }`}
       href={href}
@@ -1363,72 +1443,5 @@ function ShiftTypeFields({ pending }: { pending: boolean }) {
         </p>
       ) : null}
     </>
-  );
-}
-
-function RosterModal({
-  children,
-  icon,
-  onClose,
-  panelClassName,
-  subtitle,
-  title,
-}: {
-  children: ReactNode;
-  icon?: ReactNode;
-  onClose: () => void;
-  panelClassName?: string;
-  subtitle: string;
-  title: string;
-}) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4"
-      onClick={onClose}
-    >
-      <div
-        aria-label={title}
-        aria-labelledby="import-csv-modal-title"
-        aria-modal="true"
-        className={`ui-panel w-full p-6 ${panelClassName ?? "max-w-md"}`}
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-      >
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
-            {icon ? (
-              <div className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent">
-                {icon}
-              </div>
-            ) : null}
-            <div className="min-w-0">
-              <h2 className="text-lg font-semibold" id="import-csv-modal-title">
-                {title}
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-muted">{subtitle}</p>
-            </div>
-          </div>
-          <button
-            aria-label="Close"
-            className="rounded-lg p-1 text-muted hover:bg-white/5"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   );
 }

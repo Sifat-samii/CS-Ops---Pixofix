@@ -50,6 +50,9 @@ import { reassignTicket } from "../../../lib/tickets/server/assignment-service";
 
 export type TicketActionState = {
   error?: string;
+  ok?: boolean;
+  notice?: string;
+  submittedAt?: number;
 };
 
 function fail(error: unknown): TicketActionState {
@@ -179,7 +182,7 @@ export async function takeTicketAction(
     await takeTicket(getPrismaClient(), { ticketId, actor });
     revalidateTicketPaths(ticketId);
     revalidatePath("/workspace/assignment");
-    return {};
+    return { ok: true };
   } catch (error) {
     return fail(error);
   }
@@ -606,7 +609,7 @@ export async function replyToTicketAction(
       return { error: "Reply cannot be empty" };
     }
     const prisma = getPrismaClient();
-    await sendTicketReply(prisma, {
+    const result = await sendTicketReply(prisma, {
       ticketId,
       actor,
       textBody,
@@ -616,8 +619,14 @@ export async function replyToTicketAction(
     });
     revalidatePath(`/workspace/tickets/${ticketId}`);
     revalidatePath("/workspace/support-desk");
-    revalidatePath("/workspace/assigned-task");
-    return {};
+    return {
+      ok: true,
+      submittedAt: Date.now(),
+      notice:
+        result.delivery === "HELD"
+          ? "Saved to the thread as Not sent. Outbound email is off, so the client did not receive it."
+          : "Reply sent.",
+    };
   } catch (error) {
     return fail(error);
   }
@@ -662,7 +671,7 @@ export async function addInternalNoteAction(
       });
     }
     revalidatePath(`/workspace/tickets/${ticketId}`);
-    return {};
+    return { ok: true, submittedAt: Date.now() };
   } catch (error) {
     return fail(error);
   }

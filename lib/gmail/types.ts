@@ -3,7 +3,16 @@ export type GmailHistoryRecord = {
   threadId: string;
 };
 
-export type GmailMessage = {
+export type GmailAttachmentManifest = {
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  gmailPartId?: string;
+  contentId?: string;
+  contentDisposition?: string;
+};
+
+export type GmailMessageManifest = {
   id: string;
   threadId: string;
   subject: string;
@@ -15,12 +24,11 @@ export type GmailMessage = {
   inReplyTo?: string;
   references?: string;
   sentAt: Date;
-  attachments: Array<{
-    filename: string;
-    mimeType: string;
-    sizeBytes: number;
-    data: Buffer;
-  }>;
+  attachments: GmailAttachmentManifest[];
+};
+
+export type GmailMessage = Omit<GmailMessageManifest, "attachments"> & {
+  attachments: Array<GmailAttachmentManifest & { data: Buffer }>;
 };
 
 export type SentReply = {
@@ -42,6 +50,7 @@ export interface GmailAdapter {
   }>;
   listMessagesSince(since: Date): Promise<GmailHistoryRecord[]>;
   getMessage(messageId: string): Promise<GmailMessage>;
+  getMessageManifest(messageId: string): Promise<GmailMessageManifest>;
   sendReply(input: {
     threadId: string;
     subject: string;

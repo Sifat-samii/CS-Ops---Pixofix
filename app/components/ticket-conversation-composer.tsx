@@ -34,6 +34,7 @@ import {
   type TemplateMergeContext,
 } from "../../lib/tickets/domain/template-merge";
 import { PendingButton } from "./pending-button";
+import { readTicketReplyDraft, writeTicketReplyDraft } from "./ticket-reply-draft";
 import { TicketReplySignature } from "./ticket-reply-signature";
 import { TicketWorkspaceFooterPortal } from "./ticket-workspace-footer";
 import {
@@ -109,11 +110,17 @@ function ComposerCollapseButton({
   );
 }
 
-function ComposerAttachRow({ trailing }: { trailing: ReactNode }) {
+function ComposerAttachRow({
+  resetKey = 0,
+  trailing,
+}: {
+  resetKey?: number;
+  trailing: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 items-center gap-3 border-b border-border/80 px-3 py-1">
       <div className="min-w-0 flex-1">
-        <ComposerFileInput />
+        <ComposerFileInput key={resetKey} />
       </div>
       <div className="shrink-0">{trailing}</div>
     </div>
@@ -240,11 +247,13 @@ function ApplyMacroSelect({
 
 function SubmitAsControls({
   currentStatus,
+  hasDraft = false,
   onSelectedStatusChange,
   selectedStatus,
   ticketId,
 }: {
   currentStatus: TicketStatus;
+  hasDraft?: boolean;
   onSelectedStatusChange: (status: TicketStatus) => void;
   selectedStatus: TicketStatus;
   ticketId: string;
@@ -273,18 +282,20 @@ function SubmitAsControls({
             ))}
           </select>
         </label>
-        <PendingButton
-          className="ui-btn min-h-9 px-4"
-          disabled={!submit.canSubmitAs}
-          pendingLabel="Submitting…"
-          title={
-            submit.canSubmitAs
-              ? undefined
-              : "Pick a different status to change it"
-          }
-        >
-          Submit
-        </PendingButton>
+        {hasDraft ? null : (
+          <PendingButton
+            className="ui-btn min-h-9 px-4"
+            disabled={!submit.canSubmitAs}
+            pendingLabel="Submitting…"
+            title={
+              submit.canSubmitAs
+                ? "Change status only"
+                : "Pick a different status to change it"
+            }
+          >
+            Submit
+          </PendingButton>
+        )}
       </form>
       <ActionError message={state.error} />
     </div>
@@ -452,6 +463,7 @@ function ReplyForm({
   onDraftChange,
   onSelectedStatusChange,
   onToggleCollapsed,
+  outboundEmailEnabled,
   replyBlocked = false,
   selectedStatus,
   suggestedReply,
@@ -471,16 +483,31 @@ function ReplyForm({
   onDraftChange: (value: string) => void;
   onSelectedStatusChange: (status: TicketStatus) => void;
   onToggleCollapsed: () => void;
+  outboundEmailEnabled: boolean;
   replyBlocked?: boolean;
   selectedStatus: TicketStatus;
   suggestedReply?: string | null;
   templates?: Array<{ id: string; title: string; body: string }>;
   ticketId: string;
 }) {
-  const [state, action, isPending] = useActionState(replyToTicketAction, initialState);
+  const [resetKey, setResetKey] = useState(0);
+  const [state, action, isPending] = useActionState(
+    async (previous: TicketActionState, formData: FormData) => {
+      const result = await replyToTicketAction(previous, formData);
+      if (result.ok) {
+        onDraftChange("");
+        setResetKey((current) => current + 1);
+      }
+      return result;
+    },
+    initialState,
+  );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formId = "ticket-reply-form";
   const afterStatus = conversationSubmit(currentStatus, selectedStatus).afterStatus;
+  const sendLabel = `${outboundEmailEnabled ? "Send reply" : "Save reply (not sent)"}${
+    afterStatus ? ` as ${statusLabel(afterStatus)}` : ""
+  }`;
   return (
     <>
     <form action={action} id={formId}>
@@ -488,6 +515,15 @@ function ReplyForm({
       {afterStatus ? (
         <input name="afterStatus" type="hidden" value={afterStatus} />
       ) : null}
+      {outboundEmailEnabled ? null : (
+        <p
+          className="flex items-center gap-1.5 border-b border-warning/30 bg-warning/[0.08] px-3 py-1 text-[11px] font-medium leading-4 text-warning"
+          role="note"
+        >
+          <LockKeyhole aria-hidden size={12} />
+          Outbound email is off. Replies are saved to this thread as Not sent and the client does not receive them.
+        </p>
+      )}
       <ConversationCcEditor
         collapsed={collapsed}
         customerEmail={customerEmail}
@@ -496,7 +532,7 @@ function ReplyForm({
         onToggleCollapsed={onToggleCollapsed}
       />
       <div hidden={collapsed} id={COMPOSER_BODY_ID} inert={collapsed}>
-      <ComposerAttachRow trailing={modeControl} />
+      <ComposerAttachRow resetKey={resetKey} trailing={modeControl} />
       <div className="px-3 pt-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <MessagesFormatToolbar
@@ -538,10 +574,13 @@ function ReplyForm({
               (event.key === "Enter" || event.key === "NumpadEnter")
             ) {
               event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
+              if (!isPending && draft.trim()) {
+                event.currentTarget.form?.requestSubmit();
+              }
             }
           }}
           placeholder="Write a clear, helpful response to the customer…"
+          readOnly={isPending}
           ref={textareaRef}
           required
           value={draft}
@@ -567,27 +606,31 @@ function ReplyForm({
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
             <SubmitAsControls
               currentStatus={currentStatus}
+              hasDraft={Boolean(draft.trim())}
               onSelectedStatusChange={onSelectedStatusChange}
               selectedStatus={selectedStatus}
               ticketId={ticketId}
             />
             <PendingButton
               className="ui-btn ui-btn-primary min-h-9 px-4 shadow-sm"
-              disabled={replyBlocked}
+              disabled={replyBlocked || !draft.trim()}
               form={formId}
               pending={isPending}
-              pendingLabel="Sending…"
+              pendingLabel={outboundEmailEnabled ? "Sending…" : "Saving…"}
               title={
                 replyBlocked
                   ? "Another person is drafting a reply on this ticket."
-                  : undefined
+                  : !draft.trim()
+                    ? "Write a reply first"
+                    : `${sendLabel} (Ctrl+Enter)`
               }
             >
               <Send aria-hidden size={14} />
-              Send reply
+              {sendLabel}
             </PendingButton>
           </div>
           <ActionError message={state.error} />
+          <ActionNotice message={state.error ? undefined : state.notice} />
         </div>
       </TicketWorkspaceFooterPortal>
       )}
@@ -604,6 +647,7 @@ export function TicketConversationSection({
   mailboxAddress,
   mergeContext,
   onDraftActivity,
+  outboundEmailEnabled = false,
   replyBlocked = false,
   suggestedReply,
   templates,
@@ -618,6 +662,7 @@ export function TicketConversationSection({
   mailboxAddress: string;
   mergeContext?: TemplateMergeContext;
   onDraftActivity?: (draft: string) => void;
+  outboundEmailEnabled?: boolean;
   replyBlocked?: boolean;
   suggestedReply: string | null;
   templates: Array<{ id: string; title: string; body: string }>;
@@ -625,6 +670,14 @@ export function TicketConversationSection({
   ticketStatus: TicketStatus;
 }) {
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    const saved = readTicketReplyDraft(ticketId);
+    if (saved) {
+      // Restore after hydration so server HTML matches the first client render.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is client-only
+      setDraft(saved);
+    }
+  }, [ticketId]);
   const [collapsed, setCollapsed] = useState(false);
   const [mode, setMode] = useState<"reply" | "note">(canWork ? "reply" : "note");
   const [selectedStatus, setSelectedStatus] = useState(ticketStatus);
@@ -636,6 +689,7 @@ export function TicketConversationSection({
   const effectiveMode = canWork ? mode : "note";
   const updateDraft = (value: string) => {
     setDraft(value);
+    writeTicketReplyDraft(ticketId, value);
     onDraftActivity?.(value);
   };
   const modeControl = (
@@ -674,6 +728,7 @@ export function TicketConversationSection({
           onDraftChange={updateDraft}
           onSelectedStatusChange={setSelectedStatus}
           onToggleCollapsed={() => setCollapsed((current) => !current)}
+          outboundEmailEnabled={outboundEmailEnabled}
           replyBlocked={replyBlocked}
           selectedStatus={selectedStatus}
           suggestedReply={suggestedReply}
@@ -715,8 +770,19 @@ function InternalNoteForm({
   selectedStatus: TicketStatus;
   ticketId: string;
 }) {
-  const [state, action, isPending] = useActionState(addInternalNoteAction, initialState);
   const [body, setBody] = useState("");
+  const [resetKey, setResetKey] = useState(0);
+  const [state, action, isPending] = useActionState(
+    async (previous: TicketActionState, formData: FormData) => {
+      const result = await addInternalNoteAction(previous, formData);
+      if (result.ok) {
+        setBody("");
+        setResetKey((current) => current + 1);
+      }
+      return result;
+    },
+    initialState,
+  );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formId = "ticket-note-form";
   const afterStatus = conversationSubmit(currentStatus, selectedStatus).afterStatus;
@@ -736,10 +802,10 @@ function InternalNoteForm({
       </div>
       <div hidden={collapsed} id={COMPOSER_BODY_ID} inert={collapsed}>
       {modeControl ? (
-        <ComposerAttachRow trailing={modeControl} />
+        <ComposerAttachRow resetKey={resetKey} trailing={modeControl} />
       ) : (
         <div className="border-b border-border/80 px-4 py-1.5">
-          <ComposerFileInput />
+          <ComposerFileInput key={resetKey} />
         </div>
       )}
       <div className="space-y-3 px-4 pt-1.5">
@@ -753,7 +819,19 @@ function InternalNoteForm({
           className="ui-field min-h-20 w-full border-warning/25 bg-warning/[0.06] px-3 py-2 text-sm disabled:opacity-55"
           name="body"
           onChange={(event) => setBody(event.target.value)}
+          onKeyDown={(event) => {
+            if (
+              (event.ctrlKey || event.metaKey) &&
+              (event.key === "Enter" || event.key === "NumpadEnter")
+            ) {
+              event.preventDefault();
+              if (!isPending && body.trim()) {
+                event.currentTarget.form?.requestSubmit();
+              }
+            }
+          }}
           placeholder="Add an internal note. This is not sent to the customer."
+          readOnly={isPending}
           ref={textareaRef}
           required
           value={body}
@@ -769,13 +847,19 @@ function InternalNoteForm({
             {canChangeStatus ? (
               <SubmitAsControls
                 currentStatus={currentStatus}
+                hasDraft={Boolean(body.trim())}
                 onSelectedStatusChange={onSelectedStatusChange}
                 selectedStatus={selectedStatus}
                 ticketId={ticketId}
               />
             ) : null}
-            <PendingButton form={formId} pending={isPending} pendingLabel="Saving…">
-              Add note
+            <PendingButton
+              disabled={!body.trim()}
+              form={formId}
+              pending={isPending}
+              pendingLabel="Saving…"
+            >
+              {afterStatus ? `Add note as ${statusLabel(afterStatus)}` : "Add note"}
             </PendingButton>
           </div>
           <ActionError message={state.error} />
@@ -783,6 +867,17 @@ function InternalNoteForm({
       </TicketWorkspaceFooterPortal>
       )}
     </>
+  );
+}
+
+function ActionNotice({ message }: { message?: string }) {
+  if (!message) {
+    return null;
+  }
+  return (
+    <p aria-live="polite" className="w-full text-xs text-muted" role="status">
+      {message}
+    </p>
   );
 }
 

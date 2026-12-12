@@ -1,8 +1,8 @@
 # Dead-letter replay
 
-Last updated: 2026-09-08
+Last updated: 2026-11-02
 
-Pub/Sub webhook rows stay in `EmailEvent`. The worker poll retries due `QUEUED` events with capped backoff. Leftover `FAILED` or `NEEDS_FULL_SYNC` rows (from earlier ingest) can still be replayed here. Current `syncMailbox` is fail-open and no longer writes `NEEDS_FULL_SYNC` for a single bad Gmail record.
+Pub/Sub webhook rows stay in `EmailEvent`. The worker poll retries due `QUEUED` events with capped backoff. Leftover `FAILED` or `NEEDS_FULL_SYNC` rows (from earlier ingest) can still be replayed here. `syncMailbox` is fail-open and does not return a full-sync flag; `processGmailSyncJob` always marks the event `PROCESSED`.
 
 Per-message ingest failures are `GmailIngestRetry`, not `EmailEvent`. Those retry eight times, then `DEAD` + Admin notify. Do not replay them with the command below.
 

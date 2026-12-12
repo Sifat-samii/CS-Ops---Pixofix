@@ -7,6 +7,7 @@ import {
 } from "../storage/types";
 import { validateAttachmentMeta } from "../storage/attachment-policy";
 import { TICKET_ATTACHMENT_ERRORS, ticketAttachmentUrl } from "../tickets/domain/attachments";
+import type { EmailResourceKind } from "../tickets/domain/email-resource-types";
 import {
   getTicketForUser,
   isUnavailableTicketError,
@@ -25,6 +26,10 @@ export async function ingestAttachment(
     fileName: string;
     mimeType: string;
     body: Buffer;
+    gmailPartId?: string | null;
+    contentId?: string | null;
+    contentDisposition?: string | null;
+    emailResourceKind?: EmailResourceKind;
   },
 ) {
   validateAttachmentMeta({
@@ -55,6 +60,10 @@ export async function ingestAttachment(
       messageId: input.messageId,
       fileName: input.fileName.replace(/[^\w.\- ()]/g, "_"),
       mimeType: input.mimeType,
+      gmailPartId: input.gmailPartId,
+      contentId: input.contentId,
+      contentDisposition: input.contentDisposition,
+      emailResourceKind: input.emailResourceKind ?? "FILE",
       sizeBytes: input.body.byteLength,
       scanStatus,
       objectKey: key,

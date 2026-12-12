@@ -61,7 +61,7 @@ export async function processGmailSyncJob(payload: {
         providerEventId: payload.providerEventId,
       },
       data: {
-        status: result.fullSyncRequired ? "NEEDS_FULL_SYNC" : "PROCESSED",
+        status: "PROCESSED",
         lastError: null,
         nextAttemptAt: null,
       },

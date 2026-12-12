@@ -295,7 +295,7 @@ describe("Support Desk dashboard", () => {
     expect(dashboard.summary.slaBreached).toBe(1);
   });
 
-  it("includes order-desk tickets in loadDeskPlay Claim", async () => {
+  it("keeps paused order-desk tickets out of loadDeskPlay Claim", async () => {
     const mailbox = await createMailbox(prisma);
     const portalMailbox = await createMailbox(prisma, "orderdata@pixofix.test");
     const admin = await createUser(prisma, "ADMIN", "2061");
@@ -310,15 +310,9 @@ describe("Support Desk dashboard", () => {
 
     const play = await loadDeskPlay(prisma, admin, { now });
 
-    expect(play.claimItems.map((row) => row.id).sort()).toEqual(
-      [client.ticket.id, order.ticket.id].sort(),
-    );
-    expect(play.claimTotal).toBe(2);
-    expect(play.claimClientTotal).toBe(1);
-    expect(play.claimPortalTotal).toBe(1);
-    expect(
-      play.claimItems.find((row) => row.id === order.ticket.id)?.mailboxAddress,
-    ).toBe("orderdata@pixofix.test");
+    expect(play.claimItems.map((row) => row.id)).toEqual([client.ticket.id]);
+    expect(play.claimItems.some((row) => row.id === order.ticket.id)).toBe(false);
+    expect(play.claimTotal).toBe(1);
     expect(play.floor).not.toBeNull();
   });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
 
 import {
@@ -45,11 +46,24 @@ export function ClaimTicketForm({
   stretch?: boolean;
   ticketId: string;
 }) {
-  const [state, action] = useActionState(takeTicketAction, {} as TicketActionState);
+  const router = useRouter();
+  const [state, action] = useActionState(
+    async (previous: TicketActionState, formData: FormData) => {
+      const result = await takeTicketAction(previous, formData);
+      if (result.ok) {
+        router.push(`/workspace/tickets/${ticketId}`);
+      } else {
+        router.refresh();
+      }
+      return result;
+    },
+    {} as TicketActionState,
+  );
   return (
     <form action={action} className={stretch ? "min-w-0 flex-1 space-y-1" : "space-y-1"}>
       <input name="ticketId" type="hidden" value={ticketId} />
       <PendingButton
+        aria-describedby={disabled ? "desk-claim-eligibility" : undefined}
         className={`ui-btn h-8 px-3 text-xs ${emphasis === "primary" ? "ui-btn-primary" : ""} ${stretch ? "w-full" : ""}`}
         disabled={disabled}
         pendingLabel="Claiming…"

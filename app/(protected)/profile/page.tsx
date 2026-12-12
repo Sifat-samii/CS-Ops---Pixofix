@@ -3,18 +3,23 @@ import { PageHeader } from "../../components/page-header";
 import { requireRole } from "../../../lib/auth/guards";
 import { getPrismaClient } from "../../../lib/prisma";
 import { TEAM_ERRORS } from "../../../lib/team/domain/errors";
+import { latestOwnProfileEditStatus } from "../../../lib/team/server/profile-edit-request-service";
 import { getTeamMember, getTeamProfileStats, type TeamMemberRecord } from "../../../lib/team/server/team-service";
 
 export default async function ExecutiveProfilePage() {
   const user = await requireRole(["CS_EXECUTIVE"]);
   const member = await loadOwnProfile(user.employeeId);
   if (!member) return <MissingOwnProfile />;
-  const stats = await getTeamProfileStats(getPrismaClient(), member.id);
+  const [stats, ownEditStatus] = await Promise.all([
+    getTeamProfileStats(getPrismaClient(), member.id),
+    latestOwnProfileEditStatus(getPrismaClient(), member.id),
+  ]);
   return (
     <TeamProfileView
       canManage={false}
       canManageAvatar
       member={member}
+      ownEditStatus={ownEditStatus}
       ticketsResolved={stats.ticketsResolved}
     />
   );

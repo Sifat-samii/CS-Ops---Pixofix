@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GmailApiMessage } from "../../lib/gmail/parse-message";
 import type { GmailApi } from "../../lib/gmail/real";
@@ -68,6 +68,39 @@ function createApi(overrides: Partial<GmailApi> = {}): GmailApi & {
 }
 
 describe("RealGmailAdapter", () => {
+  it("reads a message manifest without fetching attachment bytes or sending mail", async () => {
+    const getAttachment = vi.fn(async () => b64url("must not load"));
+    const sendRaw = vi.fn(async () => ({ id: "must-not-send", threadId: "thread" }));
+    const api = createApi({ getAttachment, sendRaw, async getMessage() {
+      return { id: "m-manifest", payload: { parts: [
+        { mimeType: "text/html", body: { data: b64url('<p>Proof</p><img src="cid:proof">') } },
+        { filename: "proof.png", partId: "1", mimeType: "image/png",
+          headers: [{ name: "Content-ID", value: "<proof>" }],
+          body: { attachmentId: "att-1", size: 12 } },
+      ] } };
+    } });
+    const manifest = await new RealGmailAdapter({ credentials, api }).getMessageManifest("m-manifest");
+    expect(manifest.htmlBody).toContain("cid:proof");
+    expect(manifest.attachments).toEqual([{ filename: "proof.png", mimeType: "image/png",
+      sizeBytes: 12, gmailPartId: "1", contentId: "proof", contentDisposition: undefined }]);
+    expect(getAttachment).not.toHaveBeenCalled();
+    expect(sendRaw).not.toHaveBeenCalled();
+  });
+
+  it("hydrates filename-less inline image parts while preserving their CID", async () => {
+    const api = createApi({ async getMessage() {
+      return { id: "m-inline", payload: { parts: [{ mimeType: "image/png",
+        headers: [{ name: "Content-ID", value: "<proof>" }, { name: "Content-Disposition", value: "inline" }],
+        body: { attachmentId: "image-id", size: 5 } }] } };
+    }, async getAttachment(messageId, attachmentId) {
+      expect(messageId).toBe("m-inline");
+      expect(attachmentId).toBe("image-id");
+      return b64url("image");
+    } });
+    const parsed = await new RealGmailAdapter({ credentials, api }).getMessage("m-inline");
+    expect(parsed.attachments).toEqual([{ filename: "part-0.0.png", gmailPartId: "0.0", mimeType: "image/png",
+      sizeBytes: 5, contentId: "proof", contentDisposition: "inline", data: Buffer.from("image") }]);
+  });
   it("lists messageAdded history across pages", async () => {
     const api = createApi({
       async listHistory({ pageToken }) {
@@ -205,12 +238,35 @@ describe("RealGmailAdapter", () => {
         filename: "brief.pdf",
         mimeType: "application/pdf",
         sizeBytes: 4,
+        gmailPartId: "0.1",
+        contentId: undefined,
+        contentDisposition: undefined,
         data: Buffer.from("pdf!"),
       },
     ]);
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses to send anything while outbound email is off", async () => {
+    vi.stubEnv("OUTBOUND_EMAIL_ENABLED", "");
+    const api = createApi();
+    const adapter = new RealGmailAdapter({ credentials, api });
+    await expect(
+      adapter.sendReply({
+        threadId: "th-1",
+        subject: "Re: Hello",
+        to: ["ada@client.com"],
+        textBody: "Should never leave.",
+      }),
+    ).rejects.toThrow(/Outbound email is off/);
+    expect(api.sent).toHaveLength(0);
+  });
+
   it("sends a reply on the same thread and renews watch on the configured topic", async () => {
+    vi.stubEnv("OUTBOUND_EMAIL_ENABLED", "true");
     const api = createApi();
     const adapter = new RealGmailAdapter({ credentials, api });
     await expect(

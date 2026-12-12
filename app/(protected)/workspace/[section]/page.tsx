@@ -62,8 +62,10 @@ export default async function WorkspaceSectionPage({
   }
 
   if (section === "messages") {
-    const rail = await listRail(prisma, { actor: user });
-    const people = await listPeople(prisma, { actor: user });
+    const [rail, people] = await Promise.all([
+      listRail(prisma, { actor: user }),
+      listPeople(prisma, { actor: user }),
+    ]);
     return (
       <MessagesWorkspace
         canManageChannels={user.role === "ADMIN"}

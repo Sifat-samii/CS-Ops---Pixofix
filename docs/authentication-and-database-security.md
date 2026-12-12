@@ -1,6 +1,6 @@
 # Authentication and database security
 
-Last updated: 2026-09-02
+Last updated: 2026-11-02
 
 Task 3 uses Auth.js Credentials with encrypted, signed JWT session cookies.
 A `UserSession` row is created at sign-in, `lastActiveAt` is refreshed while
@@ -63,7 +63,7 @@ introduced and tested with the models they protect.
 Postgres does enforce application-layer duplicates that previously lived only
 in TypeScript: at most one non-Closed ticket per Gmail thread, at most one
 open `AvailabilityInterval` per user, non-overlapping PENDING/APPROVED leave
-windows, unique `lower(ClientContact.email)` for POC and CC contacts, and `AuditLog.ticketId` for
+windows (the trigger locks the employee row in `20260922120000_serialize_leave_overlap`), unique `lower(ClientContact.email)` for POC and CC contacts, and `AuditLog.ticketId` for
 ticket Activity. `lib/prisma.ts` sizes the runtime pool with `DATABASE_POOL_MAX`
 (default 10).
 

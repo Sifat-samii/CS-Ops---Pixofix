@@ -1,16 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 
 import { PLAY_LIST_CAP } from "../../lib/tickets/domain/desk-play";
 import { categoryLabel } from "../../lib/tickets/domain/category-labels";
-import {
-  DEFAULT_ASSIGNMENT_QUEUE_MAILBOX_TAB,
-  queuedTicketsForMailbox,
-  queueMailboxEmptyCopy,
-  type AssignmentQueueMailboxTab,
-} from "../../lib/tickets/domain/assignment-queue";
 import { statusLabel } from "../../lib/tickets/domain/status-label";
 import { statusBadgeTone } from "../../lib/tickets/domain/status-tone";
 import type { DeskPlay, DeskPlayRow } from "../../lib/tickets/server/dashboard";
@@ -26,14 +19,8 @@ export function DeskClaimRail({
   isAdmin: boolean;
   play: DeskPlay;
 }) {
-  const [mailboxTab, setMailboxTab] = useState<AssignmentQueueMailboxTab>(
-    DEFAULT_ASSIGNMENT_QUEUE_MAILBOX_TAB,
-  );
-  const visibleAll = queuedTicketsForMailbox(play.claimItems, mailboxTab);
-  const visible = visibleAll.slice(0, PLAY_LIST_CAP);
-  const tabTotal =
-    mailboxTab === "PORTAL" ? play.claimPortalTotal : play.claimClientTotal;
-  const remainder = Math.max(0, tabTotal - visible.length);
+  const visible = play.claimItems.slice(0, PLAY_LIST_CAP);
+  const remainder = Math.max(0, play.claimTotal - visible.length);
 
   return (
     <section
@@ -46,33 +33,16 @@ export function DeskClaimRail({
           {play.claimTotal > 0 ? ` · ${play.claimTotal}` : ""}
         </h2>
       </div>
-      <nav
-        aria-label="Queue mailbox"
-        className="grid grid-cols-2 gap-0.5 rounded-lg bg-hover-fill p-0.5"
-        role="tablist"
-      >
-        <QueueMailboxTab
-          active={mailboxTab === "CLIENT"}
-          count={play.claimClientTotal}
-          label="Client"
-          name="Client mail"
-          onSelect={() => setMailboxTab("CLIENT")}
-        />
-        <QueueMailboxTab
-          active={mailboxTab === "PORTAL"}
-          count={play.claimPortalTotal}
-          label="Portal"
-          name="Portal mail"
-          onSelect={() => setMailboxTab("PORTAL")}
-        />
-      </nav>
+      {!canClaim ? (
+        <p className="text-xs leading-5 text-muted" id="desk-claim-eligibility">
+          Claim is available during your assigned shift or approved overtime. Check your <Link className="font-medium text-accent underline" href="/roster/current">roster</Link> and press Present on your profile chip when your shift starts.
+        </p>
+      ) : null}
       {visible.length === 0 ? (
-        <p className="text-sm text-muted">{queueMailboxEmptyCopy(mailboxTab)}</p>
+        <p className="text-sm text-muted">No client mail waiting.</p>
       ) : (
         <ul
-          aria-label={
-            mailboxTab === "PORTAL" ? "Queued portal mail" : "Queued client mail"
-          }
+          aria-label="Queued client mail"
           className="min-h-0 space-y-2 xl:overflow-y-auto"
           id="desk-queue-mail"
         >
@@ -101,45 +71,6 @@ export function DeskClaimRail({
         </p>
       ) : null}
     </section>
-  );
-}
-
-function QueueMailboxTab({
-  active,
-  count,
-  label,
-  name,
-  onSelect,
-}: {
-  active: boolean;
-  count: number;
-  label: string;
-  name: string;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      aria-controls="desk-queue-mail"
-      aria-label={`${name}, ${count} waiting`}
-      aria-selected={active}
-      className={`flex h-7 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-md px-1.5 text-[11px] tracking-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 ${
-        active
-          ? "bg-surface font-semibold text-text-primary shadow-[0_1px_2px_rgb(15_23_42_/_0.08)]"
-          : "font-medium text-muted hover:bg-surface/60 hover:text-text-primary"
-      }`}
-      onClick={onSelect}
-      role="tab"
-      type="button"
-    >
-      {label}
-      <span
-        className={`rounded px-1 py-px text-[10px] font-semibold tabular-nums ${
-          active ? "bg-accent/12 text-accent" : "bg-background/80 text-muted"
-        }`}
-      >
-        {count}
-      </span>
-    </button>
   );
 }
 
@@ -217,7 +148,7 @@ export function PlayTicketCard({
           {row.boostWhy ? (
             <p className="truncate text-xs text-accent">{row.boostWhy}</p>
           ) : null}
-          {!canOpen ? (
+          {!canOpen && canClaim ? (
             <p className="text-[11px] text-muted">Claim this ticket to open it</p>
           ) : null}
         </div>

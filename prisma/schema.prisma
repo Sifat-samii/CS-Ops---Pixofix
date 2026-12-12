@@ -458,6 +458,11 @@ enum TicketMessageDirection {
   INTERNAL
 }
 
+enum TicketMessageDelivery {
+  SENT
+  HELD
+}
+
 enum TicketWorkstream {
   CLIENT_SUPPORT
   ORDER_DESK
@@ -493,6 +498,13 @@ enum FileLinkProvider {
 enum TicketPresenceState {
   VIEWING
   REPLYING
+}
+
+enum EmailResourceKind {
+  FILE
+  BODY_IMAGE
+  DECORATIVE
+  UNKNOWN
 }
 
 enum AttachmentScanStatus {
@@ -763,6 +775,7 @@ model TicketMessage {
   fromAddress     String
   toAddresses     String[]
   ccAddresses     String[] @default([])
+  delivery        TicketMessageDelivery  @default(SENT)
   subject         String
   textBody        String
   htmlBody        String?
@@ -813,6 +826,10 @@ model Attachment {
   mailboxId    String
   fileName     String
   mimeType     String
+  gmailPartId  String?
+  contentId    String?
+  contentDisposition String?
+  emailResourceKind EmailResourceKind @default(UNKNOWN)
   sizeBytes    Int
   scanStatus   AttachmentScanStatus @default(QUARANTINED)
   objectKey    String
@@ -822,6 +839,7 @@ model Attachment {
   mailbox      EmailMailbox         @relation(fields: [mailboxId], references: [id], onDelete: Restrict)
 
   @@index([ticketId, scanStatus])
+  @@index([messageId, gmailPartId])
 }
 
 model AiInsight {

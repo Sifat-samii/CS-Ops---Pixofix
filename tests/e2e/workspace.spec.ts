@@ -25,7 +25,7 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   const queue = page.getByRole("region", { name: "Queue" });
   await expect(queue).toBeVisible();
   await expect(queue.getByRole("article").first()).toBeVisible();
-  await expect(queue.getByRole("link")).toHaveCount(0);
+  await expect(queue.getByRole("article").getByRole("link")).toHaveCount(0);
   await expect(queue.getByRole("button", { name: "Claim" }).first()).toBeVisible();
 
   await invoice.getByRole("link", { name: "Open ticket" }).click();
@@ -75,6 +75,7 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   ).toBeVisible();
   await page.getByRole("button", { name: "Attachments", exact: true }).click();
   await expect(context.getByRole("heading", { name: "Attachments" })).toBeVisible();
+  await context.locator("summary").filter({ hasText: "Older files" }).click();
   await expect(context.getByText("payload.pdf")).toBeVisible();
   await expect(context.getByText("Download blocked until the file is clean.")).toBeVisible();
   await expect(context.getByRole("link", { name: /payload\.pdf/ })).toHaveCount(0);
@@ -97,11 +98,11 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   await expect(page.getByRole("button", { name: "Minimize reply" })).toBeVisible();
   await page.getByRole("button", { name: "Minimize reply" }).click();
   await expect(page.getByLabel("Reply message")).toBeHidden();
-  await expect(page.getByRole("button", { name: "Send reply" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Send|Save) reply/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add CC" })).toHaveCount(0);
   await page.getByRole("button", { name: "Expand reply" }).click();
   await expect(page.getByLabel("Reply message")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send reply" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Send|Save) reply/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add CC" })).toBeVisible();
   await expect(page.getByText("E2E Executive", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("CS Executive").first()).toBeVisible();
@@ -138,7 +139,7 @@ test("Executive sees only assigned tickets, can reply, and gets AI/attachment fa
   await page.getByLabel("Public reply or Internal note").selectOption("Public reply");
 
   await page.getByLabel("Reply message").fill("We will send the invoice shortly.");
-  await page.getByRole("button", { name: "Send reply" }).click();
+  await page.getByRole("button", { name: /^(Send|Save) reply/ }).click();
   await expect(page.getByText("We will send the invoice shortly.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Facebook" })).toHaveCount(2);
   await expect(page.getByText("https://www.facebook.com/pixofix/")).toHaveCount(0);
@@ -169,10 +170,8 @@ test("Admin Support Desk shows Assignment and coverage, not grouped tables", asy
   await expect(page.getByText("New and open")).toHaveCount(0);
   await expect(page.getByText("Live queue")).toHaveCount(0);
   const peek = page.getByRole("region", { name: "Queue peek" });
-  await expect(peek.getByRole("tab", { name: /Client mail/ })).toBeVisible();
-  await expect(peek.getByRole("tab", { name: /Portal mail/ })).toBeVisible();
-  await peek.getByRole("tab", { name: /Portal mail/ }).click();
-  await expect(peek.getByText("Order desk seed ticket")).toBeVisible();
+  await expect(peek.getByRole("tab")).toHaveCount(0);
+  await expect(peek.getByText("Order desk seed ticket")).toHaveCount(0);
   await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
 });
 
@@ -214,13 +213,13 @@ test("Admin bulk-edits a selected ticket and sees per-ticket failures", async ({
   ).toBeVisible();
 });
 
-test("Executive Support Desk is Shift Play with Claim mailbox tabs, not grouped tables", async ({ page }) => {
+test("Executive Support Desk is Shift Play with a client-mail-only queue, not grouped tables", async ({ page }) => {
   await signIn(page, E2E_EXECUTIVE_EMPLOYEE_ID);
 
   await expect(page.getByRole("heading", { name: "Support Desk" })).toBeVisible();
   const queue = page.getByRole("region", { name: "Queue" });
-  await expect(queue.getByRole("tab", { name: /Client mail/ })).toBeVisible();
-  await expect(queue.getByRole("tab", { name: /Portal mail/ })).toBeVisible();
+  await expect(queue).toBeVisible();
+  await expect(queue.getByRole("tab")).toHaveCount(0);
   await expect(page.getByText("Live queue")).toHaveCount(0);
   await expect(page.locator("summary").filter({ hasText: "New" })).toHaveCount(0);
 });
@@ -234,7 +233,7 @@ test("Executive peek shows unassigned tickets as Claim-first, not as dead links"
   const queue = page.getByRole("region", { name: "Queue" });
   await expect(queue).toBeVisible();
   const peek = queue.getByRole("article").first();
-  await expect(peek.getByText("Claim this ticket to open it").first()).toBeVisible();
+  await expect(queue).toContainText(/Claim this ticket to open it|Claim is available during your assigned shift/);
   await expect(peek.getByRole("link")).toHaveCount(0);
   await expect(peek.getByRole("button", { name: "Claim" })).toBeVisible();
 
@@ -250,7 +249,7 @@ test("Admin sees email-created tickets and can assign one", async ({ page }) => 
   const peek = page.getByRole("region", { name: "Queue peek" });
   await expect(peek).toBeVisible();
   await expect(peek.getByRole("link", { name: "Open ticket" }).first()).toBeVisible();
-  await expect(peek.getByRole("tab", { name: /Portal mail/ })).toBeVisible();
+  await expect(peek.getByRole("tab", { name: /Portal mail/ })).toHaveCount(0);
   await expect(
     page.getByLabel("Primary navigation").getByRole("link", { name: "Assignment" }),
   ).toBeVisible();
@@ -317,7 +316,7 @@ test("Admin can open Roster, Leave inbox, and Attendance", async ({ page }) => {
   await signIn(page, E2E_ADMIN_EMPLOYEE_ID);
   await page.goto("/roster");
   await expect(page.getByRole("heading", { name: "Current Roster" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Reset" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
   const startThisWeek = page.getByRole("button", { name: "Start this week" });
   if (await startThisWeek.isVisible()) {
     await startThisWeek.click();
@@ -508,11 +507,12 @@ test("CS Executive sees only their own profile", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Personal Information" })).toBeVisible();
   await expect(page.getByRole("main").getByText(E2E_EXECUTIVE_EMPLOYEE_ID)).toBeVisible();
   await expect(page.getByText("Coming later")).toHaveCount(0);
-  // Photo upload is allowed here; editing profile fields is not.
   await expect(page.getByRole("button", { name: "Edit profile photo" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Edit Profile", exact: true }),
-  ).toHaveCount(0);
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Edit Profile", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Request profile edit" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to list" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "E2E Admin" })).toHaveCount(0);
 });
@@ -660,7 +660,7 @@ test("Admin sees reply collision banner when executive is drafting", async ({
   await expect(
     adminPage.getByText("E2E Executive is drafting a reply"),
   ).toBeVisible({ timeout: 10_000 });
-  await expect(adminPage.getByRole("button", { name: "Send reply" })).toBeDisabled();
+  await expect(adminPage.getByRole("button", { name: /^(Send|Save) reply/ })).toBeDisabled();
 
   await adminContext.close();
   await execContext.close();

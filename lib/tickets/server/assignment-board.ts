@@ -14,6 +14,7 @@ import {
   sortAssignmentColumns,
   type AssignmentShiftFilter,
 } from "../domain/assignment-shift";
+import { CLIENT_SUPPORT_WORKSTREAM } from "../domain/workstream";
 import { toTicketRow } from "./presenters";
 
 export type AssignmentCard = TicketRow & {
@@ -62,6 +63,7 @@ export async function listAssignmentBoard(
   const tickets = await prisma.ticket.findMany({
     where: {
       actionable: true,
+      workstream: CLIENT_SUPPORT_WORKSTREAM,
       status: { in: ["NEW", "OPEN", "PENDING_CUSTOMER", "ON_HOLD", "RESOLVED"] },
     },
     include: {

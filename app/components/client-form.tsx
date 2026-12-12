@@ -168,6 +168,8 @@ export function ClientForm({
                 <option value="CC">CC</option>
                 <option value="INTERNAL">Internal CC</option>
               </select>
+              <label className="grid gap-1.5 text-xs font-medium">
+                <span>Contact name {index + 1}</span>
               <input
                 className={fieldClass}
                 defaultValue={contact.name}
@@ -175,13 +177,18 @@ export function ClientForm({
                 placeholder="Name"
                 type="text"
               />
+              </label>
+              <label className="grid gap-1.5 text-xs font-medium">
+                <span>Contact email {index + 1}</span>
               <input
                 className={fieldClass}
                 defaultValue={contact.email}
                 name={`contactEmail-${index}`}
                 placeholder="Email"
                 type="email"
+                spellCheck={false}
               />
+              </label>
               <button
                 className="ui-btn px-3 py-2 text-xs"
                 onClick={() =>

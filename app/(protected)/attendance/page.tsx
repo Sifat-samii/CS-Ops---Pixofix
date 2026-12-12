@@ -4,8 +4,15 @@ import { getPrismaClient } from "../../../lib/prisma";
 import { getAttendanceBoard } from "../../../lib/attendance/server/attendance-service";
 
 function queryValue(value: string | string[] | undefined): string | undefined {
-  const raw = Array.isArray(value) ? value.at(-1) : value;
-  return raw?.trim() || undefined;
+  const raw = (Array.isArray(value) ? value.at(-1) : value)?.trim();
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return undefined;
+  }
+  const parsed = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === raw
+    ? raw
+    : undefined;
 }
 
 export default async function AttendancePage({

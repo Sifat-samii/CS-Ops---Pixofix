@@ -28,6 +28,10 @@ function fail(error: unknown): TeamActionState {
   };
 }
 
+function submittedField(formData: FormData, name: string): string | undefined {
+  return formData.has(name) ? String(formData.get(name) ?? "") : undefined;
+}
+
 function revalidateTeam(employeeId?: string): void {
   revalidatePath("/team/profile");
   revalidatePath("/team/user-management");
@@ -51,14 +55,18 @@ export async function updateTeamProfileAction(
       firstName: String(formData.get("firstName") ?? ""),
       lastName: String(formData.get("lastName") ?? ""),
       designation: String(formData.get("designation") ?? ""),
-      email: String(formData.get("email") ?? ""),
-      phone: String(formData.get("phone") ?? ""),
-      joiningDate: String(formData.get("joiningDate") ?? ""),
-      department: String(formData.get("department") ?? ""),
-      teamLabel: String(formData.get("teamLabel") ?? ""),
-      managerName: String(formData.get("managerName") ?? ""),
-      timeZone: String(formData.get("timeZone") ?? ""),
-      location: String(formData.get("location") ?? ""),
+      email: submittedField(formData, "email"),
+      phone: submittedField(formData, "phone"),
+      joiningDate: submittedField(formData, "joiningDate"),
+      department: submittedField(formData, "department"),
+      teamLabel: submittedField(formData, "teamLabel"),
+      managerName: submittedField(formData, "managerName"),
+      timeZone: submittedField(formData, "timeZone"),
+      location: submittedField(formData, "location"),
+      birthDate: submittedField(formData, "birthDate"),
+      nationalId: submittedField(formData, "nationalId"),
+      emergencyContact: submittedField(formData, "emergencyContact"),
+      gender: submittedField(formData, "gender"),
     });
     revalidateTeam(employeeId);
     return {};

@@ -29,6 +29,7 @@ const queueWhere = {
 
 const assignedWorkWhere = {
   actionable: true,
+  workstream: CLIENT_SUPPORT_WORKSTREAM,
   status: { not: "CLOSED" as const },
 };
 

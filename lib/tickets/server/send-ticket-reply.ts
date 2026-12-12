@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
+
 import type { PrismaClient } from "../../../generated/prisma/client";
 import { getAntivirusScanner } from "../../antivirus/factory";
 import { ingestAttachment, validateAttachmentMeta } from "../../attachments/pipeline";
 import { getGmailAdapter } from "../../gmail/adapter-factory";
+import { isOutboundEmailEnabled } from "../../gmail/outbound-gate";
 import type { GmailAdapter } from "../../gmail/types";
 import { messageBodyToHtml } from "../../messages/domain/formatting";
 import { getObjectStore } from "../../storage/factory";
@@ -35,6 +38,8 @@ export type TicketReplyAttachment = {
 /**
  * The complete human-reply workflow. Authorization is deliberately performed
  * before the external Gmail side effect, and persistence retries never resend.
+ * While outbound email is off the reply is stored as HELD and Gmail is never
+ * constructed or called.
  */
 export async function sendTicketReply(
   prisma: PrismaClient,
@@ -48,6 +53,7 @@ export async function sendTicketReply(
     getAdapter?: TicketReplyAdapterFactory;
     getScanner?: () => AntivirusScanner;
     getStore?: () => ObjectStore;
+    isOutboundEnabled?: () => boolean;
   },
 ) {
   const textBody = input.textBody.trim();
@@ -91,10 +97,6 @@ export async function sendTicketReply(
     : `Re: ${ticket.subject}`;
   const references =
     lastInbound?.referencesHeader ?? lastInbound?.gmailMessageId;
-  const adapter = (input.getAdapter ?? getGmailAdapter)({
-    id: ticket.mailbox.id,
-    address: ticket.mailbox.address,
-  });
   const ccAddresses = normalizeConversationCc({
     addresses: input.ccAddresses ?? [],
     mailboxAddress: ticket.mailbox.address,
@@ -107,21 +109,28 @@ export async function sendTicketReply(
   const signed = appendReplySignature(textBody, sender, ticket.mailbox.address);
   const htmlBody = `${messageBodyToHtml(textBody)}${signed.signatureHtml}`;
   const sentAt = new Date();
-  const sent = await adapter.sendReply({
-    threadId: ticket.gmailThreadId,
-    subject,
-    to: [ticket.customerEmail],
-    cc: ccAddresses,
-    textBody: signed.textBody,
-    htmlBody,
-    inReplyTo: lastInbound?.gmailMessageId,
-    references,
-    attachments: files.map((file) => ({
-      filename: file.fileName,
-      mimeType: file.mimeType,
-      data: file.body,
-    })),
-  });
+  const outboundEnabled = (input.isOutboundEnabled ?? isOutboundEmailEnabled)();
+  const sent = outboundEnabled
+    ? await (input.getAdapter ?? getGmailAdapter)({
+        id: ticket.mailbox.id,
+        address: ticket.mailbox.address,
+      }).sendReply({
+        threadId: ticket.gmailThreadId,
+        subject,
+        to: [ticket.customerEmail],
+        cc: ccAddresses,
+        textBody: signed.textBody,
+        htmlBody,
+        inReplyTo: lastInbound?.gmailMessageId,
+        references,
+        attachments: files.map((file) => ({
+          filename: file.fileName,
+          mimeType: file.mimeType,
+          data: file.body,
+        })),
+      })
+    : { messageId: `held-${randomUUID()}`, threadId: ticket.gmailThreadId };
+  const delivery = outboundEnabled ? "SENT" : "HELD";
 
   let persistenceError: unknown;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -139,6 +148,7 @@ export async function sendTicketReply(
         inReplyTo: lastInbound?.gmailMessageId,
         referencesHeader: references,
         sentAt,
+        delivery,
         afterStatus: input.afterStatus,
       });
       await persistOutboundAttachments(prisma, {
@@ -149,7 +159,7 @@ export async function sendTicketReply(
         getStore: input.getStore,
         getScanner: input.getScanner,
       });
-      return sent;
+      return { ...sent, delivery };
     } catch (error) {
       persistenceError = error;
       const recorded = await prisma.ticketMessage.findUnique({
@@ -170,7 +180,7 @@ export async function sendTicketReply(
           getStore: input.getStore,
           getScanner: input.getScanner,
         }).catch(() => undefined);
-        return sent;
+        return { ...sent, delivery };
       }
     }
   }

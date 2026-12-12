@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireUser } from "../../../lib/auth/guards";
 import { getPrismaClient } from "../../../lib/prisma";
+import { CLIENT_SUPPORT_WORKSTREAM } from "../../../lib/tickets/domain/workstream";
 
 type Result = {
   id: string;
@@ -45,15 +46,22 @@ export async function GET(request: Request) {
   const [tickets, clients, sops, messages, people] = await Promise.all([
     prisma.ticket.findMany({
       where: {
-        ...(actor.role === "CS_EXECUTIVE"
-          ? {
-              OR: [
-                { assignment: { assigneeId: actor.id } },
-                { followers: { some: { userId: actor.id } } },
-              ],
-            }
-          : {}),
-        OR: [{ number: match }, { subject: match }, { customerEmail: match }, { customerName: match }],
+        workstream: CLIENT_SUPPORT_WORKSTREAM,
+        AND: [
+          ...(actor.role === "CS_EXECUTIVE"
+            ? [
+                {
+                  OR: [
+                    { assignment: { assigneeId: actor.id } },
+                    { followers: { some: { userId: actor.id } } },
+                  ],
+                },
+              ]
+            : []),
+          {
+            OR: [{ number: match }, { subject: match }, { customerEmail: match }, { customerName: match }],
+          },
+        ],
       },
       select: {
         id: true,

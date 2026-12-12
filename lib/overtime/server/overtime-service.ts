@@ -1,4 +1,5 @@
 import {
+  addUtcDays,
   calendarDateInTimeZone,
   dateKey,
   isDateInRange,
@@ -14,8 +15,11 @@ import {
   type OvertimeStatus,
 } from "../domain/errors";
 import { hoursToExtraMinutes, parseOvertimeNote } from "../domain/hours";
+import { shiftWindow } from "../../attendance/domain/clock";
 
 type Db = PrismaClient | Prisma.TransactionClient;
+
+const OVERTIME_HISTORY_DAYS = 90;
 
 const overtimeInclude = {
   user: {
@@ -96,6 +100,7 @@ export async function listOvertimeBoard(
   const [people, rows, week] = await Promise.all([
     listRosterablePeople(db),
     db.overtimeEntry.findMany({
+      where: { workDate: { gte: addUtcDays(bounds.weekStart, -OVERTIME_HISTORY_DAYS) } },
       include: overtimeInclude,
       orderBy: [{ workDate: "desc" }, { createdAt: "desc" }],
     }),
@@ -183,10 +188,14 @@ export async function assignOvertime(
       workDate,
       week: { weekStart: bounds.weekStart },
     },
-    select: { id: true },
+    select: { id: true, shift: { select: { startTime: true, endTime: true } } },
   });
   if (!slot) {
     throw new Error(OVERTIME_ERRORS.NOT_ROSTERED_THIS_WEEK);
+  }
+  const window = shiftWindow(workDate, slot.shift.startTime, slot.shift.endTime);
+  if (window.end.getTime() <= (input.now ?? new Date()).getTime()) {
+    throw new Error(OVERTIME_ERRORS.SHIFT_ENDED);
   }
   const existing = await db.overtimeEntry.findUnique({
     where: {

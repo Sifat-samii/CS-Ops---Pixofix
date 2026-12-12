@@ -78,41 +78,45 @@ export type ActiveAuthIdentity = {
   mustChangePassword: boolean;
 };
 
-/** Refreshes activity and returns the current account identity atomically. */
+/** Activity writes are throttled; revocation is still checked on every call. */
+const AUTH_SESSION_TOUCH_MS = 60_000;
+
+/** Returns the current account identity, or null once the session is revoked or expired. */
 export async function refreshAuthSession(
   db: PrismaClient,
   sessionId: string,
   now: Date = new Date(),
 ): Promise<ActiveAuthIdentity | null> {
-  return db.$transaction(async (transaction) => {
-    const session = await transaction.userSession.findFirst({
-      where: {
-        id: sessionId,
-        revokedAt: null,
-        expiresAt: { gt: now },
-        user: { accountStatus: "ACTIVE" },
-      },
-      select: {
-        user: {
-          select: {
-            id: true,
-            employeeId: true,
-            name: true,
-            designation: true,
-            role: true,
-            mustChangePassword: true,
-          },
+  const session = await db.userSession.findFirst({
+    where: {
+      id: sessionId,
+      revokedAt: null,
+      expiresAt: { gt: now },
+      user: { accountStatus: "ACTIVE" },
+    },
+    select: {
+      lastActiveAt: true,
+      user: {
+        select: {
+          id: true,
+          employeeId: true,
+          name: true,
+          designation: true,
+          role: true,
+          mustChangePassword: true,
         },
       },
-    });
-    if (!session) {
-      return null;
-    }
-    const touched = await transaction.userSession.updateMany({
+    },
+  });
+  if (!session) {
+    return null;
+  }
+  if (now.getTime() - session.lastActiveAt.getTime() >= AUTH_SESSION_TOUCH_MS) {
+    await db.userSession.updateMany({
       where: {
         id: sessionId,
         revokedAt: null,
-        expiresAt: { gt: now },
+        lastActiveAt: { lt: new Date(now.getTime() - AUTH_SESSION_TOUCH_MS) },
       },
       data: {
         lastActiveAt: now,
@@ -121,8 +125,8 @@ export async function refreshAuthSession(
         ),
       },
     });
-    return touched.count === 1 ? session.user : null;
-  });
+  }
+  return session.user;
 }
 
 export async function revokeAuthSession(

@@ -313,6 +313,17 @@ export async function createTeamUser(
   }
 }
 
+function optionalInput<T>(
+  value: string | null | undefined,
+  parse: (value: string | null | undefined) => T,
+): T | undefined {
+  return value === undefined ? undefined : parse(value);
+}
+
+function keepCurrent<T>(current: T, next: T | undefined): T {
+  return next === undefined ? current : next;
+}
+
 export async function updateTeamProfile(
   prisma: PrismaClient,
   input: UpdateTeamProfileInput,
@@ -323,22 +334,42 @@ export async function updateTeamProfile(
     input.designation,
     TEAM_ERRORS.INVALID_DESIGNATION,
   );
-  const email = normalizeOptionalEmail(input.email);
-  const phone = normalizeOptionalPhone(input.phone);
-  const joiningDate = parseJoiningDateInput(input.joiningDate);
-  const department = normalizeOptionalProfileText(input.department);
-  const teamLabel = normalizeOptionalProfileText(input.teamLabel);
-  const managerName = normalizeOptionalProfileText(input.managerName);
-  const timeZone = normalizeOptionalProfileText(input.timeZone);
-  const location = normalizeOptionalProfileText(input.location);
-  const birthDate = parseJoiningDateInput(input.birthDate);
-  const nationalId = normalizeOptionalProfileText(input.nationalId);
-  const emergencyContact = normalizeOptionalProfileText(input.emergencyContact);
-  const gender = normalizeGender(input.gender);
+  const parsed = {
+    email: optionalInput(input.email, normalizeOptionalEmail),
+    phone: optionalInput(input.phone, normalizeOptionalPhone),
+    joiningDate: optionalInput(input.joiningDate, parseJoiningDateInput),
+    department: optionalInput(input.department, normalizeOptionalProfileText),
+    teamLabel: optionalInput(input.teamLabel, normalizeOptionalProfileText),
+    managerName: optionalInput(input.managerName, normalizeOptionalProfileText),
+    timeZone: optionalInput(input.timeZone, normalizeOptionalProfileText),
+    location: optionalInput(input.location, normalizeOptionalProfileText),
+    birthDate: optionalInput(input.birthDate, parseJoiningDateInput),
+    nationalId: optionalInput(input.nationalId, normalizeOptionalProfileText),
+    emergencyContact: optionalInput(
+      input.emergencyContact,
+      normalizeOptionalProfileText,
+    ),
+    gender: optionalInput(input.gender, normalizeGender),
+  };
 
   try {
     return await prisma.$transaction(async (transaction) => {
       const current = await findMemberByEmployeeId(transaction, employeeId);
+      const email = keepCurrent(current.email, parsed.email);
+      const phone = keepCurrent(current.phone, parsed.phone);
+      const joiningDate = keepCurrent(current.joiningDate, parsed.joiningDate);
+      const department = keepCurrent(current.department, parsed.department);
+      const teamLabel = keepCurrent(current.teamLabel, parsed.teamLabel);
+      const managerName = keepCurrent(current.managerName, parsed.managerName);
+      const timeZone = keepCurrent(current.timeZone, parsed.timeZone);
+      const location = keepCurrent(current.location, parsed.location);
+      const birthDate = keepCurrent(current.birthDate, parsed.birthDate);
+      const nationalId = keepCurrent(current.nationalId, parsed.nationalId);
+      const emergencyContact = keepCurrent(
+        current.emergencyContact,
+        parsed.emergencyContact,
+      );
+      const gender = keepCurrent(current.gender, parsed.gender);
       if (email) {
         const existingEmail = await transaction.user.findFirst({
           where: { email, NOT: { id: current.id } },

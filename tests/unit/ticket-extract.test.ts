@@ -5,6 +5,10 @@ import { extractClientDue } from "../../lib/tickets/domain/extract-due";
 import { extractProjectReference } from "../../lib/tickets/domain/extract-reference";
 
 describe("extractFileLinks", () => {
+  it("retains access parameters and excludes signature and quoted file links", () => {
+    const links = extractFileLinks("See https://drive.google.com/file/d/1?resourcekey=key&token=abc#view\n\n-- \nhttps://www.dropbox.com/footer?dl=0\n\nOn Monday, Ada wrote:\nhttps://we.tl/old");
+    expect(links).toEqual([{ url: "https://drive.google.com/file/d/1?resourcekey=key&token=abc#view", host: "drive.google.com", provider: "DRIVE" }]);
+  });
   it("extracts Dropbox and Frame.io links with providers", () => {
     const links = extractFileLinks(
       "files https://www.dropbox.com/s/abc/pack.zip and https://app.frame.io/reviews/xyz",

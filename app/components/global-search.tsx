@@ -37,6 +37,7 @@ export function GlobalSearch() {
   const [error, setError] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
   const requestRef = useRef<AbortController | null>(null);
   const resultsId = useId();
 
@@ -47,6 +48,7 @@ export function GlobalSearch() {
   useEffect(() => {
     function closeSearch() {
       requestRef.current?.abort();
+      requestRef.current = null;
       setOpen(false);
       setLoading(false);
     }
@@ -54,7 +56,10 @@ export function GlobalSearch() {
       if (!rootRef.current?.contains(event.target as Node)) closeSearch();
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") closeSearch();
+      if (event.key === "Escape" && rootRef.current?.contains(document.activeElement)) {
+        closeSearch();
+        searchButtonRef.current?.focus();
+      }
     }
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -67,6 +72,7 @@ export function GlobalSearch() {
 
   function close() {
     requestRef.current?.abort();
+    requestRef.current = null;
     setOpen(false);
     setLoading(false);
   }
@@ -97,10 +103,12 @@ export function GlobalSearch() {
         { cache: "no-store", signal: controller.signal },
       );
       if (!response.ok) throw new Error("Search failed");
-      setResults(parseResults(await response.json()));
+      const payload: unknown = await response.json();
+      if (controller.signal.aborted || requestRef.current !== controller) return;
+      setResults(parseResults(payload));
       setSearched(true);
     } catch (caught) {
-      if ((caught as Error).name !== "AbortError") {
+      if (!controller.signal.aborted && requestRef.current === controller && (caught as Error).name !== "AbortError") {
         setError("Search is unavailable right now. Please try again.");
         setResults([]);
         setSearched(true);
@@ -119,7 +127,7 @@ export function GlobalSearch() {
         aria-label="Search across the system"
         className={
           "absolute inset-y-0 right-0 z-30 flex items-center overflow-hidden rounded-[var(--radius-md)] border " +
-          "border-border bg-hover-fill transition-[width] duration-200 ease-out " +
+          "border-border bg-surface focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 " +
           (open ? "w-52 sm:w-72 xl:w-80" : "w-8")
         }
         onSubmit={search}
@@ -135,11 +143,14 @@ export function GlobalSearch() {
           }
           id="global-search-input"
           onChange={(event) => {
+            requestRef.current?.abort();
+            requestRef.current = null;
+            setLoading(false);
             setQuery(event.target.value);
             setError("");
             setSearched(false);
           }}
-          placeholder="Search tickets, clients, SOPs..."
+          placeholder="Search tickets, clients, SOPs…"
           ref={inputRef}
           tabIndex={open ? 0 : -1}
           type="search"
@@ -151,6 +162,8 @@ export function GlobalSearch() {
             className="grid h-7 w-7 shrink-0 place-items-center rounded-[var(--radius-md)] text-muted/70 transition hover:bg-hover-fill hover:text-muted"
             onClick={() => {
               requestRef.current?.abort();
+              requestRef.current = null;
+              setLoading(false);
               setQuery("");
               setResults([]);
               setSearched(false);
@@ -167,6 +180,8 @@ export function GlobalSearch() {
           aria-label={open ? "Search across the system" : "Open system search"}
           className="grid h-8 w-8 shrink-0 place-items-center rounded-[var(--radius-md)] text-muted transition hover:bg-hover-fill hover:text-text-primary"
           title={open ? "Search" : "Open search"}
+          ref={searchButtonRef}
+          aria-expanded={open}
           type="submit"
         >
           {loading
@@ -174,6 +189,7 @@ export function GlobalSearch() {
             : <Search aria-hidden size={15} />}
         </button>
       </form>
+      <span className="sr-only" role="status">{loading ? "Searching…" : searched ? `${results.length} search results` : ""}</span>
 
       {open && (searched || Boolean(error)) ? (
         <section

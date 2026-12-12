@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useState, type ReactNode } from "react";
+import { Modal } from "./modal";
+
+import { useActionState, useState } from "react";
 import {
   AlertTriangle,
   KeyRound,
@@ -8,7 +10,6 @@ import {
   Shield,
   UserCheck,
   UserX,
-  X,
 } from "lucide-react";
 
 import {
@@ -87,10 +88,10 @@ export function TeamUserManagement({
           </div>
         </div>
       ) : (
-        <div className="ui-panel overflow-hidden shadow-[0_16px_40px_rgb(0_0_0_/_0.12)]">
+        <div className="ui-panel overflow-x-auto overscroll-x-contain shadow-[0_16px_40px_rgb(0_0_0_/_0.12)]" role="region" aria-label="User accounts table" tabIndex={0}>
           <table
             aria-label="User accounts"
-            className="ui-table w-full table-fixed"
+            className="ui-table w-full min-w-[64rem] table-fixed"
           >
             <colgroup>
               <col className="w-[24%]" />
@@ -606,62 +607,6 @@ function ResetPasswordModal({
     </Modal>
   );
 }
-
-function Modal({
-  children,
-  onClose,
-  subtitle,
-  title,
-}: {
-  children: ReactNode;
-  onClose: () => void;
-  subtitle: string;
-  title: string;
-}) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4"
-      onClick={onClose}
-    >
-      <div
-        aria-labelledby="team-modal-title"
-        aria-modal="true"
-        className="ui-panel max-h-[90vh] w-full max-w-lg overflow-y-auto p-6"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-      >
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold" id="team-modal-title">
-              {title}
-            </h2>
-            <p className="mt-1 text-xs text-muted">{subtitle}</p>
-          </div>
-          <button
-            aria-label="Close"
-            className="rounded-lg p-1 text-muted transition hover:bg-hover-fill hover:text-text-primary"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function LabeledInput({
   autoComplete,
   label,

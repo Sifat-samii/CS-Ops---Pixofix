@@ -61,8 +61,29 @@ import {
      if (!request) throw new Error("This profile edit request is no longer pending.");
      const updated = await transaction.profileEditRequest.update({ where: { id: request.id }, data: { status: input.decision, reviewerId: input.actorId, reviewedAt: new Date() } });
      await transaction.auditLog.create({ data: { actorId: input.actorId, targetId: request.userId, action: "PROFILE_EDIT_REQUEST_REVIEWED", details: { requestId: request.id, decision: input.decision } } });
+     await notifyUser(transaction, {
+       userId: request.userId,
+       title: input.decision === "APPROVED" ? "Profile edit approved" : "Profile edit declined",
+       type: "PROFILE_EDIT_REQUEST",
+       body: input.decision === "APPROVED"
+         ? "An Admin approved your profile edit request. Open your profile to make changes."
+         : "An Admin declined your profile edit request.",
+       dedupeKey: `profile-edit-decision:${request.id}`,
+     });
      return updated;
    });
+ }
+
+ export async function latestOwnProfileEditStatus(
+   db: PrismaClient,
+   userId: string,
+ ): Promise<ProfileEditRequestRecord["status"] | null> {
+   const latest = await db.profileEditRequest.findFirst({
+     where: { userId },
+     orderBy: { createdAt: "desc" },
+     select: { status: true },
+   });
+   return latest?.status ?? null;
  }
 
  export async function updateOwnProfile(db: PrismaClient, input: { userId: string; firstName: string; lastName?: string | null; email?: string | null; phone?: string | null; location?: string | null; birthDate?: string | null; nationalId?: string | null; emergencyContact?: string | null; gender?: string | null; }) {

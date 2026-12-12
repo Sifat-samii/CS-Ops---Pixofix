@@ -5,6 +5,7 @@ export const OVERTIME_ERRORS = {
   NOT_ROSTERED_THIS_WEEK:
     "Select a shift this executive is assigned this week.",
   INVALID_DATE: "Enter a valid date.",
+  SHIFT_ENDED: "That shift has already ended. Assign overtime on a shift that is still to come or running.",
   INVALID_HOURS: "Enter extra hours from 0.5 to 12 in 0.5 steps.",
   INVALID_NOTE: "Note must be 200 characters or fewer.",
   DUPLICATE_ASSIGNED: "Assigned overtime already exists for that person on that date.",

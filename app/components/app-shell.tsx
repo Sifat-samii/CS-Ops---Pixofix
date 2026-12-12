@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
 import type { AuthenticatedUser } from "../../lib/auth/guards";
 import {
@@ -73,6 +73,7 @@ import { MessagesUnreadBadge } from "./messages-unread-badge";
 import { NotificationsBell } from "./notifications-bell";
 import { SidebarNavHint } from "./sidebar-nav-hint";
 import { TicketWorkspaceTabs } from "./ticket-workspace-tabs";
+import { ModalSurface } from "./modal";
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/workspace/support-desk": LayoutDashboard,
@@ -95,7 +96,6 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/analytics": BarChart3,
   "/admin/email-events": Inbox,
   "/clients": Building2,
-  "/payroll": Wallet,
   "/notifications": Bell,
   "/profile": Users,
 };
@@ -151,8 +151,16 @@ export function AppShell({
     applySidebarMode(toggleSidebarMode(sidebarMode));
   }
 
+  const documentTitle = ticketDetail && headerTab
+    ? `#${headerTab.number} ${headerTab.subject}`
+    : pageTitle.title;
+  useEffect(() => {
+    document.title = `${documentTitle} · TUUO CS Ops`;
+  }, [documentTitle]);
+
   return (
     <div className="flex min-h-dvh flex-col bg-background text-text-primary">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <aside className="app-sidebar fixed inset-y-0 left-0 z-30 hidden h-dvh border-r border-border bg-surface/95 shadow-[1px_0_0_rgb(255_255_255_/_0.03)] lg:flex lg:flex-col">
         <SidebarContent
           collapsed={collapsed}
@@ -168,14 +176,8 @@ export function AppShell({
       </aside>
 
       {menuOpen ? (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <button
-            aria-label="Close navigation"
-            className="absolute inset-0 bg-black/65"
-            onClick={() => setMenuOpen(false)}
-            type="button"
-          />
-          <aside className="relative h-full w-[min(16rem,86vw)] border-r border-border bg-surface shadow-2xl">
+        <ModalSurface label="Navigation" className="!m-0 !h-dvh !max-h-dvh w-[min(17rem,86vw)] max-w-none border-0 border-r border-border bg-surface p-0" onClose={() => setMenuOpen(false)}>
+          <aside className="relative h-full">
             <button
               aria-label="Close navigation"
               className="ui-icon-btn absolute top-3 right-3 h-8 w-8"
@@ -195,7 +197,7 @@ export function AppShell({
               userName={user.name}
             />
           </aside>
-        </div>
+        </ModalSurface>
       ) : null}
 
       <div className="app-shell-offset flex min-h-dvh flex-col">
@@ -262,6 +264,8 @@ export function AppShell({
           </div>
         </header>
         <main
+          id="main-content"
+          tabIndex={-1}
           className={
             flushMain
               ? "flex w-full flex-1 flex-col"

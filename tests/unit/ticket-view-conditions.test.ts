@@ -251,8 +251,6 @@ describe("system ticket views", () => {
     ).toEqual([
       "all-open",
       "unassigned",
-      "client-mail",
-      "portal-mail",
       "new-clients",
       "resolved",
       "released",
@@ -322,30 +320,8 @@ describe("system ticket views", () => {
         work: "WORK_ONLY",
       },
     });
-    expect(bySlug.get("client-mail")).toMatchObject({
-      name: "Client mail",
-      adminOnly: true,
-      railGroup: "TICKET",
-      visibleTo: ["ADMIN"],
-      conditions: {
-        statuses: ["NEW", "OPEN", "PENDING_CUSTOMER", "ON_HOLD"],
-        assignmentScope: "ALL",
-        work: "WORK_ONLY",
-        workstream: "CLIENT_SUPPORT",
-      },
-    });
-    expect(bySlug.get("portal-mail")).toMatchObject({
-      name: "Portal mail",
-      adminOnly: true,
-      railGroup: "TICKET",
-      visibleTo: ["ADMIN"],
-      conditions: {
-        statuses: ["NEW", "OPEN", "PENDING_CUSTOMER", "ON_HOLD"],
-        assignmentScope: "ALL",
-        work: "WORK_ONLY",
-        workstream: "ORDER_DESK",
-      },
-    });
+    expect(bySlug.has("client-mail" as never)).toBe(false);
+    expect(bySlug.has("portal-mail" as never)).toBe(false);
     expect(bySlug.get("noise-emails")).toMatchObject({
       name: "Noise emails",
       adminOnly: true,

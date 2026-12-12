@@ -18,13 +18,6 @@ import {
 import { shiftBadgeTone } from "../../lib/roster/domain/base-shifts";
 import { priorityLabel } from "../../lib/tickets/domain/priority";
 import {
-  DEFAULT_ASSIGNMENT_QUEUE_MAILBOX_TAB,
-  queueMailboxEmptyCopy,
-  queueMailboxTabAfterUnassign,
-  queuedTicketsForMailbox,
-  type AssignmentQueueMailboxTab,
-} from "../../lib/tickets/domain/assignment-queue";
-import {
   assignmentColumnDroppable,
   moveAssignmentCard,
   parseAssignmentDragTicketId,
@@ -83,9 +76,6 @@ export function AssignmentBoardView({
     initialState,
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [queueMailbox, setQueueMailbox] = useState<AssignmentQueueMailboxTab>(
-    DEFAULT_ASSIGNMENT_QUEUE_MAILBOX_TAB,
-  );
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [enteredId, setEnteredId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -127,10 +117,6 @@ export function AssignmentBoardView({
       if (optimisticBoard.queue.some((ticket) => ticket.id === ticketId)) {
         return;
       }
-      const ticket = findBoardTicket(optimisticBoard, ticketId);
-      setQueueMailbox(
-        queueMailboxTabAfterUnassign(queueMailbox, ticket?.mailboxAddress),
-      );
     } else {
       const target = optimisticBoard.columns.find(
         (column) => column.userId === toUserId,
@@ -194,11 +180,9 @@ export function AssignmentBoardView({
         <QueueColumn
           draggingId={draggingId}
           enteredId={enteredId}
-          mailboxTab={queueMailbox}
           onDragEnd={endDrag}
           onDragStart={beginDrag}
           onDropTicket={(ticketId) => commitMove(ticketId, null)}
-          onMailboxTab={setQueueMailbox}
           onSelect={setSelectedId}
           selectedId={selectedId}
           tickets={optimisticBoard.queue}
@@ -313,22 +297,18 @@ function useColumnDragOver(droppable: boolean, draggingId: string | null) {
 function QueueColumn({
   draggingId,
   enteredId,
-  mailboxTab,
   onDragEnd,
   onDragStart,
   onDropTicket,
-  onMailboxTab,
   onSelect,
   selectedId,
   tickets,
 }: {
   draggingId: string | null;
   enteredId: string | null;
-  mailboxTab: AssignmentQueueMailboxTab;
   onDragEnd: () => void;
   onDragStart: (ticketId: string) => void;
   onDropTicket: (ticketId: string) => void;
-  onMailboxTab: (tab: AssignmentQueueMailboxTab) => void;
   onSelect: (ticketId: string) => void;
   selectedId: string | null;
   tickets: AssignmentCard[];
@@ -336,9 +316,6 @@ function QueueColumn({
   const over = useColumnDragOver(true, draggingId);
   const unassignOver =
     over.active && !tickets.some((ticket) => ticket.id === draggingId);
-  const visible = queuedTicketsForMailbox(tickets, mailboxTab);
-  const clientCount = queuedTicketsForMailbox(tickets, "CLIENT").length;
-  const portalCount = queuedTicketsForMailbox(tickets, "PORTAL").length;
 
   return (
     <section
@@ -375,48 +352,24 @@ function QueueColumn({
             Drop to unassign
           </p>
         ) : null}
-        <nav
-          aria-label="Queue mailbox"
-          className="mt-2 grid grid-cols-2 gap-0.5 rounded-lg bg-hover-fill p-0.5"
-          role="tablist"
-        >
-          <QueueMailboxTab
-            active={mailboxTab === "CLIENT"}
-            count={clientCount}
-            label="Client"
-            name="Client mail"
-            onSelect={() => onMailboxTab("CLIENT")}
-          />
-          <QueueMailboxTab
-            active={mailboxTab === "PORTAL"}
-            count={portalCount}
-            label="Portal"
-            name="Portal mail"
-            onSelect={() => onMailboxTab("PORTAL")}
-          />
-        </nav>
       </header>
       <div
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-background/50 px-2.5 py-2.5"
         id="assignment-queue-mail"
       >
-        {visible.length === 0 ? (
+        {tickets.length === 0 ? (
           <p className={`text-sm ${unassignOver ? "text-accent" : "text-muted"}`}>
             {unassignOver
               ? "Release to return this ticket to the queue."
-              : queueMailboxEmptyCopy(mailboxTab)}
+              : "No client mail waiting."}
           </p>
         ) : (
           <ul
-            aria-label={
-              mailboxTab === "PORTAL"
-                ? "Queued portal mail"
-                : "Queued client mail"
-            }
+            aria-label="Queued client mail"
             className="space-y-2.5"
             role="listbox"
           >
-            {visible.map((ticket) => (
+            {tickets.map((ticket) => (
               <TicketListItem
                 assigned={false}
                 dragging={draggingId === ticket.id}
@@ -433,45 +386,6 @@ function QueueColumn({
         )}
       </div>
     </section>
-  );
-}
-
-function QueueMailboxTab({
-  active,
-  count,
-  label,
-  name,
-  onSelect,
-}: {
-  active: boolean;
-  count: number;
-  label: string;
-  name: string;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      aria-controls="assignment-queue-mail"
-      aria-label={`${name}, ${count} waiting`}
-      aria-selected={active}
-      className={`flex h-7 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-md px-1.5 text-[11px] tracking-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 ${
-        active
-          ? "bg-surface font-semibold text-text-primary shadow-[0_1px_2px_rgb(15_23_42_/_0.08)]"
-          : "font-medium text-muted hover:bg-surface/60 hover:text-text-primary"
-      }`}
-      onClick={onSelect}
-      role="tab"
-      type="button"
-    >
-      {label}
-      <span
-        className={`rounded px-1 py-px text-[10px] font-semibold tabular-nums ${
-          active ? "bg-accent/12 text-accent" : "bg-background/80 text-muted"
-        }`}
-      >
-        {count}
-      </span>
-    </button>
   );
 }
 
@@ -644,6 +558,13 @@ function TicketListItem({
           }
           onSelect(ticket.id);
         }}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelect(ticket.id);
+          }
+        }}
         onDragEnd={onDragEnd}
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = "move";
@@ -656,6 +577,7 @@ function TicketListItem({
           onDragStart(ticket.id);
         }}
         role="option"
+        tabIndex={0}
       >
         <TicketCard ticket={ticket} />
       </div>

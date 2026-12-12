@@ -440,6 +440,7 @@ describe("ticket persistence and authorization", () => {
       getAdapter: () => gmail,
       getScanner: () => new MemoryAntivirus("CLEAN"),
       getStore: () => new MemoryObjectStore(),
+      isOutboundEnabled: () => true,
     });
 
     expect(gmail.sent[0]?.htmlBody).toContain("<p><strong>Received.</strong></p>");
@@ -479,6 +480,7 @@ describe("ticket persistence and authorization", () => {
       textBody: "We will review.",
       ccAddresses: ["production@pixofix.test"],
       getAdapter: () => gmail,
+      isOutboundEnabled: () => true,
     });
 
     expect(gmail.sent[0]?.cc).toEqual(["production@pixofix.test"]);
@@ -486,6 +488,42 @@ describe("ticket persistence and authorization", () => {
       where: { ticketId: ticket.id, direction: "OUTBOUND" },
     });
     expect(stored?.ccAddresses).toEqual(["production@pixofix.test"]);
+    expect(stored?.delivery).toBe("SENT");
+  });
+
+  it("holds the reply in the thread and never builds a Gmail adapter while outbound email is off", async () => {
+    const mailbox = await createMailbox(prisma);
+    const { ticket } = await ingestInboundEmail(
+      prisma,
+      inbound(mailbox.id, "thread-held-reply", "msg-in-held"),
+    );
+    const admin = await createUser(prisma, "ADMIN", "2070");
+    const executive = await createUser(prisma, "CS_EXECUTIVE", "1360");
+    await markExecutiveBusy(prisma, executive.id);
+    await assignTicket(prisma, {
+      ticketId: ticket.id,
+      assigneeId: executive.id,
+      actor: admin,
+    });
+    let adapterCalls = 0;
+
+    const result = await sendTicketReply(prisma, {
+      ticketId: ticket.id,
+      actor: executive,
+      textBody: "We are on it.",
+      getAdapter: () => {
+        adapterCalls += 1;
+        return new FakeGmailAdapter();
+      },
+    });
+
+    expect(adapterCalls).toBe(0);
+    expect(result.delivery).toBe("HELD");
+    const stored = await prisma.ticketMessage.findFirst({
+      where: { ticketId: ticket.id, direction: "OUTBOUND" },
+    });
+    expect(stored?.delivery).toBe("HELD");
+    expect(stored?.gmailMessageId).toMatch(/^held-/);
   });
 
   it("stores Conversation CC from inbound mail", async () => {

@@ -1,4 +1,5 @@
 import type { PrismaClient } from "../../generated/prisma/client";
+import { PORTAL_MAILBOX_ADDRESS_LIST } from "../tickets/domain/mailbox-purpose";
 
 import { getGmailAdapter } from "./adapter-factory";
 import { safeErrorCategory } from "./errors";
@@ -27,6 +28,7 @@ export async function processGmailIngestRetries(
     where: {
       status: "QUEUED",
       OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+      mailbox: { address: { notIn: [...PORTAL_MAILBOX_ADDRESS_LIST] } },
     },
     take: GMAIL_INGEST_RETRY_BATCH,
     orderBy: { createdAt: "asc" },

@@ -11,6 +11,28 @@ import {
   listTicketPresence,
 } from "../../../lib/tickets/server/presence";
 
+/** Team presence is identical for every caller, so one read serves every poll in the window. */
+const PRESENCE_SHARE_MS = 2_000;
+let sharedPresence: {
+  at: number;
+  value: Promise<Awaited<ReturnType<typeof listPresenceStatuses>>>;
+} | null = null;
+
+function sharedPresenceStatuses(fresh: boolean) {
+  const now = Date.now();
+  if (!fresh && sharedPresence && now - sharedPresence.at < PRESENCE_SHARE_MS) {
+    return sharedPresence.value;
+  }
+  const value = listPresenceStatuses(getPrismaClient());
+  sharedPresence = { at: now, value };
+  value.catch(() => {
+    if (sharedPresence?.value === value) {
+      sharedPresence = null;
+    }
+  });
+  return value;
+}
+
 function actorFromSession(user: {
   id: string;
   role: AppRole;
@@ -43,7 +65,8 @@ export async function GET(request: Request) {
     });
   }
 
-  const statuses = await listPresenceStatuses(getPrismaClient());
+  const fresh = new URL(request.url).searchParams.get("fresh") === "1";
+  const statuses = await sharedPresenceStatuses(fresh);
   return NextResponse.json(
     { statuses },
     { headers: { "Cache-Control": "no-store" } },

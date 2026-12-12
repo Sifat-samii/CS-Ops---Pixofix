@@ -29,11 +29,22 @@ export function createPrismaClient(
 
 const globalForPrisma = globalThis as typeof globalThis & {
   pixofixPrisma?: PrismaClient;
+  pixofixPrismaConstructor?: typeof PrismaClient;
 };
 
 export function getPrismaClient(): PrismaClient {
-  if (!globalForPrisma.pixofixPrisma) {
-    globalForPrisma.pixofixPrisma = createPrismaClient();
+  if (
+    !globalForPrisma.pixofixPrisma ||
+    globalForPrisma.pixofixPrismaConstructor !== PrismaClient
+  ) {
+    // Hot reload preserves globals, including clients generated for an older schema.
+    const previous = globalForPrisma.pixofixPrisma;
+    const current = createPrismaClient();
+    globalForPrisma.pixofixPrisma = current;
+    globalForPrisma.pixofixPrismaConstructor = PrismaClient;
+    void previous?.$disconnect().catch(() => {
+      console.warn("Could not disconnect the retired Prisma client");
+    });
   }
   return globalForPrisma.pixofixPrisma;
 }

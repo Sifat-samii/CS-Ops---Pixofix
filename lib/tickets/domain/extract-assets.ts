@@ -1,3 +1,5 @@
+import { analyzeEmailResources } from "./email-resources";
+
 export const FILE_LINK_HOSTS = [
   "dropbox.com",
   "dropboxusercontent.com",
@@ -20,8 +22,6 @@ export type FileLinkProvider =
   | "FILECAMP"
   | "FRAME_IO"
   | "OTHER";
-
-const TOKEN_QUERY_KEYS = new Set(["dl", "token", "sig", "raw"]);
 
 function hostMatchesFileLinkHost(hostname: string): FileLinkHost | null {
   const lower = hostname.toLowerCase();
@@ -57,40 +57,11 @@ function providerForHost(host: FileLinkHost): FileLinkProvider {
   }
 }
 
-function hasTokenQueryKey(searchParams: URLSearchParams): boolean {
-  for (const key of searchParams.keys()) {
-    if (TOKEN_QUERY_KEYS.has(key.toLowerCase())) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-function normalizeStoredUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-
-    if (hasTokenQueryKey(parsed.searchParams)) {
-      parsed.search = "";
-    }
-
-    return parsed.toString();
-  } catch {
-    return rawUrl;
-  }
-}
-
-function extractUrlsFromText(text: string): string[] {
-  return text.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
-}
-
 export function extractFileLinks(
   textBody: string,
   htmlBody?: string,
 ): Array<{ url: string; host: string; provider: FileLinkProvider }> {
-  const combined = [textBody, htmlBody ?? ""].join("\n");
-  const rawUrls = extractUrlsFromText(combined);
+  const rawUrls = analyzeEmailResources({ textBody, htmlBody }).links.map((link) => link.url);
   const seen = new Set<string>();
   const results: Array<{
     url: string;
@@ -106,7 +77,7 @@ export function extractFileLinks(
         continue;
       }
 
-      const normalizedUrl = normalizeStoredUrl(rawUrl);
+      const normalizedUrl = rawUrl;
       if (seen.has(normalizedUrl)) {
         continue;
       }

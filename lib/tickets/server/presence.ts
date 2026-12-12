@@ -5,7 +5,7 @@ import {
   isFreshPresence,
   type PresenceState,
 } from "../domain/presence";
-import { getTicketForUser } from "./ticket-service";
+import { assertTicketViewAccess } from "./ticket-service";
 
 export type PresenceRow = {
   userId: string;
@@ -22,7 +22,7 @@ export async function heartbeatTicketPresence(
     now?: Date;
   },
 ): Promise<void> {
-  await getTicketForUser(prisma, input.ticketId, input.actor);
+  await assertTicketViewAccess(prisma, input.ticketId, input.actor);
   const now = input.now ?? new Date();
   await prisma.ticketPresence.upsert({
     where: {
@@ -48,7 +48,7 @@ export async function listTicketPresence(
   prisma: PrismaClient,
   input: { ticketId: string; actor: TicketActor; now?: Date },
 ): Promise<Array<PresenceRow & { line: string }>> {
-  await getTicketForUser(prisma, input.ticketId, input.actor);
+  await assertTicketViewAccess(prisma, input.ticketId, input.actor);
   const now = input.now ?? new Date();
   const rows = await prisma.ticketPresence.findMany({
     where: {

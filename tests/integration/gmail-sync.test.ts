@@ -1,7 +1,11 @@
 import { PGliteBridge, pushMigrations } from "prisma-pglite-bridge";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PrismaClient } from "../../generated/prisma/client";
+import { resetAntivirusScannerForTests } from "../../lib/antivirus/factory";
+import { ingestAttachment } from "../../lib/attachments/pipeline";
+import { MemoryAntivirus } from "../../lib/antivirus/memory";
+import { MemoryObjectStore } from "../../lib/storage/memory";
 import { connectMailbox } from "../../lib/gmail/connect";
 import { FakeGmailAdapter } from "../../lib/gmail/fake";
 import { processGmailIngestRetries } from "../../lib/gmail/ingest-retry";
@@ -25,9 +29,70 @@ describe("Gmail mailbox sync", () => {
     await bridge.resetDb();
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetAntivirusScannerForTests();
+  });
+
   afterAll(async () => {
     await prisma.$disconnect();
     await bridge.close();
+  });
+
+  it("stores MIME metadata and distinguishes useful inline images from signature graphics", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({ id: "m-images", threadId: "th-images", subject: "Proof",
+      from: { email: "ada@example.com" }, to: [mailbox.address], cc: [],
+      textBody: "Please review this proof.",
+      htmlBody: '<p>Please review this proof.</p><img src="cid:proof"><div class="gmail_signature"><img src="cid:logo"></div>',
+      sentAt: new Date(), attachments: ["proof", "logo"].map((name, index) => ({
+        filename: `${name}.png`, mimeType: "image/png", sizeBytes: 5, data: Buffer.from("image"),
+        gmailPartId: `1.${index}`, contentId: name, contentDisposition: "inline",
+      })) });
+    await syncMailbox(prisma, gmail, mailbox.id);
+    expect(await prisma.attachment.findMany({ orderBy: { fileName: "asc" } })).toMatchObject([
+      { fileName: "logo.png", gmailPartId: "1.1", contentId: "logo", contentDisposition: "inline", emailResourceKind: "DECORATIVE" },
+      { fileName: "proof.png", gmailPartId: "1.0", contentId: "proof", contentDisposition: "inline", emailResourceKind: "BODY_IMAGE" },
+    ]);
+  });
+
+  it("keeps MIME metadata on attachment rows rejected by the ingest pipeline", async () => {
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({ id: "m-rejected", threadId: "th-rejected", subject: "Attachment",
+      from: { email: "ada@example.com" }, to: [mailbox.address], cc: [], textBody: "See attached.",
+      sentAt: new Date(), attachments: [{ filename: "app.exe", mimeType: "application/x-msdownload",
+        sizeBytes: 4, data: Buffer.from("file"), gmailPartId: "3", contentId: "file@client",
+        contentDisposition: "attachment" }] });
+    await syncMailbox(prisma, gmail, mailbox.id);
+    expect(await prisma.attachment.findFirst()).toMatchObject({ scanStatus: "FAILED",
+      gmailPartId: "3", contentId: "file@client", contentDisposition: "attachment", emailResourceKind: "FILE" });
+  });
+
+  it("keeps MIME metadata when antivirus returns FAILED and defaults explicit uploads to FILE", async () => {
+    vi.stubEnv("ANTIVIRUS_FORCE_RESULT", "FAILED");
+    resetAntivirusScannerForTests();
+    const mailbox = await prisma.emailMailbox.create({
+      data: { address: "support@pixofix.test", googleUserId: "g-1" },
+    });
+    const gmail = new FakeGmailAdapter();
+    gmail.seed({ id: "m-scan-failed", threadId: "th-scan-failed", subject: "Proof",
+      from: { email: "ada@example.com" }, to: [mailbox.address], cc: [], textBody: "See file.",
+      sentAt: new Date(), attachments: [{ filename: "proof.pdf", mimeType: "application/pdf", sizeBytes: 5,
+        data: Buffer.from("%PDF-"), gmailPartId: "2", contentId: "proof", contentDisposition: "attachment" }] });
+    await syncMailbox(prisma, gmail, mailbox.id);
+    const stored = await prisma.attachment.findFirstOrThrow();
+    expect(stored).toMatchObject({ scanStatus: "FAILED", gmailPartId: "2", contentId: "proof",
+      contentDisposition: "attachment", emailResourceKind: "FILE" });
+    const uploaded = await ingestAttachment(prisma, new MemoryObjectStore(), new MemoryAntivirus("CLEAN"), {
+      ticketId: stored.ticketId, mailboxId: mailbox.id, fileName: "uploaded.png", mimeType: "image/png", body: Buffer.from("image"),
+    });
+    expect(uploaded).toMatchObject({ emailResourceKind: "FILE", gmailPartId: null, contentId: null });
   });
 
   it("creates at most one non-closed ticket per Gmail thread and is idempotent", async () => {
@@ -49,11 +114,9 @@ describe("Gmail mailbox sync", () => {
 
     await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
       processed: 1,
-      fullSyncRequired: false,
     });
     await expect(syncMailbox(prisma, gmail, mailbox.id)).resolves.toMatchObject({
       processed: 0,
-      fullSyncRequired: false,
     });
     await expect(prisma.ticket.count()).resolves.toBe(1);
     await expect(prisma.ticketMessage.count()).resolves.toBe(1);

@@ -1,7 +1,10 @@
 # TUUO CS Ops portal mail on Support Desk and Ticket Views
 
 Date: 2026-09-02  
-Status: Implemented
+Last updated: 2026-11-02  
+Status: Paused
+
+**Pause (2026-11-02):** Ticket management is client-support mail only until a separate order-desk flow exists. Portal ingest is off (`mailboxIngestEnabled`). Support Desk, Assignment Queue, and Ticket Views pin `CLIENT_SUPPORT`. Client / Portal switches and the Admin **Client mail** / **Portal mail** views are removed (`client-mail` and `portal-mail` stay in `RETIRED_TICKET_VIEW_SLUGS`). Existing `ORDER_DESK` rows are hidden, not deleted. The historical contract below is kept for the later resume.
 
 Related: [2026-09-01-support-desk-shift-play-design.md](./2026-09-01-support-desk-shift-play-design.md), [2026-09-01-ticket-views-default-views-design.md](./2026-09-01-ticket-views-default-views-design.md), [2026-08-31-assignment-workspace-chrome-design.md](./2026-08-31-assignment-workspace-chrome-design.md), [2026-08-21-assignment-availability-design.md](./2026-08-21-assignment-availability-design.md). Product language: [CONTEXT.md](../../../CONTEXT.md).
 

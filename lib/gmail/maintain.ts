@@ -1,4 +1,5 @@
 import type { PrismaClient } from "../../generated/prisma/client";
+import { mailboxIngestEnabled } from "../tickets/domain/mailbox-purpose";
 
 import { getGmailAdapter } from "./adapter-factory";
 import {
@@ -38,6 +39,9 @@ export async function maintainGmailMailboxes(
   });
 
   for (const mailbox of mailboxes) {
+    if (!mailboxIngestEnabled(mailbox.address)) {
+      continue;
+    }
     if (!shouldMaintain(mailbox.address)) {
       process.stderr.write(
         `gmail_maintain_skipped mailbox=${mailbox.address} reason=missing_credentials\n`,

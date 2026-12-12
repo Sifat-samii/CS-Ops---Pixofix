@@ -5,6 +5,8 @@ export const ROSTER_ERRORS = {
   ADMIN_NOT_ROSTERABLE: "Admins are not assigned to shifts.",
   WEEK_EXISTS: "A roster already exists for that week.",
   NOT_DRAFT: "Only a draft roster can be published.",
+  RESET_PUBLISHED:
+    "Next week is already published. Reset only replaces a draft.",
   DATE_OUTSIDE_WEEK: "That date is outside this roster week.",
   INVALID_SHIFT_NAME: "Enter a shift name.",
   INVALID_SHIFT_TIME: "Enter shift times as HH:mm.",

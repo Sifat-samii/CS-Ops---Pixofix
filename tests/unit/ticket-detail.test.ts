@@ -12,6 +12,7 @@ function sourceTicket(overrides: {
   messages?: Array<{
     id: string;
     direction: "INBOUND" | "OUTBOUND" | "INTERNAL";
+    delivery: "SENT" | "HELD";
     fromAddress: string;
     toAddresses: string[];
     ccAddresses: string[];
@@ -50,6 +51,7 @@ function sourceTicket(overrides: {
       {
         id: "m1",
         direction: "INBOUND" as const,
+        delivery: "SENT" as const,
         fromAddress: "ada@studio.test",
         toAddresses: ["support@pixofix.test"],
         ccAddresses: ["ops@studio.test"],
@@ -210,6 +212,7 @@ describe("toTicketDetailWorkspace", () => {
           {
             id: "m1",
             direction: "INBOUND",
+            delivery: "SENT",
             fromAddress: "ada@studio.test",
             toAddresses: ["support@pixofix.test"],
             ccAddresses: ["ops@studio.test"],

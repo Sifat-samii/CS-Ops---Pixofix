@@ -3,6 +3,8 @@ import { getAntivirusScanner } from "../antivirus/factory";
 import { ingestAttachment } from "../attachments/pipeline";
 import { getObjectStore } from "../storage/factory";
 import { isMailboxOutbound } from "../tickets/domain/mailbox-direction";
+import { mailboxIngestEnabled } from "../tickets/domain/mailbox-purpose";
+import { analyzeEmailResources, classifyEmailAttachment } from "../tickets/domain/email-resources";
 import {
   ingestInboundEmail,
   InboundEmailSkippedError,
@@ -99,9 +101,13 @@ async function persistGmailAttachments(
     ticketId: string;
     mailboxId: string;
     gmailMessageId: string;
-    attachments: Array<{ filename: string; mimeType: string; data: Buffer }>;
+    message: Awaited<ReturnType<GmailAdapter["getMessage"]>>;
+    direction: "INBOUND" | "OUTBOUND";
   },
 ): Promise<void> {
+  if (input.message.attachments.length === 0) {
+    return;
+  }
   const ticketMessage = await prisma.ticketMessage.findUnique({
     where: {
       ticketId_gmailMessageId: {
@@ -115,7 +121,21 @@ async function persistGmailAttachments(
     return;
   }
 
-  for (const attachment of input.attachments) {
+  const analysis = analyzeEmailResources({
+    textBody: input.message.textBody,
+    htmlBody: input.message.htmlBody,
+    direction: input.direction,
+  });
+  for (const attachment of input.message.attachments) {
+    const metadata = {
+      gmailPartId: attachment.gmailPartId,
+      contentId: attachment.contentId,
+      contentDisposition: attachment.contentDisposition,
+      emailResourceKind: classifyEmailAttachment({
+        ...attachment,
+        fileName: attachment.filename,
+      }, analysis),
+    };
     try {
       await ingestAttachment(prisma, getObjectStore(), getAntivirusScanner(), {
         ticketId: input.ticketId,
@@ -124,6 +144,7 @@ async function persistGmailAttachments(
         fileName: attachment.filename,
         mimeType: attachment.mimeType,
         body: attachment.data,
+        ...metadata,
       });
     } catch {
       await prisma.attachment.create({
@@ -134,6 +155,7 @@ async function persistGmailAttachments(
           fileName: attachment.filename.replace(/[^\w.\- ()]/g, "_"),
           mimeType: attachment.mimeType,
           sizeBytes: attachment.data.byteLength,
+          ...metadata,
           scanStatus: "FAILED",
           objectKey: `rejected/${input.ticketId}/${attachment.filename}`,
         },
@@ -166,7 +188,8 @@ export async function ingestRecord(
         ticketId: ingested.ticket.id,
         mailboxId: mailbox.id,
         gmailMessageId: message.id,
-        attachments: message.attachments,
+        message,
+        direction: "OUTBOUND",
       });
     }
     return {
@@ -182,7 +205,8 @@ export async function ingestRecord(
         ticketId: ingested.ticket.id,
         mailboxId: mailbox.id,
         gmailMessageId: message.id,
-        attachments: message.attachments,
+        message,
+        direction: "INBOUND",
       });
     }
     return {
@@ -238,6 +262,15 @@ export async function syncMailbox(
     where: { id: mailboxId },
     include: { cursor: true },
   });
+  if (!mailboxIngestEnabled(mailbox.address)) {
+    return {
+      processed: 0,
+      skippedMissing: 0,
+      recoveredHistory: false,
+      ticketIds: [] as string[],
+      remaining: 0,
+    };
+  }
   const startHistoryId = mailbox.cursor?.historyId ?? "0";
   const recovering = (mailbox.cursor?.consecutiveFailureCount ?? 0) > 0;
 
@@ -329,7 +362,6 @@ export async function syncMailbox(
       return {
         processed,
         skippedMissing,
-        fullSyncRequired: false,
         recoveredHistory,
         ticketIds: [...ticketIds],
         remaining,
@@ -352,7 +384,6 @@ export async function syncMailbox(
     return {
       processed,
       skippedMissing,
-      fullSyncRequired: false,
       recoveredHistory,
       ticketIds: [...ticketIds],
       remaining: 0,

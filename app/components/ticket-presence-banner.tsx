@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PresenceState } from "../../lib/tickets/domain/presence";
 import type { TicketStatus } from "../../lib/tickets/domain/status";
@@ -8,6 +8,8 @@ import type { TemplateMergeContext } from "../../lib/tickets/domain/template-mer
 import { TicketConversationSection } from "./ticket-conversation-composer";
 
 const POLL_MS = 5_000;
+// Below PRESENCE_TTL_MS (20s) so a viewer or drafter never drops off mid-session.
+const HEARTBEAT_MS = 10_000;
 
 async function postTicketPresence(ticketId: string, state: PresenceState) {
   await fetch("/api/presence", {
@@ -60,24 +62,41 @@ function useTicketPresence(
     }
   }, [ticketId]);
 
+  const stateRef = useRef<PresenceState>("VIEWING");
+
   useEffect(() => {
+    stateRef.current = "VIEWING";
     void postTicketPresence(ticketId, "VIEWING");
     const timer = window.setInterval(() => {
       void sync();
     }, POLL_MS);
+    const heartbeat = window.setInterval(() => {
+      if (!document.hidden) {
+        void postTicketPresence(ticketId, stateRef.current);
+      }
+    }, HEARTBEAT_MS);
     const onVisibility = () => {
+      if (!document.hidden) {
+        void postTicketPresence(ticketId, stateRef.current);
+      }
       void sync();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [sync, ticketId]);
 
   const notifyDraftActivity = useCallback(
     (draft: string) => {
-      void postTicketPresence(ticketId, draft.trim() ? "REPLYING" : "VIEWING");
+      const next: PresenceState = draft.trim() ? "REPLYING" : "VIEWING";
+      if (next === stateRef.current) {
+        return;
+      }
+      stateRef.current = next;
+      void postTicketPresence(ticketId, next);
     },
     [ticketId],
   );
@@ -113,6 +132,7 @@ export function TicketConversationWithPresence({
   initialPresence,
   mailboxAddress,
   mergeContext,
+  outboundEmailEnabled,
   suggestedReply,
   templates,
   ticketId,
@@ -126,6 +146,7 @@ export function TicketConversationWithPresence({
   initialPresence: { lines: string[]; replyBlocked: boolean };
   mailboxAddress: string;
   mergeContext?: TemplateMergeContext;
+  outboundEmailEnabled: boolean;
   suggestedReply: string | null;
   templates: Array<{ id: string; title: string; body: string }>;
   ticketId: string;
@@ -148,6 +169,7 @@ export function TicketConversationWithPresence({
         mailboxAddress={mailboxAddress}
         mergeContext={mergeContext}
         onDraftActivity={notifyDraftActivity}
+        outboundEmailEnabled={outboundEmailEnabled}
         replyBlocked={replyBlocked}
         suggestedReply={suggestedReply}
         templates={templates}

@@ -75,7 +75,7 @@ Work is actionable tickets. Noise is auto-closed OOO, bounces, empty receipts, a
 _Avoid_: Auto-closing Dropbox share mail, treating gmail/outlook/onmicrosoft senders as platform Noise
 
 **Workstream**:
-Which desk a ticket belongs to. **Client support** is the `support@` client conversation. **Order desk** is the internal `cs.datadesh` / portal stream. Both appear on Support Desk and Ticket Views. Admin has **Client mail** and **Portal mail** views. Present / Online auto-assign stays client-support only. Stored as `Ticket.workstream`; it is not a status, a category, or a mailbox.
+Which desk a ticket belongs to. **Client support** is the `support@` client conversation. **Order desk** is the internal `cs.datadesh` / portal stream. Ticket management currently shows client-support only; portal ingest and Client / Portal switches are paused until a separate order flow exists. Present / Online auto-assign stays client-support only. Stored as `Ticket.workstream`; it is not a status, a category, or a mailbox.
 _Avoid_: Using mailbox or category to mean workstream, auto-assigning order-desk tickets into the Present load cap
 
 **View**:
@@ -99,7 +99,7 @@ Admin-only section after Ticket Views. Ingest noise (`Ticket.actionable === fals
 _Avoid_: A second noise mailbox, writing noise into tags, dumping unmatched work into Noise
 
 **Shift Play**:
-The Support Desk home (`/workspace/support-desk`): shift blockers, then Recommended and Up next from live **My Tickets**, with an always-on right-hand **Claim** rail of unassigned live tickets. My Tickets and the Admin floor mix client-support and portal mail. The Claim rail uses Assignment’s Client / Portal switch (default Client). Admin also sees a floor strip that lists every active CS executive (including **Offline** when they have no live presence; Admins, disabled, and pending-activation stay off), **Recent releases**, and queue peek. Offline is desk-coverage only — not Messages or sidebar presence. Not Ticket Views and not the retired grouped dashboard.
+The Support Desk home (`/workspace/support-desk`): shift blockers, then Recommended and Up next from live **My Tickets**, with an always-on right-hand **Claim** rail of unassigned live client-support tickets. Portal mail is paused. Admin also sees a floor strip that lists every active CS executive (including **Offline** when they have no live presence; Admins, disabled, and pending-activation stay off), **Recent releases**, and queue peek. Offline is desk-coverage only — not Messages or sidebar presence. Not Ticket Views and not the retired grouped dashboard.
 _Avoid_: Dashboard, Views, grouped table, Live queue
 
 **My Tickets**:
@@ -127,8 +127,8 @@ Executives may see Unassigned rows in order to Claim them; number and subject ar
 _Avoid_: Take-first, linking unclaimed rows, treating Claim-first as a change to `assertTicketAccess`
 
 **Claim rail**:
-The right-hand Support Desk list of unassigned live tickets. Always shown, including while My Tickets is present. Uses Assignment’s Client / Portal switch (default Client; combined heading count). The executive heading is **Queue**; Admin copy is **Queue peek**. Claim-first and Present-gated stay.
-_Avoid_: Hiding the rail when My Tickets is present, treating the rail as a saved View, pinning the rail to client-support only
+The right-hand Support Desk list of unassigned live client-support tickets. Always shown, including while My Tickets is present. The executive heading is **Queue**; Admin copy is **Queue peek**. Claim-first and Present-gated stay. Successful Claim opens the ticket.
+_Avoid_: Hiding the rail when My Tickets is present, treating the rail as a saved View, showing a Client / Portal switch while portal ingest is paused
 
 **Release**:
 Returning an assigned ticket to the unassigned queue. The current owner or any Admin may Release. It cancels that ticket's pending handover and tells the previous owner when an Admin did it. It never emails the Client. A CS executive must write a short reason (8–280 characters); that reason is stored as `TicketRelease` and shown on Activity, Admin notifications, and the Admin Support Desk **Recent releases** strip. Admin Release is one-click and writes no reason row. On ticket detail, Admin Release is **Unassigned** in the assignee dropdown. On Assignment, Admin returns a ticket by dropping it onto Queue (chrome **Drop to unassign**; no Release button; same one-click Admin path, no reason). Executives Release only from a Support Desk Play card — not from Ticket Views bulk actions or Assignment.

@@ -5,8 +5,6 @@ import { TICKET_CATEGORIES, type TicketCategory } from "./category";
 import { TICKET_PRIORITIES, type TicketPriority } from "./priority";
 import { TICKET_STATUSES, type TicketStatus } from "./status";
 import {
-  CLIENT_SUPPORT_WORKSTREAM,
-  ORDER_DESK_WORKSTREAM,
   TICKET_WORKSTREAMS,
   type TicketWorkstream,
 } from "./workstream";
@@ -245,8 +243,6 @@ export function sortOrderBy(sort: TicketViewSort): readonly TicketOrderBy[] {
 type SystemTicketViewSlug =
   | "all-open"
   | "unassigned"
-  | "client-mail"
-  | "portal-mail"
   | "new-clients"
   | "resolved"
   | "released"
@@ -271,8 +267,6 @@ export type SystemTicketView = {
 const ADMIN_TICKET_RAIL_SLUGS: readonly SystemTicketViewSlug[] = [
   "all-open",
   "unassigned",
-  "client-mail",
-  "portal-mail",
   "new-clients",
   "resolved",
   "released",
@@ -316,34 +310,6 @@ export const SYSTEM_TICKET_VIEWS: readonly SystemTicketView[] = [
       statuses: ACTIONABLE_STATUSES,
       assignmentScope: "UNASSIGNED",
       work: "WORK_ONLY",
-    }),
-  },
-  {
-    slug: "client-mail",
-    name: "Client mail",
-    description: "Live client-support work.",
-    adminOnly: true,
-    railGroup: "TICKET",
-    visibleTo: ["ADMIN"],
-    conditions: parseTicketViewConditions({
-      statuses: ACTIONABLE_STATUSES,
-      assignmentScope: "ALL",
-      work: "WORK_ONLY",
-      workstream: CLIENT_SUPPORT_WORKSTREAM,
-    }),
-  },
-  {
-    slug: "portal-mail",
-    name: "Portal mail",
-    description: "Live portal / order-desk work.",
-    adminOnly: true,
-    railGroup: "TICKET",
-    visibleTo: ["ADMIN"],
-    conditions: parseTicketViewConditions({
-      statuses: ACTIONABLE_STATUSES,
-      assignmentScope: "ALL",
-      work: "WORK_ONLY",
-      workstream: ORDER_DESK_WORKSTREAM,
     }),
   },
   {
@@ -487,7 +453,11 @@ export function systemViewConditionsForRole(
   return view.conditions;
 }
 
-const RETIRED_TICKET_VIEW_SLUGS = ["new-tickets"] as const;
+const RETIRED_TICKET_VIEW_SLUGS = [
+  "new-tickets",
+  "client-mail",
+  "portal-mail",
+] as const;
 
 const RESERVED_SYSTEM_SLUGS = new Set<string>([
   ...SYSTEM_TICKET_VIEWS.map((view) => view.slug),

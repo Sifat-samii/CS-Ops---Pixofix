@@ -48,10 +48,14 @@ export async function startCurrentWeekAction(): Promise<RosterActionState> {
   }
 }
 
-export async function createNextWeekDraftAction(): Promise<void> {
-  const actor = await requireRole(["ADMIN"]);
-  await createNextWeekDraft(getPrismaClient(), { actorId: actor.id });
-  revalidateRoster();
+export async function createNextWeekDraftAction(): Promise<RosterActionState> {
+  try {
+    const actor = await requireRole(["ADMIN"]);
+    await createNextWeekDraft(getPrismaClient(), { actorId: actor.id });
+    revalidateRoster();
+  } catch (error) {
+    return fail(error);
+  }
   redirect("/roster/current?view=next");
 }
 

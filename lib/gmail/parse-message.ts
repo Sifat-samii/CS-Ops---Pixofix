@@ -1,4 +1,4 @@
-import type { GmailMessage } from "./types";
+import type { GmailAttachmentManifest, GmailMessage, GmailMessageManifest } from "./types";
 
 export type GmailApiHeader = {
   name?: string | null;
@@ -6,6 +6,7 @@ export type GmailApiHeader = {
 };
 
 export type GmailApiPart = {
+  partId?: string | null;
   mimeType?: string | null;
   filename?: string | null;
   headers?: GmailApiHeader[] | null;
@@ -61,33 +62,50 @@ function parseAddressList(value: string): string[] {
     .filter(Boolean);
 }
 
-function walkParts(part: GmailApiPart | null | undefined): GmailApiPart[] {
+function walkParts(part: GmailApiPart | null | undefined, path = "0"): Array<{ part: GmailApiPart; path: string }> {
   if (!part) {
     return [];
   }
   if (part.parts?.length) {
-    return part.parts.flatMap((child) => walkParts(child));
+    return part.parts.flatMap((child, index) => walkParts(child, `${path}.${index}`));
   }
-  return [part];
+  return [{ part, path }];
 }
 
-export function parseGmailApiMessage(message: GmailApiMessage): GmailMessage {
+export function isGmailApiAttachmentPart(part: GmailApiPart): boolean {
+  return Boolean(part.filename?.trim()) ||
+    header(part.headers, "Content-Disposition").split(";")[0]?.trim().toLowerCase() === "attachment" ||
+    Boolean(part.mimeType?.startsWith("image/") &&
+      (header(part.headers, "Content-ID") || header(part.headers, "Content-Disposition").toLowerCase().startsWith("inline")));
+}
+
+function attachmentManifest(part: GmailApiPart, path: string): GmailAttachmentManifest {
+  const mimeType = part.mimeType ?? "application/octet-stream";
+  const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" } as Record<string, string>)[mimeType] ?? "bin";
+  // The MIME tree path stays stable even when Gmail omits its partId.
+  const gmailPartId = part.partId?.trim() || path;
+  const contentId = header(part.headers, "Content-ID").replace(/[<>\s]/g, "") || undefined;
+  const contentDisposition = header(part.headers, "Content-Disposition").split(";")[0]?.trim().toLowerCase() || undefined;
+  const encoded = part.body?.data?.replace(/=+$/, "") ?? "";
+  return {
+    filename: part.filename?.trim() || `part-${gmailPartId}.${extension}`,
+    mimeType,
+    sizeBytes: part.body?.size ?? Math.floor(encoded.length * 3 / 4),
+    gmailPartId,
+    contentId,
+    contentDisposition,
+  };
+}
+
+export function parseGmailApiMessageManifest(message: GmailApiMessage): GmailMessageManifest {
   const payload = message.payload ?? {};
   const headers = payload.headers ?? [];
   const parts = walkParts(payload);
-  const textPart = parts.find((part) => part.mimeType === "text/plain");
-  const htmlPart = parts.find((part) => part.mimeType === "text/html");
+  const textPart = parts.find(({ part }) => part.mimeType === "text/plain" && !isGmailApiAttachmentPart(part))?.part;
+  const htmlPart = parts.find(({ part }) => part.mimeType === "text/html" && !isGmailApiAttachmentPart(part))?.part;
   const attachments = parts
-    .filter((part) => Boolean(part.filename?.trim()) && part.body?.data)
-    .map((part) => {
-      const data = decodeBody(part.body?.data);
-      return {
-        filename: part.filename!.trim(),
-        mimeType: part.mimeType ?? "application/octet-stream",
-        sizeBytes: part.body?.size ?? data.byteLength,
-        data,
-      };
-    });
+    .filter(({ part }) => isGmailApiAttachmentPart(part))
+    .map(({ part, path }) => attachmentManifest(part, path));
 
   const textBody = textPart
     ? decodeBody(textPart.body?.data).toString("utf8")
@@ -117,5 +135,15 @@ export function parseGmailApiMessage(message: GmailApiMessage): GmailMessage {
     references,
     sentAt: Number.isFinite(sentAtMs) ? new Date(sentAtMs) : new Date(0),
     attachments,
+  };
+}
+
+export function parseGmailApiMessage(message: GmailApiMessage): GmailMessage {
+  const manifest = parseGmailApiMessageManifest(message);
+  return {
+    ...manifest,
+    attachments: walkParts(message.payload)
+      .filter(({ part }) => isGmailApiAttachmentPart(part) && Boolean(part.body?.data))
+      .map(({ part, path }) => ({ ...attachmentManifest(part, path), data: decodeBody(part.body?.data) })),
   };
 }

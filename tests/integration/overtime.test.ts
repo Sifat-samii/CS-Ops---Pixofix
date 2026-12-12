@@ -124,6 +124,17 @@ describe("overtime", () => {
       }),
     ).rejects.toThrow(OVERTIME_ERRORS.NOT_ROSTERED_THIS_WEEK);
 
+    await expect(
+      assignOvertime(prisma, {
+        actorId: admin.id,
+        userId: executive.id,
+        workDate: "2026-08-17",
+        shiftId: "shift-morning",
+        extraHours: 1,
+        now: new Date("2026-08-17T10:00:00.000Z"),
+      }),
+    ).rejects.toThrow(OVERTIME_ERRORS.SHIFT_ENDED);
+
     const assigned = await assignOvertime(prisma, {
       actorId: admin.id,
       userId: executive.id,

@@ -35,9 +35,9 @@ If no shift is running, Current / Next / Previous show no people (queue still sh
 
 ## Queue mailbox tabs
 
-Queue membership stays mixed. The Queue **column** shows a compact Client / Portal segmented switch (`queuedTicketsForMailbox` in `lib/tickets/domain/assignment-queue.ts`) so Admin can switch which mailbox they are dispatching — not a second underline tab strip (those stay on the shift toolbar). Default is **Client**. Accessible names are **Client mail** / **Portal mail**; visible labels are **Client** / **Portal** with a count badge on each segment. The Queue header badge and the toolbar `{n} waiting` stay the **combined** queue length.
+Queue membership is client-support only while portal ingest is paused ([portal-mail spec](./2026-09-02-portal-mail-workspace-design.md)). There is no Client / Portal switch. Empty copy is **No client mail waiting.** Auto-assign (`drainQueue`) still drains `CLIENT_SUPPORT` only.
 
-The whole Queue column remains one drop target. Drop still unassigns. After an unassign, the tab switches to that ticket’s mailbox (`queueMailboxTabAfterUnassign`) so the card does not disappear. Empty copy is **No client mail waiting.** / **No portal mail waiting.** Executive columns stay mixed. Auto-assign (`drainQueue`) drains `CLIENT_SUPPORT` only; portal tickets stay in this Queue for Admin dispatch until the order hub exists. The tab is client state (resets to Client on reload); it is not a URL query.
+The whole Queue column remains one drop target. Drop still unassigns. Executive columns stay mixed.
 
 ## Columns and cards
 

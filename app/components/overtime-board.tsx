@@ -1,11 +1,11 @@
 "use client";
 
+import { Modal } from "./modal";
+
 import { Check, Timer, X } from "lucide-react";
 import {
   useActionState,
-  useEffect,
-  useState,
-  type ReactNode,
+  useState
 } from "react";
 import { useFormStatus } from "react-dom";
 
@@ -439,60 +439,5 @@ function ReviewButton({ decision }: { decision: "APPROVED" | "REJECTED" }) {
       {approve ? <Check aria-hidden size={14} /> : <X aria-hidden size={14} />}
       {approve ? "Approve" : "Reject"}
     </button>
-  );
-}
-
-function Modal({
-  children,
-  onClose,
-  subtitle,
-  title,
-}: {
-  children: ReactNode;
-  onClose: () => void;
-  subtitle: string;
-  title: string;
-}) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/65 p-4"
-      onClick={onClose}
-    >
-      <div
-        aria-labelledby="overtime-modal-title"
-        aria-modal="true"
-        className="ui-panel w-full max-w-md p-6"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-      >
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold" id="overtime-modal-title">
-              {title}
-            </h2>
-            <p className="mt-1 text-xs text-muted">{subtitle}</p>
-          </div>
-          <button
-            aria-label="Close"
-            className="rounded-lg p-1 text-muted hover:bg-[var(--hover-fill)]"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   );
 }

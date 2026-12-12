@@ -14,18 +14,21 @@ import { PageHeader } from "./page-header";
 export function LeaveHistory({
   companyHolidayDates,
   rows,
+  workingWeeklyHolidayDates = [],
 }: {
   companyHolidayDates: string[];
   rows: LeaveRequestRecord[];
+  workingWeeklyHolidayDates?: string[];
 }) {
   const skipDates = new Set(companyHolidayDates);
+  const workingDates = new Set(workingWeeklyHolidayDates);
+  const days = (row: LeaveRequestRecord) =>
+    leaveDayCount(row.startDate, row.endDate, skipDates, workingDates);
   return (
     <section>
       <PageHeader
         actions={
-          rows.length > 0 ? (
-            <ExportCsvButton rows={rows} skipDates={skipDates} />
-          ) : null
+          rows.length > 0 ? <ExportCsvButton days={days} rows={rows} /> : null
         }
         kicker="Leave"
         subtitle="Past leave records and approvals"
@@ -67,7 +70,7 @@ export function LeaveHistory({
                   <td className="px-4 py-3">{formatMonthDay(row.startDate)}</td>
                   <td className="px-4 py-3">{formatMonthDay(row.endDate)}</td>
                   <td className="px-4 py-3">
-                    {leaveDayCount(row.startDate, row.endDate, skipDates)}d
+                    {days(row)}d
                   </td>
                   <td className="px-4 py-3">
                     <LeaveStatusPill completed status={row.status} />
@@ -83,11 +86,11 @@ export function LeaveHistory({
 }
 
 function ExportCsvButton({
+  days,
   rows,
-  skipDates,
 }: {
+  days: (row: LeaveRequestRecord) => number;
   rows: LeaveRequestRecord[];
-  skipDates: ReadonlySet<string>;
 }) {
   return (
     <button
@@ -101,7 +104,7 @@ function ExportCsvButton({
             LEAVE_TYPE_LABELS[row.leaveType],
             row.startDate,
             row.endDate,
-            String(leaveDayCount(row.startDate, row.endDate, skipDates)),
+            String(days(row)),
             leaveHistoryStatusLabel(row.status),
           ]
             .map(csvCell)
@@ -124,7 +127,8 @@ function ExportCsvButton({
   );
 }
 
-function csvCell(value: string): string {
+function csvCell(raw: string): string {
+  const value = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\n]/.test(value)) {
     return `"${value.replaceAll('"', '""')}"`;
   }

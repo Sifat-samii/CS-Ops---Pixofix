@@ -67,6 +67,17 @@ export class FakeGmailAdapter implements GmailAdapter {
     return message;
   }
 
+  async getMessageManifest(messageId: string) {
+    const message = await this.getMessage(messageId);
+    return {
+      ...message,
+      attachments: message.attachments.map(({ data, ...metadata }) => {
+        void data;
+        return metadata;
+      }),
+    };
+  }
+
   async sendReply(input: {
     threadId: string;
     subject: string;

@@ -194,6 +194,9 @@ export function MessagesWorkspace({
     const conversationId = activeConversationId;
     let cancelled = false;
     let cursor = { afterUpdatedAt: EPOCH_ISO, afterId: "" };
+    let inFlight = false;
+    let refreshQueued = false;
+    const controller = new AbortController();
     const formData = new FormData();
     formData.set("conversationId", conversationId);
     void markReadAction({}, formData);
@@ -202,6 +205,11 @@ export function MessagesWorkspace({
       if (document.hidden || cancelled) {
         return;
       }
+      if (inFlight) {
+        refreshQueued = true;
+        return;
+      }
+      inFlight = true;
       try {
         const params = new URLSearchParams({
           conversationId,
@@ -210,6 +218,7 @@ export function MessagesWorkspace({
         });
         const response = await fetch(`/api/messages/sync?${params.toString()}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
         if (!response.ok) {
           throw new Error("Could not refresh messages.");
@@ -251,6 +260,12 @@ export function MessagesWorkspace({
             error: "Could not refresh messages.",
           }));
         }
+      } finally {
+        inFlight = false;
+        if (refreshQueued && !cancelled) {
+          refreshQueued = false;
+          void pullSync();
+        }
       }
     }
 
@@ -260,6 +275,7 @@ export function MessagesWorkspace({
     document.addEventListener("visibilitychange", pullSync);
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", pullSync);
     };
